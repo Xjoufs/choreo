@@ -6,7 +6,7 @@ import { clockLabel, formatTime, formatTimeRange, snapToTenth } from "../utils/f
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import AnalysisStep from "../components/workflow/AnalysisStep";
@@ -40,12 +40,15 @@ import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { StagePoint } from "../types";
 import type { Formation } from "../types/formation";
 import { withoutFormation } from "../cv/runCorrections";
+import { handPlacedFormations } from "../cv/viewOptions";
 import { deriveGuidedProjectPhase, deriveGuidedProjectStep } from "../workflow/guidedProjectFlow";
 import { markEditorEntryEdit, queueEditorEntryNotice } from "./editorEntryNotice";
+import PressableScale from "../components/motion/PressableScale";
 import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle";
 import { hasRecognisedFormation } from "../utils/projectKind";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txList, txMark } from "../i18n/tx";
+import { dancerNames } from "../text/dancerNames";
 import { displayFormationName, displayFormationNameIn, formationShortName } from "../text/displayNames";
 import { addedFormationText } from "../text/formationTimeText";
 
@@ -616,13 +619,16 @@ export default function GuidedProjectEditor() {
           [{ text: tx("好"), style: "cancel" }, { text: tx("撤销"), onPress: undo }],
         );
       };
+      const handPlaced = handPlacedFormations([target], run.formations).has(target.formationId);
       Alert.alert(
         tx("用此刻的站位替换这个队形？"),
         // 「名字和颜色」说的是舞者的：队形名字里的形状会跟着新站位变（盲审第六轮 3.2）。
-        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，手动摆过的位置也会换掉；舞者的名字和颜色不变。", formatTime(time), name) +
+        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，舞者的名字和颜色不变。", formatTime(time), name) +
+          (handPlaced ? tx("这个队形你自己摆过，摆的位置会没有。") : "") +
           (omitted.length > 0 ? tx("你去掉的 {0} 号不会加回来。", txList(omitted)) : "") +
           tx("要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。"),
-        [{ text: tx("取消"), style: "cancel" }, { text: tx("替换"), onPress: replace }],
+        // 不会丢东西的那个是主按钮：以前「替换」是蓝的，看也没看就点下去，手工摆的站位就没了（盲审第十轮 4.8）。
+        [{ text: tx("先不换"), style: "cancel", isPreferred: true }, { text: tx("替换"), style: handPlaced ? "destructive" : "default", onPress: replace }],
       );
       return;
     }
@@ -809,19 +815,19 @@ export default function GuidedProjectEditor() {
     <SafeAreaView style={styles.safeArea}>
       <ProjectChangeDialog actions={projectActions} />
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel={backTarget ? tx("返回上一页") : tx("返回首页")}
+        <PressableScale accessibilityRole="button" accessibilityLabel={backTarget ? tx("返回上一页") : tx("返回首页")}
           style={styles.headerIcon} onPress={goBack}>
           <Feather name="chevron-left" size={22} color={STUDIO_COLORS.accent} />
-        </Pressable>
+        </PressableScale>
         <ProjectTitle edit={titleEdit} />
         <ProjectOverflowMenu actions={menuActions} replacedCount={analysis.replacedCount} onBringBackReplaced={analysis.bringBackReplaced} />
       </View>
 
       {projectActions.saveStatus === "error" && Platform.OS !== "web" ? (
-        <Pressable accessibilityRole="alert" accessibilityLabel={tx("未能保存到本机，点此重试")} style={styles.inputError}
+        <PressableScale accessibilityRole="alert" accessibilityLabel={tx("未能保存到本机，点此重试")} style={styles.inputError}
           onPress={() => void projectActions.save()}>
           <Text style={styles.inputErrorText}>{tx("未能保存到本机：最近的修改还没存上。点此重试。")}</Text>
-        </Pressable>
+        </PressableScale>
       ) : null}
       <PoseDebugBar />
       {/* 三步进度只在走「视频 → 识别」这段路时出现。到了检查页这条路已经走完（识别完先到编排谱，检查是用户自己点进来的），
@@ -920,6 +926,7 @@ export default function GuidedProjectEditor() {
           onConfirm={analysis.confirmNamings}
           onCancel={() => analysis.cancel()}
           mirror={mirrorProps}
+          names={dancerNames((choreo.reviewSource === "preview" ? choreo.analysisPreview : null)?.formations ?? choreo.choreography.formations)}
         />
       ) : null}
       {phase === "review" ? (

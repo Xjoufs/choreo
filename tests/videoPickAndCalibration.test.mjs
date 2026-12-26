@@ -413,3 +413,21 @@ test('an invalid fourth corner keeps the first three and can be undone one point
   step().props.onResetCalibrationPoints();
   assert.equal(step().props.calibrationPoints.length, 0);
 });
+
+// 盲审第十轮 4.8：替换队形的弹窗里，蓝色的主按钮是会丢东西的「替换」。说了首选（isPreferred）时只有它是主按钮。
+test('the web dialog paints the preferred button as the main one, and only that one', () => {
+  const Alert = { alert() {} };
+  const h = harness(undefined, { stubs: { 'react-native': { Alert, Platform: { OS: 'web' }, StyleSheet: { create: styles => styles },
+    ...Object.fromEntries(['Modal', 'Text', 'View'].map(name => [name, name])) } } });
+  const module = h.load('src/components/WebAlertHost.tsx');
+  const draw = () => { h.render(module.default, {}); return h.render(module.default, {}); };
+  const primary = (tree, label) => [find(tree, node => node.props?.accessibilityLabel === label).props.style].flat(Infinity)
+    .some(style => style && style.backgroundColor === h.load('src/constants/theme.ts').STUDIO_COLORS.accentFill);
+  draw();
+  Alert.alert('换吗？', '说明', [{ text: '先不换', style: 'cancel', isPreferred: true }, { text: '替换', style: 'default' }]);
+  assert.deepEqual([primary(draw(), '先不换'), primary(draw(), '替换')], [true, false]);
+  find(draw(), node => node.props?.accessibilityLabel === '先不换').props.onPress();
+  // 没说首选的弹窗照旧：不是取消、不是删除的那个。
+  Alert.alert('删吗？', '说明', [{ text: '取消', style: 'cancel' }, { text: '去设置' }]);
+  assert.deepEqual([primary(draw(), '取消'), primary(draw(), '去设置')], [false, true]);
+});

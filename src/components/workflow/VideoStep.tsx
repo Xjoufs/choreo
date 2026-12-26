@@ -10,7 +10,10 @@ import {
 import { useChoreography } from "../../state/useChoreography";
 import type { StagePoint } from "../../types";
 import VideoPanel from "../VideoPanel";
+import { dancerNames } from "../../text/dancerNames";
+import PressableScale from "../motion/PressableScale";
 import { AnchorNamingScroll, type AnchorNamingPanelProps } from "./AnchorNamingPanel";
+import { bestVideoText } from "./expectedPeople";
 import { tx, txMark } from "../../i18n/tx";
 
 export type TrackingModeChoice = "auto" | "tracker" | "conservative";
@@ -169,6 +172,7 @@ export default function VideoStep({
         expectedPeople={expectedPeople}
         onChangePeople={onChangePeople}
         mirror={mirror}
+        names={dancerNames(state.choreography.formations)}
       />
     );
   }
@@ -415,17 +419,17 @@ export default function VideoStep({
             <Text style={styles.betaTag}>Beta</Text>
           </View>
           <Text style={styles.mediaText}>{tx("你在几个关键时刻点出每位舞者（一般 3–5 次），其余时间的位置和编号自动推断。")}</Text>
-          <Text style={styles.mediaText}>{tx("效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。")}</Text>
+          <Text style={styles.mediaText}>{bestVideoText()}</Text>
           <Text style={styles.mediaText}>{tx("识别结果可以逐段修改。")}</Text>
           {onChangeTracking || onToggleColourCues ? (
             // 测试用的识别选项默认收起，第一次用不用管（设计稿 L-04）；改过默认值时标题旁写出来，收起也看得到。
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }}
+            <PressableScale accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }}
               accessibilityLabel={advancedSummary ? tx("高级选项（{0}）", advancedSummary) : tx("高级选项")}
               onPress={() => setAdvancedOpen((open) => !open)} style={styles.advancedToggle}>
               <Feather name={advancedOpen ? "chevron-down" : "chevron-right"} size={16} color={STUDIO_COLORS.muted} />
               <Text style={styles.optionTitle}>{tx("高级选项")}</Text>
               {advancedSummary ? <Text numberOfLines={1} style={styles.advancedSummary}>{advancedSummary}</Text> : null}
-            </Pressable>
+            </PressableScale>
           ) : null}
           {advancedOpen && onChangeTracking ? (
             <View style={styles.optionBlock}>
@@ -435,7 +439,7 @@ export default function VideoStep({
               </View>
               <View accessibilityRole="radiogroup" style={styles.segmentRow}>
                 {(["auto", "tracker", "conservative"] as const).map((mode) => (
-                  <Pressable
+                  <PressableScale
                     key={mode}
                     accessibilityRole="radio"
                     accessibilityLabel={tx("跟人方式：{0}", tx(TRACKING_MODE_TEXT[mode].label))}
@@ -446,7 +450,7 @@ export default function VideoStep({
                     <Text style={[styles.segmentText, tracking === mode && styles.segmentTextActive]}>
                       {tx(TRACKING_MODE_TEXT[mode].label)}
                     </Text>
-                  </Pressable>
+                  </PressableScale>
                 ))}
               </View>
               <Text style={styles.mediaText}>{tx(TRACKING_MODE_TEXT[tracking].text)}{tx("点名时尽量选每个人都看得清的时刻，编号会更准。")}</Text>

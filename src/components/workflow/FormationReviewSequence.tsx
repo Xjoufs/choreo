@@ -1,12 +1,13 @@
 import { Feather } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
 import { mirrorDancers } from "../../cv/mirrorView";
 import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
 import FormationViewerStage from "../FormationViewerStage";
+import PressableScale from "../motion/PressableScale";
 import {
   buildReviewSequence,
   type ReviewSequenceItem,
@@ -78,7 +79,7 @@ export default function FormationReviewSequence({
 
   return (
     <View style={styles.container}>
-      {hideArrows ? null : <Pressable
+      {hideArrows ? null : <PressableScale
         accessibilityRole="button"
         accessibilityLabel={tx("上一个队形或过渡")}
         accessibilityState={{ disabled: atStart }}
@@ -88,7 +89,7 @@ export default function FormationReviewSequence({
         onPress={() => selectIndex(selectedIndex - 1)}
       >
         <Feather name="chevron-left" size={22} color={STUDIO_COLORS.text} />
-      </Pressable>}
+      </PressableScale>}
       <View style={styles.stageBox} onLayout={handleLayout}>
         {item.type === "formation" ? (
           side > 0 ? (
@@ -116,7 +117,7 @@ export default function FormationReviewSequence({
           </View>
         )}
       </View>
-      {hideArrows ? null : <Pressable
+      {hideArrows ? null : <PressableScale
         accessibilityRole="button"
         accessibilityLabel={tx("下一个队形或过渡")}
         accessibilityState={{ disabled: atEnd }}
@@ -126,7 +127,7 @@ export default function FormationReviewSequence({
         onPress={() => selectIndex(selectedIndex + 1)}
       >
         <Feather name="chevron-right" size={22} color={STUDIO_COLORS.text} />
-      </Pressable>}
+      </PressableScale>}
     </View>
   );
 }

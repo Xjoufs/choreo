@@ -82,7 +82,10 @@ function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, heig
       }),
     },
     "../VideoPanel": { __esModule: true, default: "VideoPanel" },
+    "../../text/dancerNames": { dancerNames: () => new Map() },
+    "../motion/PressableScale": { __esModule: true, default: "Pressable" },
     "./AnchorNamingPanel": { __esModule: true, default: "AnchorNamingPanel" },
+    "./expectedPeople": { bestVideoText: () => "效果最好的视频" },
   };
   vm.runInNewContext(output, {
     exports: module.exports,
@@ -291,6 +294,7 @@ function loadAnalysisStepExports() {
     "../../state/useChoreography": {
       useChoreography: () => ({ state: { videoInfo: null } }),
     },
+    "./expectedPeople": { bestVideoText: () => "效果最好的视频" },
   };
   vm.runInNewContext(read(filename), {
     exports: module.exports,
@@ -397,7 +401,9 @@ test("review is video first and keeps one continuous read-only sequence", () => 
   assert.match(source, /<VideoPanel\s+reviewLabels=\{reviewLabels\}\s+reviewFrames=\{labelSource\?\.frames\}\s+onRelinkVideo=\{onRelinkVideo\}/);
   assert.match(source, /换成新的/);
   assert.match(source, /onPress=\{onApplyAnalysis\}/);
-  assert.match(source, /accessibilityLabel="识别详情"[\s\S]*?accessibilityState=\{\{ expanded: detailsExpanded \}\}/);
+  // 盲审第十轮 3.17 / 4.20：详情在底部弹层里打开，不再在页面中间展开（那样会把「正确」推到底栏下面）。
+  assert.match(source, /accessibilityLabel="识别详情"[\s\S]*?onPress=\{\(\) => setDetailsOpen\(true\)\}/);
+  assert.match(source, /<BottomSheet visible=\{detailsOpen\}/);
   assert.doesNotMatch(source, /PreviewFormation|previewDisclosure|toggleExpandedPreviewFormation/);
   assert.doesNotMatch(source, /低置信度|漏检|issueCount/);
 });

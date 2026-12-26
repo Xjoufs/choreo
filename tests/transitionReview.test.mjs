@@ -70,7 +70,8 @@ test('the dancers the hint names get the same ring on the stage as the ones mark
     .map(formation => formation.dancers.filter(dancer => dancer.depthUncertain).map(dancer => dancer.id));
 
   assert.match(text(render()), /1、6 号当时在画面里明显变矮/);
-  assert.match(text(render()), /橙色虚线圈＝位置没把握/);
+  // 圈是什么由舞台自己写在框里（盲审第十轮 1.5，见 stageLabels.test.mjs），页面上不再另占一行。
+  assert.doesNotMatch(text(render()), /虚线圈/);
   assert.deepEqual(ringed(), [[], [1, 6]], 'both named dancers are ringed; the other formation is untouched');
   assert.deepEqual(h.state.choreography.formations[1].dancers.map(dancer => Boolean(dancer.depthUncertain)), [true, false, false], 'the stored formation is not changed');
 
@@ -83,7 +84,6 @@ test('the dancers the hint names get the same ring on the stage as the ones mark
   const note = () => find(render(), node => node.props?.testID === 'review-ring-note');
   assert.equal(note(), null, 'no ring left, so nothing to explain');
   assert.doesNotMatch(text(render()), /明显变矮/);
-  assert.doesNotMatch(text(render()), /橙色虚线圈＝位置没把握/, 'and no legend for a ring that is not drawn');
   // 撤销确认以后，回到待确认时的样子：圈和那一句都回来。
   select('f0');
   assert.equal(note(), null);
@@ -109,7 +109,7 @@ test('the way out the ring note names really removes the ring', () => {
   const moved = h.state.choreography.formations[1].dancers.map(dancer => dancer.id === 3 ? { ...dancer, x: 70, y: 60 } : dancer);
   h.dispatch({ type: 'UPDATE_FORMATION_DANCERS', payload: { formationId: 'f1', dancers: moved } });
   select('f1');
-  assert.match(note(), /^1、2 号离镜头的远近没认准/, 'the dancer who was dragged into place is no longer named');
+  assert.match(note(), /^One（1 号）、2 号离镜头的远近没认准/, 'the dancer who was dragged into place is no longer named');
 });
 
 // 2026-12-24 盲审第三轮（2.3、4.4、3.12）：标题写「5 个队形、1 段过渡」，下一行又写「6 段过渡需要你确认」；

@@ -974,6 +974,28 @@ test("naming panel turns a tap on the frame into a normalised point and gates th
 });
 
 // 2026-12-04：点名后的预检卡取消了（不再拦），只剩「视频太短」这一张。
+// 盲审第十轮 4.12：点名页只写编号，起过的名字一个都看不到。补点名时编号不变，名字跟着写；重新点一遍时编号从头编，只列出原来几号是谁供对照。
+test("the naming page shows the names the user gave: on the pictures when adding a naming, as a list when naming from scratch", () => {
+  const h = harness(manualProject());
+  const panel = h.load("src/components/workflow/AnchorNamingPanel.tsx").default;
+  const names = new Map([[2, "小雨"], [1, "大伟"]]);
+  const reference = { imageUri: "file:///frame.jpg", imageSize: { width: 1280, height: 720 },
+    boxes: [{ x1: .1, y1: .2, x2: .2, y2: .8 }, { x1: .5, y1: .2, x2: .6, y2: .8 }], points: [{ x: .15, y: .5 }, { x: .55, y: .5 }] };
+  const { props } = videoStepProps({});
+  const draw = (naming, extra = {}) => h.render(panel, { ...props, onPoint() {}, onUndo() {}, onSkip() {}, onConfirm() {}, onCancel() {}, naming: { ...namingProps(), ...naming }, names, ...extra });
+  const former = (tree) => find(tree, (n) => n.props?.testID === "naming-former-names");
+  const first = draw({ anchorIndex: 0 });
+  assert.equal(renderedText(former(first)), "原来的编号：1 大伟、2 小雨");
+  assert.equal(former(draw({ anchorIndex: 0 }, { names: new Map() })), null, "nobody named: no line");
+  assert.equal(former(draw({ anchorIndex: 1, reference })), null, "said once, at the start");
+  // 重新点的第 2 次：那张小图是「新的 2 号」，不能写上旧 2 号的名字。
+  assert.doesNotMatch(renderedText(draw({ anchorIndex: 1, reference })), /小雨/);
+  const repair = draw({ anchorIndex: 0, anchorCount: 1, repair: true, reference });
+  assert.equal(former(repair), null);
+  const crop = find(repair, (n) => /^2 号第一次的样子/.test(n.props?.accessibilityLabel ?? ""));
+  assert.match(renderedText(crop), /2[\s\S]*小雨/);
+});
+
 test("the short-video card routes each button", () => {
   const h = harness(manualProject());
   const stepModule = h.load("src/components/workflow/VideoStep.tsx");
@@ -1240,6 +1262,25 @@ test("the dancer count you typed survives hiding the sheet for the same request,
   h.render(sheet, next);
   tree = h.render(sheet, next);
   assert.equal(field(tree).props.value, "5", "a new request starts from its own suggestion");
+});
+
+// 盲审第十轮 1.9：人数超过建议时说一声，不拦着。
+test("more dancers than recommended gets a word about it, and nothing is blocked", () => {
+  const h = harness(manualProject());
+  const sheet = h.load("src/components/workflow/ExpectedPeopleSheet.tsx").default;
+  const submitted = [];
+  const props = { visible: true, mode: "start", initial: 5, max: 15, requestKey: {}, onSubmit: (people) => submitted.push(people), onCancel() {} };
+  const draw = () => { h.render(sheet, props); return h.render(sheet, props); };
+  const advice = () => find(draw(), (n) => n.props?.testID === "people-advice");
+  assert.equal(renderedText(advice()), "5 人以内认得最准。");
+  const minHeight = [advice().props.style].flat(Infinity).reduce((merged, part) => ({ ...merged, ...part }), {}).minHeight;
+  assert.ok(minHeight >= 34, "room for two lines is always kept: + does not slide from under the finger");
+  find(draw(), (n) => n.props?.accessibilityLabel === "增加一人").props.onPress();
+  assert.match(renderedText(advice()), /^6 人也能识别，只是人越多越容易认错/);
+  const start = find(draw(), (n) => n.props?.accessibilityLabel === "开始点名");
+  assert.ok(!start.props.disabled);
+  start.props.onPress();
+  assert.deepEqual(submitted, [6]);
 });
 
 // 审查 C-11：一个队形都没切出来时，复核页仍给播放条和「存此刻」，不显示"上次识别未完成"。
@@ -1768,6 +1809,17 @@ test("a button switched off while it is held does not stay looking pressed when 
 });
 
 // 2026-12-23 走查：等识别的一分钟里，第 1 段进度条从一开始就是整条蓝的，像已经做完，也看不出在走。
+// 盲审第十轮 1.9：什么样的视频效果好只写在视频页最下面，第一次导入直接开始识别，根本看不到。
+test("while people are being found the page says what kind of video works best; once found it is about the next step", () => {
+  const h = harness({ ...harness().state, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 45 } }, { platform: "ios" });
+  const step = h.load("src/components/workflow/AnalysisStep.tsx").default;
+  const best = (props) => find(h.render(step, { stage: "detecting", progress: 0.2, onCancel() {}, ...props }), (n) => n.props?.testID === "best-video");
+  assert.match(renderedText(best({})), /舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上/);
+  assert.ok(best({ stage: null, progress: null }), "from the first moment");
+  assert.equal(best({ stage: null, detected: true, awaitingPeople: true }), null);
+  assert.equal(best({ stage: "identifying", detected: true }), null);
+});
+
 test("while people are being found the first segment fills with the real progress, starting empty", () => {
   const h = harness(manualProject());
   const step = h.load("src/components/workflow/AnalysisStep.tsx").default;
@@ -1844,6 +1896,12 @@ test("a confirmation can be taken back from the line under the title, and the pa
   assert.equal(undo(), null, "nothing to take back yet");
   find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
   assert.equal(selected(), "auto-form-2");
+  // 盲审第十轮 1.24：以前只有字那么大（32×16）能点。触区 44 见方，多出来的往下伸，那一行自己还是 16 高，不推舞台。
+  const box = [undo().props.style].flat(Infinity).reduce((merged, part) => ({ ...merged, ...part }), {});
+  assert.ok(box.height >= 44 && box.minWidth >= 44, `${box.minWidth} × ${box.height}`);
+  const row = find(render(), (n) => [n.props?.children].flat(Infinity).some((child) => child?.props?.label === "撤销刚才的确认" || child?.props?.accessibilityLabel === "撤销刚才的确认"));
+  const rowStyle = [row.props.style].flat(Infinity).reduce((merged, part) => ({ ...merged, ...part }), {});
+  assert.equal(rowStyle.height, 16, "the line itself stays one line high");
   undo().props.onPress();
   assert.equal(h.state.analysisPreview.formations[0].needsReview, true, "waiting for a check again");
   assert.equal(selected(), "auto-form-1", "back on the formation it was about");
@@ -2405,6 +2463,10 @@ test("save-this-moment on a moment that already has a formation asks to replace 
   assert.match(h.alerts.at(-1)[0], /用此刻的站位替换这个队形/);
   assert.match(h.alerts.at(-1)[1], /属于「队形 2 · 一排」/, "called what the page calls it: its place and its shape");
   assert.equal(h.state.choreography.formations.length, 3, "nothing changes before the user says so");
+  // 没有自己摆过的站位可丢：不吓人，但首选仍是「先不换」。
+  assert.doesNotMatch(h.alerts.at(-1)[1], /自己摆过/);
+  assert.deepEqual(h.alerts.at(-1)[2].map(({ text, style, isPreferred }) => [text, style, Boolean(isPreferred)]),
+    [["先不换", "cancel", true], ["替换", "default", false]]);
   pressAlert("替换");
   assert.equal(h.state.choreography.formations.length, 3, "replacing never adds a formation");
   assert.equal(h.actions.at(-1).type, "UPDATE_FORMATION_DANCERS");
@@ -2424,7 +2486,7 @@ test("save-this-moment on a moment that already has a formation asks to replace 
   // 取消：什么都不改。
   const before = h.state.choreography.formations;
   saveThisMoment(3);
-  pressAlert("取消");
+  pressAlert("先不换");
   assert.equal(h.state.choreography.formations, before);
 });
 
@@ -2450,7 +2512,10 @@ test("save-this-moment replace says hand-placed positions go too, and offers an 
     .dancers.map((dancer) => [dancer.id, dancer.x, dancer.y]);
 
   saveThisMoment(3);
-  assert.match(h.alerts.at(-1)[1], /手动摆过的位置也会换掉/, "the question says what is lost");
+  assert.match(h.alerts.at(-1)[1], /这个队形你自己摆过，摆的位置会没有/, "the question says what is lost");
+  // 盲审第十轮 4.8：蓝色的主按钮原来是「替换」，看也没看就点下去，摆的就没了。首选是不丢东西的那个，「替换」是红的。
+  assert.deepEqual(h.alerts.at(-1)[2].map(({ text, style, isPreferred }) => [text, style, Boolean(isPreferred)]),
+    [["先不换", "cancel", true], ["替换", "destructive", false]]);
   pressAlert("替换");
   assert.notDeepEqual(positions(), placed.map((dancer) => [dancer.id, 5, 5]));
   assert.match(h.alerts.at(-1)[0], /已换成此刻的站位/);
@@ -2561,8 +2626,9 @@ test("the review's save-this-moment button hands over a callback that moves the 
   // 2026-11-30 改（原来一开始选中第一个、存完移到最后一个）：第二个队形是歪的 2-1-2，现在标「形状待确认」，
   // 复核页一开始先选中待确认的它；存完把舞台移到第一个，同样验证回调会移动选择。
   assert.equal(selected(), last);
-  const button = find(render(), (n) => n.props?.accessibilityLabel === "把视频此刻存成一个队形");
-  assert.ok(button, "存此刻 is offered");
+  // 盲审第十轮 4.8：视频正停在一个队形里，按钮写明会替换它；两个队形之间才叫「存此刻」（见 swapButtonsDock.test.mjs）。
+  const button = find(render(), (n) => /^用此刻的站位替换「.+」$/.test(n.props?.accessibilityLabel ?? ""));
+  assert.ok(button, "saving this moment is offered");
   button.props.onPress();
   assert.equal(typeof saved, "function");
   saved(first);

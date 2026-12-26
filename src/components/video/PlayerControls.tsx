@@ -9,7 +9,6 @@ import { Feather } from "@expo/vector-icons";
 import { useCallback, useMemo, useState } from "react";
 import {
   PanResponder,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -17,6 +16,7 @@ import {
   type LayoutChangeEvent,
 } from "react-native";
 
+import PressableScale from "../motion/PressableScale";
 import { formatTime } from "../../utils/formatTime";
 import { tx } from "../../i18n/tx";
 import { nextPlaybackSpeed, playbackSpeedLabel, playbackSpeedText } from "../../utils/playbackSpeed";
@@ -90,13 +90,13 @@ export default function PlayerControls({
       {/* Main controls row */}
       <View style={styles.controlsRow}>
         {/* Play / Pause */}
-        <Pressable accessibilityRole="button" accessibilityLabel={isPlaying ? tx("暂停") : tx("播放")} style={styles.playButton} onPress={onTogglePlay}>
+        <PressableScale accessibilityRole="button" accessibilityLabel={isPlaying ? tx("暂停") : tx("播放")} style={styles.playButton} onPress={onTogglePlay}>
           <Feather
             name={isPlaying ? "pause" : "play"}
             size={22}
             color="#ffffff"
           />
-        </Pressable>
+        </PressableScale>
 
         {/* Time display */}
         <Text style={styles.timeText}>{formatTime(currentTime, { padMinutes: true })}</Text>
@@ -106,19 +106,19 @@ export default function PlayerControls({
         <View style={styles.spacer} />
 
         {/* 播放速度：全 App 同一个循环键（设计稿 M-09）。 */}
-        <Pressable accessibilityRole="button" accessibilityLabel={playbackSpeedLabel(playbackSpeed)}
+        <PressableScale accessibilityRole="button" accessibilityLabel={playbackSpeedLabel(playbackSpeed)}
           style={styles.speedButton} onPress={() => onSpeedChange(nextPlaybackSpeed(playbackSpeed))}>
           <Text style={styles.speedText}>{playbackSpeedText(playbackSpeed)}</Text>
-        </Pressable>
+        </PressableScale>
 
         {/* Mute toggle */}
-        <Pressable accessibilityRole="button" accessibilityLabel={isMuted ? tx("取消静音") : tx("静音")} style={styles.muteButton} onPress={onToggleMute}>
+        <PressableScale accessibilityRole="button" accessibilityLabel={isMuted ? tx("取消静音") : tx("静音")} style={styles.muteButton} onPress={onToggleMute}>
           <Feather
             name={isMuted ? "volume-x" : "volume-2"}
             size={20}
             color="#ffffff"
           />
-        </Pressable>
+        </PressableScale>
       </View>
 
       {/* Progress bar — PanResponder handles both tap and drag.

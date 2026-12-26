@@ -282,6 +282,7 @@ test("tapping a ? to mark people puts the last swap's sentence away: its 撤销 
   assert.equal(say(), null);
 });
 
+const saveButton = (tree) => find(tree, (n) => /^(把视频此刻存成一个队形|用此刻的站位替换「.+」)$/.test(n.props?.accessibilityLabel ?? ""));
 test("the second tap of a double tap on × or on a swap button lands on nothing in the row that comes back", () => {
   const { draw, calls } = phonePage(393, 699);
   const rows = () => find(draw({ onSnapshotFormation: () => calls.push(["save"]), onRejectFormation: () => calls.push(["reject"]), onEditFormation: () => calls.push(["edit"]) }),
@@ -292,7 +293,7 @@ test("the second tap of a double tap on × or on a swap button lands on nothing 
   const back = rows();
   assert.ok(back, "the usual row is back");
   back.props.onPress();
-  const save = find(draw(), (n) => n.props?.accessibilityLabel === "把视频此刻存成一个队形");
+  const save = saveButton(draw());
   assert.ok(save); save.props.onPress();
   assert.deepEqual(calls, []);
 });
@@ -394,4 +395,55 @@ test("the page covered by the extra naming keeps its layout: the result is there
   assert.equal(arrows(draw()), true, "still the phone layout");
   layout(834, 1000);
   assert.equal(arrows(draw()), false);
+});
+
+// 盲审第十轮 4.8：按钮一直叫「存此刻」（英文 Save），视频停在一个队形里时点下去却是换掉它。按钮照这一下真会做的事来写。
+test("the save button says whether it adds a formation or replaces the one the video is in", () => {
+  const { h, draw } = phonePage(393, 699);
+  const at = (time) => { h.editor.currentTime = time; return draw({ onSnapshotFormation() {} }); };
+  const inside = saveButton(at(2));
+  assert.equal(inside.props.accessibilityLabel, "用此刻的站位替换「队形 1 · 一排」", "names the formation that would change");
+  assert.match(text(inside), /用此刻\s*替换/);
+  // 走位中间：真的会多一个，上面那句提示也才说得出「可点「存此刻」」。
+  const between = at(8);
+  assert.equal(saveButton(between).props.accessibilityLabel, "把视频此刻存成一个队形");
+  assert.match(text(saveButton(between)), /存此刻/);
+  assert.equal(flat(saveButton(between).props.style({ pressed: false })).flexBasis, flat(inside.props.style({ pressed: false })).flexBasis, "the row does not move when the words change");
+});
+
+// 盲审第十轮 3.17 / 4.20：「详情」以前插在页面中间，把刚点的按钮推到底栏后面，横着的 iPad 上盖住队形标题。
+test("the recognition details open in a sheet: the page under it does not change by a single node", () => {
+  for (const [width, height] of [[375, 587], [393, 699], [1194, 746]]) {
+    const { draw, page } = phonePage(width, height);
+    const shape = (node) => !node || typeof node !== "object" ? "" : `${typeof node.type === "string" ? node.type : "·"}(${[node.props?.children].flat(Infinity).map(shape).join("")})`;
+    const sheet = (tree) => find(tree, (n) => n.type === "Modal" && /编号覆盖/.test(text(n)));
+    const before = draw();
+    assert.equal(sheet(before), null);
+    assert.doesNotMatch(text(before), /编号覆盖/);
+    labelled(before, "识别详情").props.onPress();
+    const open = draw();
+    assert.ok(sheet(open), `${width}: opens in the sheet`);
+    assert.equal(shape(page(open)), shape(page(before)), `${width}: nothing in the page moved`);
+    labelled(sheet(open), "知道了").props.onPress();
+    assert.equal(sheet(draw()), null, "closed");
+  }
+});
+
+// 盲审第十轮 3.16 / 4.12：起了名字以后，照片条、对调按钮、说明还是只写编号。
+test("dancers with a name are called by it on the strip, in the hint and on the swap buttons; the number is always there", () => {
+  for (const [width, height] of [[375, 587], [393, 699], [1194, 746]]) {
+    const { h, draw } = phonePage(width, height);
+    h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: fivePeopleRun(h), replaceExisting: true });
+    for (const [dancerId, name] of [[1, "小雨"], [2, "欧阳娜娜小美"]]) h.dispatch({ type: "RENAME_DANCER", payload: { dancerId, name } });
+    const person = (tree, id) => find(tree, (n) => new RegExp(`^选择 ${id} 号`).test(n.props?.accessibilityLabel ?? ""));
+    assert.match(text(person(draw(), 1)), /^1\s*小雨$/, `${width}`);
+    assert.match(text(person(draw(), 2)), /^2\s*欧阳/);
+    assert.equal(text(person(draw(), 3)), "3", "no name: just the number");
+    person(draw(), 1).props.onPress();
+    assert.match(text(draw()), /小雨（1 号）和谁对调？再点一个人/);
+    person(draw(), 2).props.onPress();
+    const swap = find(draw(), (n) => /^只在这个队形里对调 /.test(n.props?.accessibilityLabel ?? ""));
+    assert.equal(swap.props.accessibilityLabel, "只在这个队形里对调 小雨（1 号）和 欧阳娜娜小美（2 号）");
+    assert.match(text(swap), /1 小雨 ↔ 2 欧阳/, `${width}`);
+  }
 });

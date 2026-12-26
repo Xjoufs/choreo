@@ -6,10 +6,11 @@
  * 换成一个应用内的对话框，按钮和回调与原生一致。iPhone / iPad 上这个文件什么都不做。
  */
 import { useEffect, useState } from "react";
-import { Alert, Modal, Platform, Pressable, StyleSheet, Text, View, type AlertButton, type AlertOptions } from "react-native";
+import { Alert, Modal, Platform, StyleSheet, Text, View, type AlertButton, type AlertOptions } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../constants/theme";
 import { tx } from "../i18n/tx";
+import PressableScale from "./motion/PressableScale";
 
 interface PendingAlert {
   title: string;
@@ -46,6 +47,9 @@ export default function WebAlertHost() {
     else current.options?.onDismiss?.();
   };
   const cancel = current.buttons.find((button) => button.style === "cancel");
+  // 主按钮的样子：说了哪个是首选（isPreferred，iPhone 上是加粗的那个）就只有它，没说就是「不是取消、也不是删除」的那个。
+  const preferred = current.buttons.some((button) => button.isPreferred);
+  const isPrimary = (button: AlertButton) => preferred ? button.isPreferred === true : button.style !== "cancel" && button.style !== "destructive";
   return (
     <Modal visible transparent animationType="fade" onRequestClose={() => close(cancel)}>
       <View style={styles.overlay}>
@@ -54,11 +58,11 @@ export default function WebAlertHost() {
           {current.message ? <Text style={styles.message}>{current.message}</Text> : null}
           <View style={styles.buttons}>
             {current.buttons.map((button, index) => (
-              <Pressable key={index} accessibilityRole="button" accessibilityLabel={button.text}
-                style={[styles.button, button.style !== "cancel" && button.style !== "destructive" && styles.primary]}
+              <PressableScale key={index} accessibilityRole="button" accessibilityLabel={button.text}
+                style={[styles.button, isPrimary(button) && styles.primary]}
                 onPress={() => close(button)}>
                 <Text style={[styles.buttonText, button.style === "destructive" && styles.destructive]}>{button.text}</Text>
-              </Pressable>
+              </PressableScale>
             ))}
           </View>
         </View>
