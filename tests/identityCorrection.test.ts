@@ -462,7 +462,7 @@ test("a moment saved into the preview survives re-recognising after an extra nam
 
 // ── 盲审第八轮：改错编号以后，写着「已确认」的、小图上的、视频放完以后的，都得是改完的样子。 ──
 import { swapRangeAt } from "../src/cv/runCorrections";
-import { buildFormationTimeline } from "../src/cv/formationTimeline";
+import { blockAtTime, buildFormationTimeline, stageAtTime } from "../src/cv/formationTimeline";
 
 test("对调换到的队形，原来写着「已确认」的退回待确认，说清换了几号；没换到的照旧已确认（1.2）", () => {
   const run = threeHolds();
@@ -872,6 +872,57 @@ test("只改这个队形使用手动起止，两头都在新段内，原识别�
   const back = onlyThird(reopened(after));
   assert.deepEqual(labels(back), before);
   assert.deepEqual(back.autoAnalysis!.identity!.scopedSwaps ?? [], []);
+});
+
+test("存此刻按修改后真正站定的队形替换，不把已腾出的空档或下一张卡算给上一张", () => {
+  const range = (n: number, startTime: number, endTime: number) => doing({
+    type: "SET_FORMATION_RANGE", payload: { formationId: "auto-form-" + n, startTime, endTime },
+  });
+  const owner = (s: ChoreographyState, time: number) => {
+    const plan = planMomentSave(s.autoAnalysis!, s.choreography.formations, null, time, 0.5);
+    assert.ok("kind" in plan);
+    return plan.kind === "replace" ? plan.target.formationId : "新建";
+  };
+  const moved = range(3, 14.3, 15.7)(swapPiece());
+  assert.equal(owner(moved, 14.4), "auto-form-3");
+  assert.equal(owner(moved, 17.5), "新建");
+  const trimmed = range(2, 8, 9)(swapPiece());
+  assert.equal(owner(trimmed, 10.5), "新建");
+  const adjacent = range(2, 8, 16.5)(range(3, 16.5, 23)(swapPiece()));
+  assert.equal(owner(adjacent, 15.4), "auto-form-2");
+  assert.equal(owner(adjacent, 16.5), "auto-form-3");
+});
+
+test("两段在同一帧真正相接时，舞台、存此刻和单卡对调都把这帧留给前一段", () => {
+  const base = swapPiece();
+  const run = base.autoAnalysis!;
+  // 前卡只多站半个采样周期，时间线没有另让一秒的走位。
+  const edge = 16;
+  const segments = run.segments.map((s, i) => i === 1 ? { ...s, endTime: edge - 0.05 }
+    : i === 2 ? { ...s, startTime: edge } : s);
+  const state = doing({ type: "SET_FORMATION_RANGE", payload: {
+    formationId: "auto-form-2", startTime: segments[1].startTime, endTime: edge,
+  } })({ ...base, autoAnalysis: { ...run, segments } });
+  const cards = state.choreography.formations;
+  const tl = buildFormationTimeline(cards, segments, 24);
+  assert.equal(tl[1].end, edge);
+  assert.equal(tl[2].start, edge);
+  const scoped = (s: ChoreographyState, i: number) => swapOnReview(s, cards[i].videoTime, 1, 2, undefined, cards[i].formationId);
+  const ids = (s: ChoreographyState) => s.autoAnalysis!.frames.slice(159, 162).map(f => f.persons[0].targetDancerId);
+  assert.deepEqual(ids(state), [1, 1, 1]);
+  for (const i of [1, 2]) {
+    const changed = scoped(state, i);
+    assert.deepEqual(ids(changed), i === 1 ? [2, 2, 1] : [1, 1, 2]);
+    assert.equal(canReverseScopedSwap(changed.autoAnalysis!, cards[i], changed.choreography.formations), true);
+    assert.deepEqual(ids(scoped(reopened(changed), i)), ids(state));
+  }
+  for (const t of [edge, edge + 0.0001, edge + 0.001, edge + 0.1]) {
+    const shown = stageAtTime(tl, t).block!.formationId;
+    assert.equal(blockAtTime(tl, t)?.formationId, shown);
+    const plan = planMomentSave(state.autoAnalysis!, cards, null, t, 0.5);
+    assert.ok("kind" in plan && plan.kind === "replace");
+    assert.equal(plan.target.formationId, shown);
+  }
 });
 
 test("相邻两卡首尾接在同一秒时，只在前卡换号不覆盖让出的走位或后卡首帧", () => {

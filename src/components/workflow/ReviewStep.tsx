@@ -784,7 +784,7 @@ export default function ReviewStep({
   const canSnapshot = Boolean(snapshotSource?.identity && hasPlayableVideo && onSnapshotFormation);
   /** 视频停在这一刻时，存下来会换掉哪个队形；不属于任何队形（存成新的）是 null。和真正存的时候用的是同一条规则（planMomentSave）。 */
   const momentOwner = (time: number) => snapshotSource && !inEmptyPreview
-    ? formationOwningMoment(storedFormations, snapshotSource.segments, time, FORMATION_MIN_GAP) : null;
+    ? formationOwningMoment(storedFormations, snapshotSource.segments, time, FORMATION_MIN_GAP, snapshotSource) : null;
   const momentOwnerName = (time: number) => {
     const owner = momentOwner(time);
     return owner && displayFormationNameIn(owner, formations);

@@ -14,7 +14,7 @@ import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, IDENTITY_MIN_DETECTI
 import { maxHeldDancersFor } from "./holdSegmentation";
 import { assembleFormationRunFromFrames, MAX_FORMATIONS, withRegularShapes } from "./identityAnalysis";
 import { withRecognisedSize } from "./recognisedSize";
-import { buildFormationTimeline } from "./formationTimeline";
+import { buildFormationTimeline, snapToTimelineBoundary } from "./formationTimeline";
 import { numberAfterSwaps, standingSwaps, swapCovers, validEndTime } from "./swapRecords";
 
 /**
@@ -536,15 +536,20 @@ export function swappedBackHere(run: AutoFormationAnalysisRun | null, formation:
  */
 type SwapSpan = Pick<IdentityCorrection, "time" | "endTime">;
 function scopedSwapSpan(run: AutoFormationAnalysisRun, formationId: string, current: Formation[]): SwapSpan | null {
-  // 改过时间后，以检查页实际站定段为准，排除让给下一张的走位和首帧。
+  // 改过时间后，排除让出的走位。两段确实共用一帧时，舞台还在显示前一张，这一帧只归前一张。
   const blocks = buildFormationTimeline(current, run.segments);
   const i = blocks.findIndex(block => block.formationId === formationId);
   if (i < 0 || blocks[i].byHand) return null;
-  const { start: time, end } = blocks[i];
-  const next = blocks[i + 1]?.start ?? Infinity;
-  const outside = (t: number) => t - 1e-6 > end || t + 1e-6 >= next;
-  if (!run.frames.some(f => f.timestamp + 1e-6 >= time && !outside(f.timestamp))) return null;
-  const after = run.frames.find((frame) => outside(frame.timestamp))?.timestamp;
+  const { start, end } = blocks[i];
+  const previousEnd = blocks[i - 1]?.end ?? -Infinity;
+  const adjacent = blocks.slice(Math.max(0, i - 1), i + 1);
+  const first = run.frames.find(frame => {
+    const t = snapToTimelineBoundary(adjacent, frame.timestamp);
+    return t >= start && t > previousEnd && t <= end;
+  });
+  if (!first) return null;
+  const time = start <= previousEnd ? first.timestamp : Math.min(start, first.timestamp);
+  const after = run.frames.find(frame => snapToTimelineBoundary(adjacent, frame.timestamp) > end)?.timestamp;
   return { time, ...(after !== undefined ? { endTime: after } : {}) };
 }
 
@@ -1238,6 +1243,17 @@ type MomentFormation = {
   segment: AutoFormationAnalysisRun["segments"][number];
 };
 
+type MomentSource = Pick<AutoFormationAnalysisRun, "sampleFps" | "frames">;
+
+function sampledFrame(run: MomentSource, time: number) {
+  const tolerance = (1 / run.sampleFps) * 0.6;
+  return run.frames.reduce<NativePoseFrameDetection | null>((best, item) =>
+    Math.abs(item.timestamp - time) <= tolerance && (!best || Math.abs(item.timestamp - time) < Math.abs(best.timestamp - time))
+      ? item : best, null);
+}
+
+const savedTime = (frame: NativePoseFrameDetection) => Math.round(frame.timestamp * 100) / 100;
+
 /**
  * 视频这一刻每个人的位置做成一个队形：用这一刻识别到的每个人的位置（不要求站定）。
  * 自动分段只取站定满 1.5 秒的时段，一直在走位的片段（副歌等）不会出队形；用户可以自己挑一刻存下来。
@@ -1250,9 +1266,7 @@ function formationFromMoment(
 ): MomentFormation | { failure: SnapshotFailure } {
   if (!run.identity || !run.targetPoints || !Number.isFinite(time)) return { failure: "not-identity" };
   const step = 1 / run.sampleFps;
-  const frame = run.frames.reduce<NativePoseFrameDetection | null>((best, item) =>
-    Math.abs(item.timestamp - time) <= step * 0.6 && (!best || Math.abs(item.timestamp - time) < Math.abs(best.timestamp - time))
-      ? item : best, null);
+  const frame = sampledFrame(run, time);
   const seen = new Set(frame?.persons.map((person) => person.targetDancerId));
   if (!frame || Array.from({ length: run.expectedPeople }, (_, index) => index + 1).some((dancer) => !seen.has(dancer))) {
     return { failure: "not-everyone-visible" };
@@ -1272,7 +1286,7 @@ function formationFromMoment(
   if (!made || !mini.segments[0]) return { failure: "not-everyone-visible" };
   const key = Math.round(frame.timestamp * 100);
   const formationId = `${SAVED_MOMENT_ID}${key}`;
-  const timestamp = Math.round(frame.timestamp * 100) / 100;
+  const timestamp = savedTime(frame);
   return {
     formation: { ...made, formationId, videoTime: timestamp },
     segment: {
@@ -1302,7 +1316,7 @@ export function withMomentInserted(run: AutoFormationAnalysisRun, snapshot: Mome
  * 「存此刻」要做的事。复核页一选队形就把视频停在那个队形的时刻上，所以「存此刻」最常见的情形是
  * 这一刻已经属于某个队形：这时不能再新建（会和它撞在同一时刻），改成用这一刻的站位替换它。
  * - insert：这一刻还不属于任何队形，新建一个（formation 之外带上它的站定段，预览里要一起插）。
- * - replace：这一刻落在 target 的站定段里（前后各宽 0.5 秒），或离 target 的时刻不到 minGap 秒。
+ * - replace：这一刻落在 target 的有效站定段里（前后各宽 0.5 秒），或离 target 的时刻不到 minGap 秒。
  *   dancers 是替换后的舞者：位置取这一刻识别到的；这一刻没有的人（手动加的）留在原位。
  * 两种情形里，舞者的名字、颜色都按编号沿用作品里已有的（withDancerLooks；替换时 target 里的优先）。
  * 用户已经去掉的人不替他加回来（见 dancersTakenOut）；omitted 是这一刻识别到、因此没放进来的编号，弹窗里要说。
@@ -1397,7 +1411,7 @@ export function planMomentSave(
   minGap: number,
 ): MomentSave {
   if (!run.identity || !run.targetPoints || !Number.isFinite(time)) return { failure: "not-identity" };
-  const target = formationOwningMoment(formations, run.segments, time, minGap);
+  const target = formationOwningMoment(formations, run.segments, time, minGap, run);
   const made = formationFromMoment(run, calibration, time);
   if ("failure" in made) return made;
   // 这一刻识别出来的人只有编号。名字和颜色跟人走，新建和替换都按编号从作品里带上，先看被替换的那个队形；
@@ -1421,29 +1435,41 @@ export function planMomentSave(
   }
   const dancers = staying(looked.dancers);
   const fresh = new Set(dancers.map((dancer) => dancer.id));
-  return { kind: "replace", target, dancers: [...dancers, ...target.dancers.filter((dancer) => !fresh.has(dancer.id))], omitted };
+  // 这一帧每个人都认到了。旧的「?」只是在替当时缺号的人占位，手工加的舞者才要另外留下。
+  const added = target.dancers.filter((dancer) => !dancer.unidentified && !fresh.has(dancer.id));
+  return { kind: "replace", target, dancers: [...dancers, ...added], omitted };
 }
 
-/** time 属于哪个队形：先看识别出来的站定段（前后各宽 0.5 秒），再看离哪个队形的时刻不到 minGap 秒；都不是时 null。 */
+/** 存此刻只看当前有效的站定段。推算出的时间不是用户定的，只按队形自己的时刻判断。 */
 export function formationOwningMoment(
   formations: Formation[],
   segments: AutoFormationAnalysisRun["segments"],
   time: number,
   minGap: number,
+  source?: MomentSource,
 ): Formation | null {
   const byId = new Map(formations.map((formation) => [formation.formationId, formation]));
   const nearest = (candidates: Formation[]) => candidates.reduce<Formation | null>((best, formation) =>
     !best || Math.abs(formation.videoTime - time) < Math.abs(best.videoTime - time) ? formation : best, null);
-  const inside = (start: number, end: number, value: number) => value >= start - 0.5 && value <= end + 0.5;
-  // 时间被手动改到站定段外面的队形不再认这一段（和时间条的画法一致）。
-  const held = segments
-    .filter((segment) => inside(segment.startTime, segment.endTime, time))
-    .map((segment) => {
-      const formation = byId.get(segment.linkedFormationId);
-      return formation && inside(segment.startTime, segment.endTime, formation.videoTime) ? formation : undefined;
-    })
-    .filter((formation): formation is Formation => formation !== undefined);
-  return nearest(held) ?? nearest(formations.filter((formation) => Math.abs(formation.videoTime - time) < minGap));
+  // 改过起止、插入队形让出走位后，原识别段可能横跨另一张卡。旁边那半秒的容差不能抢走当前卡。
+  const timeline = buildFormationTimeline(formations, segments);
+  const held = timeline.filter(block => !block.estimated);
+  const t = snapToTimelineBoundary(timeline, time);
+  const current = held.find(block => t >= block.start && t <= block.end);
+  if (current) return byId.get(current.formationId)!;
+  const near = nearest(formations);
+  if (near && Math.abs(near.videoTime - time) < minGap) return near;
+  // 实际插入用采样帧的百分秒。只在可能撞到已有卡时查帧，避免每次播放头移动都遍历整段视频。
+  if (source && near && Math.abs(near.videoTime - time) <= minGap + 0.6 / source.sampleFps + 0.005) {
+    const frame = sampledFrame(source, time);
+    if (frame) {
+      const timestamp = savedTime(frame);
+      const collision = nearest(formations.filter(formation => Math.abs(formation.videoTime - timestamp) < minGap));
+      if (collision) return collision;
+    }
+  }
+  return nearest(held.filter(block => time >= block.start - 0.5 && time <= block.end + 0.5)
+    .map(block => byId.get(block.formationId)!));
 }
 
 /** 预览里把一个队形的舞者换掉（形状、自动名字跟着重算，点过的「正确」不再算）；没有这个队形时原样返回。 */

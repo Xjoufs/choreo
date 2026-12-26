@@ -491,6 +491,15 @@ export function easeInOut(t: number): number {
 /** 时刻比较的容差（秒）。 */
 export const TIME_EPSILON = 1e-3;
 
+/** 播放器可能把 31.1 报成 31.0999999。舞台、选卡和纠错共用同一毫秒容差。 */
+export function snapToTimelineBoundary(timeline: readonly TimelineBlock[], time: number): number {
+  for (const block of timeline) {
+    if (Math.abs(block.start - time) < TIME_EPSILON) return block.start;
+    if (Math.abs(block.end - time) < TIME_EPSILON) return block.end;
+  }
+  return time;
+}
+
 /**
  * 时刻 t 舞台上每个人在哪。不给真实轨迹时与原来完全一样（空档 + 最后 3 秒直线换位）。
  * 给了真实轨迹（realTrajectories.buildTrajectories；镜像时先 mirrorTrajectories）时：
@@ -500,11 +509,7 @@ export function stageAtTime(timeline: TimelineBlock[], time: number, trajectorie
   if (timeline.length === 0) {
     return { phase: "empty", dancers: [], block: null, next: null, progress: 0, moves: [] };
   }
-  // 视频播放器报的时刻有浮点误差（31.0999999 对 31.1）：差不到 1 毫秒的算同一刻，
-  // 否则停在一个队形自己的时刻上会被说成"正在换位，下面仍是上一个队形"（主人 2026-12-01 截图）。
-  const raw = Number.isFinite(time) ? time : 0;
-  const snapped = timeline.find((block) => Math.abs(block.start - raw) < TIME_EPSILON || Math.abs(block.end - raw) < TIME_EPSILON);
-  const t = snapped ? (Math.abs(snapped.start - raw) < TIME_EPSILON ? snapped.start : snapped.end) : raw;
+  const t = snapToTimelineBoundary(timeline, Number.isFinite(time) ? time : 0);
   const still = (phase: StageMoment["phase"], shown: TimelineBlock, block: TimelineBlock | null, next: TimelineBlock | null): StageMoment =>
     ({ phase, dancers: shown.dancers, block, next, progress: 0, moves: [] });
   const first = timeline[0];
@@ -807,11 +812,12 @@ export function linkedDisplayTime(reported: number, pending: { target: number; a
  */
 export function blockAtTime(timeline: TimelineBlock[], time: number): TimelineBlock | null {
   if (timeline.length === 0 || !Number.isFinite(time)) return null;
+  const t = snapToTimelineBoundary(timeline, time);
   let current = timeline[0];
   for (const block of timeline) {
     // 已经过了开始时刻的算它；提前 0.25 秒算下一个，只在这一刻已经不在当前队形的站定段里时才用：
     // 否则队形的时刻正好是站定段最后一刻（下一个紧接着开始）时，选中它会立刻被下一个抢走。
-    if (block === timeline[0] || block.start < time || (block.start <= time + 0.25 && time > current.end)) current = block;
+    if (block === timeline[0] || block.start < t || (block.start <= t + 0.25 && t > current.end)) current = block;
     else break;
   }
   return current;
