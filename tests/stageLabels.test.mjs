@@ -95,10 +95,11 @@ test("the help sheet of the watch tab explains the orange dashed ring while some
   ];
   const timeline = (uncertain) => buildFormationTimeline(formations(uncertain),
     [{ linkedFormationId: "a", startTime: 0, endTime: 4 }, { linkedFormationId: "b", startTime: 6, endTime: 10 }]);
-  const help = (uncertain, page = "sync") => h.render(StageHelpSheet, { visible: true, onClose() {}, page, timeline: timeline(uncertain), mirrored: false, tidied: false, realPaths: false, fullPaths: false, focused: false });
+  const help = (uncertain, page = "sync") => h.render(StageHelpSheet, { visible: true, onClose() {}, page, timeline: timeline(uncertain), mirrored: false, tidied: false, realPaths: false, focused: false });
   const ring = (tree) => find(tree, (n) => n.props?.testID === "stage-help-ring");
   assert.equal(ring(help(false)), null);
-  assert.match(text(ring(help(true))), /橙色虚线圈：.*没把握/);
+  // 被挡住、蹲下的人也圈（盲审第十轮 1.4），不只是前后没把握。
+  assert.match(text(ring(help(true))), /橙色虚线圈：这个人的位置没把握，可能站偏了。$/);
   const swatch = find(ring(help(true)), (n) => n.type === "Circle" && n.props.strokeDasharray).props;
   assert.equal(swatch.stroke, "#f2a122", "drawn like the ring on the stage");
   assert.equal(ring(help(true, "overview")), null, "the small pictures have no ring");
@@ -109,7 +110,7 @@ test("the help sheet of the watch tab explains the orange dashed ring while some
 test("the help sheet says there is more below until it is scrolled to the end", () => {
   const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG } });
   const StageHelpSheet = h.load("src/components/StageHelpSheet.tsx").default;
-  const draw = (visible = true) => h.render(StageHelpSheet, { visible, onClose() {}, page: "sync", timeline: [], mirrored: false, tidied: true, realPaths: false, fullPaths: false, focused: false });
+  const draw = (visible = true) => h.render(StageHelpSheet, { visible, onClose() {}, page: "sync", timeline: [], mirrored: false, tidied: true, realPaths: false, focused: false });
   const more = () => find(draw(), (n) => n.props?.testID === "stage-help-more");
   const list = () => find(draw(), (n) => n.type === "ScrollView").props;
   assert.equal(more(), null, "not measured yet");

@@ -16,24 +16,6 @@ function whoText(ids: number[]): string | null {
 }
 
 /**
- * describeReviewReason 那句话说的是「站位没把握」时，句子指的是哪几位（被挡住、明显变矮）。
- * 检查页在队形图上给这些人画上和「前后位置没把握」同一个橙色虚线圈：以前句子点了「1、6 号」，图上只有 1 号有圈
- *（圈只看舞者自己的 depthUncertain），用户对不上（2026-12-24 盲审第三轮 1.20）。
- * 选哪一条原因和 describeReviewReason 一致：编号改过排最前，那时句子说的是编号，不画圈。
- */
-export function positionDoubtDancerIds(reasons: FormationReviewReason[] | undefined): number[] {
-  if (!reasons || reasons.length === 0) return [];
-  if (reasons.some((reason) => reason.kind === "renumbered")) return [];
-  const occluded = reasons.find((reason) => reason.kind === "occluded" && reason.dancerIds.length > 0);
-  if (occluded) {
-    const wholeIds = occluded.wholeDancerIds ?? (occluded.whole ? occluded.dancerIds : []);
-    return [...new Set(wholeIds.length > 0 ? wholeIds : occluded.dancerIds)];
-  }
-  const posture = reasons.find((reason) => reason.kind === "posture" && reason.dancerIds.length > 0);
-  return posture ? [...new Set(posture.dancerIds)] : [];
-}
-
-/**
  * 队形不在待确认里、图上却有橙色虚线圈时的那一行：说清圈是什么、要改怎么改。
  * 主人 2026-12-25 11:21 定：点过「正确」的队形圈全部去掉（规则在 reducer 里）。所以现在只有一种队形会走到这里：
  * 从来没有待确认过（没有「正确」可点）、识别却对某个人的前后位置没把握的。这种队形旁边原来只有一句图例，不说为什么、也不说怎么办
@@ -49,7 +31,11 @@ export function describeLastingRing(dancers: ReadonlyArray<{ id: number; depthUn
     : tx("带圈的几位离镜头的远近没认准，站位可能偏前或偏后。要改就点「编辑」把人拖到位，圈会去掉。");
 }
 
-/** 原因里的 `wholeDancerIds` 是整段找不到没被挡时刻、站位只能用原始检测估计的人（审查 C-12，后端标记）。 */
+/**
+ * 原因里的 `wholeDancerIds` 是整段找不到没被挡时刻、站位只能用原始检测估计的人（审查 C-12，后端标记）。
+ * 说站位没把握的那两句（被挡住、明显变矮）点到谁，队形图上就给谁画橙色虚线圈：`cv/viewOptions.ts` 的 withPositionDoubts，
+ * 那里选哪一条原因和这里要一致（2026-12-24 盲审第三轮 1.20）。
+ */
 export function describeReviewReason(reasons: FormationReviewReason[] | undefined): string | null {
   if (!reasons || reasons.length === 0) return null;
   const renumbered = reasons.find((reason) => reason.kind === "renumbered");

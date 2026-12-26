@@ -901,6 +901,28 @@ test("离开编辑页期间别的页面改过东西：再进来从现在算起�
   assert.equal(editorNode(h).props.undoEnabled, false);
 });
 
+/* ── 9. 从开着「原始站位」的页面过来（盲审第十轮 1.2） ── */
+
+test("在别的页面开着「原始站位」点进来：说一声这里是摆整齐以后的站位；改过站位的、本来就一样的、没开的都不说", () => {
+  const tidied = /这里是摆整齐的站位，不是「原始站位」/;
+  const recognised = { ...formation("f1", "队形 1", 0, [{ id: 1, name: "1", x: 50, y: 50 }]), isManuallyEdited: false, isAIGenerated: true, rawDancers: [{ id: 1, name: "1", x: 46, y: 53 }] };
+  const second = { ...recognised, formationId: "f2", name: "队形 2", videoTime: 20 };
+  const open = (now, rawView = true) => harness({ screen: true, rawView, project: {
+    choreography: { projectId: "p", title: "", formations: [now, second] }, autoAnalysis: { formations: [recognised, second], formationTransitions: [], segments: [] } } });
+  const says = (h) => { h.render(); return texts(h).some((text) => tidied.test(text)); };
+
+  const h = open(recognised);
+  assert.equal(says(h), true);
+  assert.match(texts(h).find((text) => tidied.test(text)), /「恢复原始站位」/, "and where to go for the other version");
+  press(h, "切换到队形 2：队形 2");
+  assert.equal(says(h), false, "only on the way in, not again for every formation");
+
+  assert.equal(says(open({ ...recognised, name: "副歌", isManuallyEdited: true })), true, "a new name does not make the places the user's own");
+  assert.equal(says(open({ ...recognised, isManuallyEdited: true, dancers: [{ id: 1, name: "1", x: 70, y: 50 }] })), false, "the other pages already draw it as edited");
+  assert.equal(says(open({ ...recognised, rawDancers: recognised.dancers })), false, "nothing was tidied, both pictures are the same");
+  assert.equal(says(open(recognised, false)), false);
+});
+
 /* ── 9a. 离开时只在检查页点了「正确」：之前的改动照样能撤销（盲审第九轮 3.9） ── */
 
 const noticeTexts = (h) => texts(h).filter((text) => /^已(撤销|重做)/.test(text));

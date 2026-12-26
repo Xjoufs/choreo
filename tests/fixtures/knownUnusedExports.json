@@ -144,8 +144,7 @@
     "OVERVIEW_CARD_EXTRA",
     "OVERVIEW_CARD_MIN_WIDTH",
     "TimelineSegment",
-    "TimelineSegmentKind",
-    "positionOnPath"
+    "TimelineSegmentKind"
   ],
   "src/cv/groundPlane.ts": [
     "ASSUMED_FOCAL_RATIO",

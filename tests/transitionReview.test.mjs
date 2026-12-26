@@ -24,8 +24,8 @@ function project() {
     choreography: { ...base.choreography, formations }, formationTransitions: [transition] };
 }
 
-function reviewHarness(state = project()) {
-  const h = harness(state);
+function reviewHarness(state = project(), overrides = {}) {
+  const h = harness(state, overrides);
   const component = h.load('src/components/workflow/ReviewStep.tsx').default;
   const displayed = state.reviewSource === 'preview' ? state.analysisPreview : state;
   const target = { source: state.reviewSource, processedAt: state.analysisPreview?.processedAt };
@@ -92,6 +92,26 @@ test('the dancers the hint names get the same ring on the stage as the ones mark
   assert.deepEqual(ringed(), [[], [1, 6]]);
   assert.equal(note(), null, 'pending again: the review sentence is back instead');
   assert.match(text(render()), /1、6 号当时在画面里明显变矮/);
+});
+
+// 盲审第十轮 1.2：开着「原始站位」去改队形，回来图没变，名字变了。人改过站位的队形照改过的画，也就没有另一份可切。
+test('a formation whose places the user changed is drawn as changed even with 「原始站位」 on, and offers no other version', () => {
+  const place = (x) => [{ id: 1, x, y: 50, name: '1' }, { id: 2, x: 80, y: 50, name: '2' }];
+  const state = project();
+  const recognised = state.choreography.formations.map(formation => ({ ...formation, dancers: place(30), rawDancers: place(25), isAIGenerated: true, isManuallyEdited: false, needsReview: false }));
+  state.autoAnalysis = { ...state.autoAnalysis, formations: recognised };
+  state.choreography.formations = recognised.map((formation, index) => index === 1 ? { ...formation, dancers: place(60), isManuallyEdited: true }
+    : { ...formation, name: '副歌', isManuallyEdited: true });
+  state.formationTransitions = [];
+  const { render, select } = reviewHarness(state, { stubs: { useProjectViewFlag: { useProjectViewFlag: () => [true, () => {}, true],
+    formationsForView: harness().load('src/cv/viewOptions.ts').formationsForView } } });
+  const drawn = () => find(render(), node => node.type === 'FormationReviewSequence').props.formations.map(formation => formation.dancers[0].x);
+  const canSwitch = () => find(render(), node => node.props?.accessibilityLabel === '显示识别到的原始站位') !== null;
+  select('f0');
+  assert.deepEqual(drawn(), [25, 60], 'renamed only: still what was recognised; moved: as the user left it');
+  assert.equal(canSwitch(), true);
+  select('f1');
+  assert.equal(canSwitch(), false);
 });
 
 // 圈还会留在一种队形上：从来没有待确认过（没有「正确」可点）却带圈的。这种队形要有一句自己的说明：是什么没把握、要改怎么改；

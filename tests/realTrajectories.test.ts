@@ -144,7 +144,7 @@ test("端点与标准队形差 12 格：偏差沿整段线性分摊，端点零�
   assert.ok(Math.abs(samplePath(raw, 5).x - 50) < 1);
 });
 
-test("时间线（「完整路线」）：有轨迹时两个队形之间整段都是换位（没有空档），人按轨迹走；没有轨迹时和原来完全一样", () => {
+test("时间线：有轨迹时两个队形之间没有空档，换位时人按轨迹走；没有轨迹时和原来完全一样", () => {
   const arc = (t: number) => {
     const k = Math.max(0, Math.min(1, (t - 2) / 6));
     return { x: 20 + 60 * k, y: 50 + 25 * Math.sin(Math.PI * k) };
@@ -153,16 +153,15 @@ test("时间线（「完整路线」）：有轨迹时两个队形之间整段�
   const timeline = buildFormationTimeline(formations, run.segments);
   const plain = timelineSegments(timeline, 10);
   assert.deepEqual(plain.map((s) => s.kind), ["hold", "gap", "move", "hold"]);
-  // 默认只画真正走动的那几秒（见 formationTimelineActive.test.ts）；这里测「完整路线」开关打开时的老做法。
-  const full = { fullPaths: true };
-  const real = timelineSegments(timeline, 10, trajectories, full);
-  assert.deepEqual(real.map((s) => [s.kind, s.start, s.end]), [["hold", 0, 2], ["move", 2, 8], ["hold", 8, 10]]);
-  assert.equal(phaseTotals(timeline, 10, trajectories, full).gap, 0);
-  assert.equal(phaseTotals(timeline, 10, trajectories).gap, 0, "默认模式也没有空档（走动以外是原地）");
-  const moment = stageAtTime(timeline, 5, trajectories, full);
+  // 只在真正走动的那几秒里换位，其余是原地（见 formationTimelineActive.test.ts）。
+  assert.equal(phaseTotals(timeline, 10, trajectories).gap, 0);
+  const moment = stageAtTime(timeline, 5, trajectories);
   assert.equal(moment.phase, "move");
-  assert.ok(Math.abs(moment.dancers[0].y - 75) < 3, `on the arc: ${moment.dancers[0].y}`);
-  assert.ok(moment.moves[0].path && moment.moves[0].path.length > 10, "moves carry the path to draw");
+  const { x, y } = moment.dancers[0];
+  assert.ok(x > 40 && x < 60 && y > 65, `half way, round the arc: ${x}, ${y}`);
+  const drawn = moment.moves[0].path!;
+  assert.ok(drawn.length > 10, "moves carry the path to draw");
+  assert.ok(Math.min(...drawn.map((p) => Math.hypot(p.x - x, p.y - y))) < 2, "and he is on it");
   // 没有轨迹：与原来完全相同。
   assert.deepEqual(stageAtTime(timeline, 5, undefined), stageAtTime(timeline, 5));
   assert.equal(stageAtTime(timeline, 3).phase, "gap");

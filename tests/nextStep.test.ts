@@ -22,8 +22,8 @@ const timeline = buildFormationTimeline([
   formation("b", 7, 12, [[1, 20, 80], [2, 41, 50], [3, 60, 50]]),
   formation("c", 14, 19, [[1, 70, 80], [2, 40, 20], [3, 60, 50], [5, 90, 90]]),
 ], undefined);
-const at = (time: number, id: number, trajectories?: TrajectoryMap, options?: { fullPaths?: boolean }) =>
-  nextStepFor(timeline, stageAtTime(timeline, time, trajectories, options), time, id, trajectories, options);
+const at = (time: number, id: number, trajectories?: TrajectoryMap) =>
+  nextStepFor(timeline, stageAtTime(timeline, time, trajectories), time, id, trajectories);
 const said = (time: number, id: number) => { const step = at(time, id); return step && nextStepText(step, String(id)); };
 
 test("while standing still: where this dancer goes next and when, the very move that is drawn once it starts", () => {
@@ -124,14 +124,14 @@ test("whatever was done to the times, the announced moment is the one at which h
   const cases: Array<[string, Formation[]]> = [
     ["as measured", [a, b]], ["ends earlier", [own(a, 0, 1.2), b]], ["ends later", [own(a, 0, 5), b]], ["the next one starts earlier", [a, own({ ...b, videoTime: 8 }, 6.5, 12)]],
   ];
-  for (const [name, formations] of cases) for (const options of [{}, { fullPaths: true }]) for (const id of [1, 2, 3]) {
+  for (const [name, formations] of cases) for (const id of [1, 2, 3]) {
     const blocks = buildFormationTimeline(formations, holds);
     const time = blocks[0].start;
-    const step = nextStepFor(blocks, stageAtTime(blocks, time, trajectories, options), time, id, trajectories, options);
+    const step = nextStepFor(blocks, stageAtTime(blocks, time, trajectories), time, id, trajectories);
     assert.ok(step?.kind === "move", `${name} ${id}`);
-    const spot = (t: number) => stageAtTime(blocks, t, trajectories, options).dancers.find((dancer) => dancer.id === id)!;
+    const spot = (t: number) => stageAtTime(blocks, t, trajectories).dancers.find((dancer) => dancer.id === id)!;
     const home = from.find((item) => item[0] === id)!;
-    const label = `${name} ${JSON.stringify(options)} ${id} at ${step.at.toFixed(2)}`;
+    const label = `${name} ${id} at ${step.at.toFixed(2)}`;
     assert.ok(Math.abs(spot(step.at - 0.02).x - home[1]) < 0.05, `${label}: still there just before, ${spot(step.at - 0.02).x}`);
     assert.ok(Math.abs(spot(step.at + 0.4).x - home[1]) > 0.05, `${label}: on his way just after, ${spot(step.at + 0.4).x}`);
   }

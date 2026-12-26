@@ -8,7 +8,7 @@ import Svg, { Circle, G, Line, Rect, Text as SvgText } from "react-native-svg";
 import { STAGE_COLORS, STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../constants/theme";
 import {
   assignLabelLanes, isTimeJump, legendTrackKinds, snapTimeToBlock, spreadDancers, timelineSegments, trackPointerX, trackTimeAt,
-  type StageMoment, type TimelineBlock,
+  type DancerMove, type StageMoment, type TimelineBlock,
   MOVE_EPSILON,
 } from "../cv/formationTimeline";
 import type { FormationDancer } from "../types/formation";
@@ -45,7 +45,7 @@ const USE_NATIVE_DRIVER = Platform.OS !== "web";
 export const DEPTH_RING_COLOR = "#f2a122";
 /** 「只看某人」时别人的走位线、终点圈和编号牌淡到这么多。 */
 const FOCUS_FADED = 0.15;
-/** 站定时预告的下一步：看得清去哪，又一眼分得出「还没走」。 */
+/** 站定时预告的下一步、「完整路线」画的下一段：看得清去哪，又一眼分得出「还没走」。 */
 const AHEAD_STRENGTH = 0.45;
 
 interface StageDancerProps {
@@ -141,7 +141,7 @@ function placeStepLabel(text: string, target: { x: number; y: number } | null, s
  * 舞台是正方形，取所在区域里放得下的最大边长。
  * 走位线、终点圈和圆点外的细描边用同一个「走位颜色」（routeColorPicker：设了颜色用设的，没设的按编号从 8 色里取）。
  */
-export function FormationMotionStage({ moment, time, focusId = null, onFocus, allDancers, nextStep = null, children }: {
+export function FormationMotionStage({ moment, time, focusId = null, onFocus, allDancers, nextStep = null, routes = null, children }: {
   moment: StageMoment;
   time: number;
   /** 只看这个人的走位线（点舞台上的人选中，点空白恢复）。 */
@@ -151,6 +151,8 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   allDancers?: FormationDancer[];
   /** 只看的那个人接下来做什么（nextStepFor）：几点走、去哪、还是先不动。看全部时不给，免得画面乱。 */
   nextStep?: NextStep | null;
+  /** 「完整路线」开着：从眼前（换位途中是正走向）的队形到下一个队形，所有人的路线（routesFrom）。 */
+  routes?: { formationId: string; moves: DancerMove[] } | null;
   /** 舞台框里左上角的几块牌子（「镜像」「橙色虚线圈＝…」），只占左边六成。舞台是方的、在外框里居中，贴着外框放会骑在舞台边线上。 */
   children?: ReactNode;
 }) {
@@ -167,6 +169,7 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const focusLabel = focusKnown ? dancerMarkerLabel(focusKnown).inside : String(focusId);
   // 有没认出来的人时，名单里没有他不等于他不在台上：只写「只看」。
   const focusOffStage = !focusMoving && !moment.dancers.some((dancer) => dancer.unidentified);
+  const laterStrength = (id: number) => (focusMoving && focusId !== id ? FOCUS_FADED : AHEAD_STRENGTH);
   /** 某个要挪的人的走位颜色：按此刻台上的他取（设了颜色用他的）；台上找不到时按编号取。 */
   const moveColour = (id: number) => routeColor(moment.dancers.find((dancer) => dancer.id === id) ?? { id });
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -207,9 +210,11 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const step = focusId !== null ? nextStep : null;
   const ahead = step && focusId !== null && moment.phase !== "move" && (step.kind === "move" || step.kind === "enter")
     ? { id: focusId, move: step.kind === "move" ? step.move : null, to: step.kind === "move" ? step.move.to : step.to } : null;
+  // 只看的那个人的下一步 ahead 里已经画了，不画第二遍。
+  const later = routes?.moves.filter((move) => move.id !== ahead?.id) ?? [];
   // 彩圈只套给此刻画着走位线的人，和那条线、那个终点圈对得上。以前站着不动也套着，看着像衣服的颜色：
   // 4 号穿蓝衣套着黄圈，被认成穿黄衣的人（盲审第八轮 1.17）。
-  const routed = new Set([...moment.moves.map((move) => move.id), ...(ahead ? [ahead.id] : [])]);
+  const routed = new Set([...moment.moves, ...later, ...(ahead ? [ahead] : [])].map((move) => move.id));
   const stepLabel = step && focusId !== null && side > 0
     ? placeStepLabel(nextStepText(step, focusLabel), step.kind === "move" ? step.move.to : step.kind === "enter" ? step.to : null, focusDancer, moment.dancers, side) : null;
 
@@ -224,6 +229,15 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
             </Svg>
           </View>
           <View pointerEvents="none" style={styles.stageEdge} />
+          {/* 「完整路线」的下一段：和预告同样画法、同样深浅，压在正在走的那一段下面。从换位走到站定还是同一段，不重新淡入。 */}
+          {later.length > 0 ? (
+            <FadeInView key={`routes-${routes?.formationId}`} testID="full-routes" offset={0} style={StyleSheet.absoluteFill}>
+              <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
+                <G transform={STAGE_TO_CANVAS}>{later.map((move) => routeLine(move, moveColour(move.id), laterStrength(move.id)))}</G>
+                {later.map((move) => routeTarget(move.id, targetSpot(move.to), moveColour(move.id), laterStrength(move.id)))}
+              </Svg>
+            </FadeInView>
+          ) : null}
           <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
             <G transform={STAGE_TO_CANVAS}>
               {moment.moves.map((move) => routeLine(move, moveColour(move.id), focusMoving && focusId !== move.id ? FOCUS_FADED : 1))}
@@ -438,10 +452,8 @@ export interface FormationTrackProps {
   tall?: boolean;
   /** 读屏用的名字，区分"视频"和"队形"两条。 */
   label?: string;
-  /** 有真实轨迹时：默认只把真正走动的几秒画成换位，其余画成"原地"；fullPaths（「完整路线」）时两个队形之间整段算换位。 */
+  /** 有真实轨迹时：只把真正走动的几秒画成换位，其余画成"原地"。 */
   trajectories?: TrajectoryMap;
-  /** 「完整路线」开着。一览的时间条固定按默认画，不传。 */
-  fullPaths?: boolean;
 }
 
 /** 队形块在屏幕上至少这么宽，再短的站定也看得见。 */
@@ -460,11 +472,11 @@ const LABEL_LANES = 3;
  * 深色空白是没有识别到站定队形的空档；竖线是当前时刻。
  * 点一下跳到那里（点在块旁边会落到那个队形上；点在换位线上就停在那里），也可以按住拖动。
  */
-export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条"), trajectories, fullPaths = false }: FormationTrackProps) {
+export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条"), trajectories }: FormationTrackProps) {
   const [width, setWidth] = useState(0);
   const trackRef = useRef<ViewInstance | null>(null);
   const drag = useRef({ startX: 0, moved: false });
-  const segments = useMemo(() => timelineSegments(timeline, duration, trajectories, { fullPaths }), [timeline, duration, trajectories, fullPaths]);
+  const segments = useMemo(() => timelineSegments(timeline, duration, trajectories), [timeline, duration, trajectories]);
   const px = (value: number) => (duration > 0 ? Math.max(0, Math.min(1, value / duration)) * width : 0);
   const lanes = useMemo(() => (tall && width > 0
     ? assignLabelLanes(timeline.map((block) => px((block.start + block.end) / 2)), LABEL_WIDTH_PX, LABEL_LANES) : []),

@@ -8,7 +8,8 @@ import { blockAtTime, buildFormationTimeline, stageAtTime, timelineDuration, typ
 import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
 import { describePlayheadAway } from "../../text/stageMomentText";
 import { dancersInDance, doubtsAmong, identityDoubtEvents, identityDoubts, swapRangeAt } from "../../cv/runCorrections";
-import { describeLastingRing, describeReviewReason, positionDoubtDancerIds } from "./reviewReasonText";
+import { handPlacedFormations, rawDiffers, withPositionDoubts } from "../../cv/viewOptions";
+import { describeLastingRing, describeReviewReason } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { useMirrorView } from "../../hooks/useMirrorView";
 import { formationsForView, useProjectViewFlag } from "../../hooks/useProjectViewFlag";
@@ -269,15 +270,6 @@ function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoC
  * → 选中队形的俯视图 → 一排操作（正确 / 不对 / 编辑 / 把此刻存成队形）。
  * 播放时队形图跟着视频走；点「正确」自动跳到下一个待确认的队形。
  */
-/** 这个队形的原始站位和存着的站位是不是有人不一样。 */
-function rawDiffers(formation: Formation): boolean {
-  const raw = new Map((formation.rawDancers ?? []).map((dancer) => [dancer.id, dancer]));
-  return formation.dancers.some((dancer) => {
-    const other = raw.get(dancer.id);
-    return other !== undefined && (Math.abs(other.x - dancer.x) > 0.05 || Math.abs(other.y - dancer.y) > 0.05);
-  });
-}
-
 export default function ReviewStep({
   pendingApplication,
   onSelectReviewSource,
@@ -360,7 +352,8 @@ export default function ReviewStep({
   const [mirrored] = useMirrorView(state.projectId);
   const hasRaw = storedFormations.some((formation) => Boolean(formation.rawDancers));
   const rawView = rawPreference && hasRaw;
-  const formations = useMemo(() => formationsForView(storedFormations, rawView), [storedFormations, rawView]);
+  const placedByHand = useMemo(() => handPlacedFormations(storedFormations, displayedAnalysis?.formations ?? []), [storedFormations, displayedAnalysis?.formations]);
+  const formations = useMemo(() => formationsForView(storedFormations, rawView, placedByHand), [storedFormations, rawView, placedByHand]);
   const transitions = previewAnalysis
     ? previewAnalysis.formationTransitions
     : state.formationTransitions;
@@ -390,15 +383,8 @@ export default function ReviewStep({
     sequence.find((item) => item.id === preferredItemId) ?? sequence[0] ?? null;
   const selectedFormation = formationForItem(selectedItem);
   const selectedBlock = selectedFormation ? timeline.find((block) => block.formationId === selectedFormation.formationId) : undefined;
-  // 那句「N 号…站位可能偏 / 被挡住」点到的人，队形图上也画橙色虚线圈，和「前后位置没把握」的人同一个记号：
-  // 都是「这个人的位置没把握，重点看」。只加在显示用的这一份上，存着的队形不动；确认以后句子没了，这些圈也没了。
-  const stageFormations = useMemo(() => formations.map((formation) => {
-    if (formation.needsReview !== true) return formation;
-    const doubted = positionDoubtDancerIds(formation.reviewReasons);
-    if (doubted.length === 0) return formation;
-    return { ...formation, dancers: formation.dancers.map((dancer) =>
-      doubted.includes(dancer.id) && !dancer.depthUncertain && !dancer.unidentified ? { ...dancer, depthUncertain: true } : dancer) };
-  }), [formations]);
+  // 那句「N 号…站位可能偏 / 被挡住」点到的人，队形图上也画橙色虚线圈，和「前后位置没把握」的人同一个记号。
+  const stageFormations = useMemo(() => formations.map(withPositionDoubts), [formations]);
   const selectedHasRing = Boolean(selectedFormation && stageFormations
     .find((formation) => formation.formationId === selectedFormation.formationId)?.dancers.some((dancer) => dancer.depthUncertain));
   /** 选中队形存着的那一份（不随「原始站位」开关换站位）。 */
@@ -971,8 +957,9 @@ export default function ReviewStep({
   ) : null;
   // 标准队形 / 原始站位。手机上排在队形图下面（少用，不占视频和队形图之间的地方）；其余排法在标题行下面独立一行。
   // 这个队形没有原始站位（手工、旧项目）时不出；原始站位和标准站位一样（自由队形、形状待确认）时切了也没变化，也不出（审查建议 8）。
+  // 站位是你改过的也不出：两边画的都是你改过的那一份（见 formationsForView）。
   // 用存着的队形来比：切到「原始站位」后眼前这份的站位已经换成原始的，拿它比永远「一样」，开关会自己消失、切不回来（2026-12-23 盲审）。
-  const viewSwitch = selectedStored?.rawDancers && rawDiffers(selectedStored) ? (
+  const viewSwitch = selectedStored && rawDiffers(selectedStored) && !placedByHand.has(selectedStored.formationId) ? (
       <View style={styles.viewSwitch} accessibilityRole="radiogroup">
         {([false, true] as const).map((raw) => (
           <Pressable key={raw ? "raw" : "standard"} accessibilityRole="radio" accessibilityState={{ selected: rawView === raw }}

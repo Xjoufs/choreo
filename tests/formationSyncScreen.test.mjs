@@ -21,7 +21,8 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   let cursor = 0;
   const slots = [];
   let effects = [];
-  let focusCleanup;
+  /** 每个 useFocusEffect 现在的回调和收尾：blur() 离开这一页，focus() 再回来。 */
+  const focusEffects = new Map();
   const routes = [];
   /** 派给作品的动作；点「分享」记成 "export"。 */
   const actions = [];
@@ -73,12 +74,14 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
         canGoBack: () => editorOverrides.noBack !== true, replace: (route) => routes.push({ replace: route }),
       },
       useLocalSearchParams: () => editorOverrides.params ?? {},
-      useFocusEffect: (callback) => react.useEffect(() => {
-        const cleanup = callback();
-        let active = true;
-        focusCleanup = () => { if (active) { active = false; cleanup?.(); } };
-        return focusCleanup;
-      }, [callback]),
+      useFocusEffect: (callback) => {
+        const key = cursor;
+        react.useEffect(() => {
+          const entry = { callback, cleanup: callback() };
+          focusEffects.set(key, entry);
+          return () => { entry.cleanup?.(); entry.cleanup = undefined; };
+        }, [callback]);
+      },
     },
     useChoreography: { useChoreography: () => ({ state: choreo, dispatch: (action) => { actions.push(action); } }) },
     useProjectFileActions: { useProjectFileActions: () => ({ exportProject: async () => { actions.push("export"); } }) },
@@ -132,7 +135,8 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   const screen = load("src/screens/FormationSyncScreen.tsx").default;
   return {
     editor, routes, actions, choreo, load,
-    blur() { focusCleanup?.(); },
+    blur() { focusEffects.forEach((entry) => { entry.cleanup?.(); entry.cleanup = undefined; }); },
+    focus() { focusEffects.forEach((entry) => { entry.cleanup = entry.callback(); }); },
     render() {
       cursor = 0;
       effects = [];
@@ -534,6 +538,44 @@ test("recognised projects get Detected and Straight paths switches in the … me
   assert.ok(toggle("原始站位已打开"));
 });
 
+// 盲审第十轮 1.2：开着「原始站位」去改一个队形，回来图上谁都没动，队形名却变了。
+test("with Detected on, a formation whose positions were changed shows the change, everywhere, and says so; the others stay as detected", () => {
+  const raw = [{ id: 1, name: "1", x: 10, y: 70 }, { id: 2, name: "2", x: 90, y: 30 }];
+  const auto = (id, time, x) => ({ ...formation(id, time, x), isAIGenerated: true, isManuallyEdited: false, rawDancers: raw });
+  const recognised = [auto("a", 2, 20), auto("b", 10, 60), auto("c", 18, 30)];
+  const [a, b, c] = recognised;
+  const segments = recognised.map((f) => ({ linkedFormationId: f.formationId, startTime: f.videoTime - 1, endTime: f.videoTime + 3 }));
+  const run = { formations: recognised, segments, frames: [], sampleFps: 10, formationTransitions: [] };
+  const open = (edited, flags = { raw: true }) => {
+    const h = harness(project({ videoInfo: video, videoStatus: "loaded", autoAnalysis: run, choreography: { formations: [a, { ...b, isManuallyEdited: true, ...edited }, c] } }), { flags });
+    const at = (time) => {
+      h.editor.currentTime = time;
+      const tree = h.render();
+      return { xs: find(tree, (node) => node.type === "FormationMotionStage").props.moment.dancers.map((d) => d.x), said: text(find(tree, (node) => node.props?.testID === "sync-badge-row")),
+        bar: text(find(tree, (node) => node.type === "Pressable" && /已联动/.test(node.props.accessibilityLabel ?? ""))).split(" | ")[0] };
+    };
+    return { h, at };
+  };
+  const moved = { name: "倒弧形", dancers: b.dancers.map((d) => d.id === 1 ? { ...d, x: 35 } : d) };
+  const { h, at } = open(moved);
+  assert.deepEqual(at(3), { xs: [10, 90], said: "原始站位", bar: "已联动：视频和队形一起走" });
+  assert.deepEqual(at(11), { xs: [35, 80], said: "你摆的站位", bar: "已联动：这一段你改过，照你改的画" });
+  assert.equal(at(8.9).said, "你摆的站位", "walking into it");
+  // 一览的小图、时间条是同一套；牌子说清有的照你摆的画。
+  button(h.render(), "一览").props.onPress();
+  const overview = h.render();
+  assert.deepEqual(all(overview, (node) => node.type === "MiniFormationStage").map((card) => card.props.dancers.map((d) => d.x)), [[10, 90], [35, 80], [10, 90]]);
+  assert.match(text(overview), /原始站位（改过的队形照你摆的画）/);
+
+  // 只改了名字或时间：站位还是识别到的，照旧画原始站位。
+  assert.deepEqual(open({ name: "开场" }).at(11), { xs: [10, 90], said: "原始站位", bar: "已联动：视频和队形一起走" });
+  const longer = open({ startTime: 9, endTime: 15 }).at(14.5);
+  assert.deepEqual([longer.xs, longer.said, longer.bar], [[10, 90], "原始站位", "已联动：这一段你改过，照你改的画"], "held longer: the times are the user's, the positions are not");
+  // 关着的时候没有这块牌子。
+  const off = open(moved, {}).at(11);
+  assert.deepEqual([off.xs, off.said], [[35, 80], ""]);
+});
+
 // 审查第 1 轮必须改 1：开「原始站位」时走位线也按原始站位算（和时间线同一套端点），不再固定按存着的标准队形算。
 test("with Detected on, real paths are built on the detected positions, the same endpoints the stage uses", () => {
   const raw = [{ id: 1, name: "1", x: 10, y: 70 }, { id: 2, name: "2", x: 90, y: 30 }];
@@ -601,7 +643,8 @@ test("real paths are built once, after Detected and Straight paths are read back
 
 // 「完整路线」（2026-12-14 主人拍板「另给一个看整段的开关」，设计稿 formation-quality/20-design.md 第 3 节）：
 // 默认关；和「直线走位」互斥（打开一个就关掉另一个），两个开关都一直显示；只在同步页签出；开着时舞台角上标出来。
-test("Full paths and Straight paths are mutually exclusive switches that both stay visible; Full paths reaches the stage and its track", () => {
+// 盲审第十轮 3.10、3.11：打开它只多画线。以前同一刻台上的人会挪位置，时间条也换了一种分法，站定时又一条线都没有。
+test("Full paths and Straight paths are mutually exclusive switches that both stay visible; Full paths adds everyone's next path and moves nobody", () => {
   const frame = (timestamp) => ({ timestamp, imageSize: { width: 1080, height: 1920 }, persons: [] });
   const run = { formations: [], segments: [], frames: [frame(0), frame(0.1)], sampleFps: 10, formationTransitions: [] };
   const h = harness(project({
@@ -613,32 +656,57 @@ test("Full paths and Straight paths are mutually exclusive switches that both st
   const toggle = (name) => { openMenu(); return find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && node.props.accessibilityLabel.startsWith(name)); };
   const press = (name) => { toggle(name).props.onPress(); tree = h.render(); };
   const badgeText = () => text(find(tree, (node) => node.props?.testID === "sync-badge-row"));
-  assert.ok(toggle("完整路线已关闭：只显示换位过程的路线，点一下看两个队形之间的全部路线"), `Full paths is off by default, got ${labels(tree)}`);
+  const stage = () => find(tree, (node) => node.type === "FormationMotionStage").props;
+  const seen = [2.5, 5, 6.5].map((time) => { h.editor.currentTime = time; tree = h.render(); return stage().moment; });
+  assert.deepEqual(seen.map((moment) => moment.phase), ["hold", "move", "hold"]);
+  assert.ok(toggle("完整路线已关闭：只在换位时画路线，点一下把大家到下一个队形的路线先画出来"), `Full paths is off by default, got ${labels(tree)}`);
   assert.ok(toggle("直线走位已关闭"));
-  assert.equal(stageTrack(tree).props.fullPaths, false);
+  assert.equal(stage().routes, null);
 
   press("完整路线已关闭");
-  assert.ok(toggle("完整路线已打开：正在显示两个队形之间的全部路线，点一下只看换位过程"));
+  assert.ok(toggle("完整路线已打开：站着时也画出大家到下一个队形的路线，点一下只在换位时画"));
   assert.ok(toggle("直线走位已关闭"), "Straight paths stays visible and off");
-  assert.equal(stageTrack(tree).props.fullPaths, true, "the stage track draws whole transitions as moves");
-  assert.match(badgeText(), /完整路线/, "a badge says Full paths is on");
+  const at = (time) => { h.editor.currentTime = time; tree = h.render(); return stage(); };
+  assert.deepEqual([2.5, 5, 6.5].map((time) => at(time).moment), seen, "the very same picture at the very same moment, lines and all");
+  assert.deepEqual(at(2.5).routes, { formationId: "a", moves: seen[1].moves }, "standing still: the next change is drawn ahead, the same lines as during the change");
+  assert.equal(badgeText(), "完整路线", "a badge says Full paths is on");
+  assert.equal(at(5).routes, null, "walking to the last formation: nothing comes after it");
+  assert.equal(badgeText(), "完整路线");
+  at(6.5);
+  assert.equal(badgeText(), "完整路线：后面没有队形了", "nothing can be drawn: it says why");
+  at(2.5);
 
   press("直线走位已关闭");
   assert.ok(toggle("直线走位已打开"));
   assert.ok(toggle("完整路线已关闭"), "turning Straight paths on turns Full paths off");
-  assert.equal(stageTrack(tree).props.fullPaths, false);
+  assert.equal(stage().routes, null);
   assert.doesNotMatch(badgeText(), /完整路线/);
 
   press("完整路线已关闭");
   assert.ok(toggle("完整路线已打开"));
   assert.ok(toggle("直线走位已关闭"), "turning Full paths on turns Straight paths off");
 
-  // 一览固定按默认画：没有这个开关，时间条不按完整路线画，也不标角标。
+  // 一览没有舞台：没有这个开关，也不标角标。
   button(tree, "一览").props.onPress();
   tree = h.render();
   assert.equal(toggle("完整路线"), null, "the overview has no Full paths switch");
-  assert.ok(tracks(tree).every((track) => !track.props.fullPaths), "the overview track is always drawn the default way");
   assert.doesNotMatch(text(tree), /完整路线/);
+});
+
+test("Full paths: while they walk to one formation, the way on to the one after it; when nobody moves next, it says so", () => {
+  const frame = (timestamp) => ({ timestamp, imageSize: { width: 1080, height: 1920 }, persons: [] });
+  const run = { formations: [], segments: [], frames: [frame(0), frame(0.1)], sampleFps: 10, formationTransitions: [] };
+  const h = harness(project({
+    videoInfo: video, videoStatus: "loaded", autoAnalysis: run, calibration: null,
+    choreography: { formations: [formation("a", 2, 20), formation("b", 6, 60), formation("c", 10, 30), formation("d", 14, 30)] },
+  }), { currentTime: 5, flags: { fullPaths: true } });
+  const at = (time) => { h.editor.currentTime = time; const tree = h.render(); return { ...find(tree, (node) => node.type === "FormationMotionStage").props, badge: text(find(tree, (node) => node.props?.testID === "sync-badge-row")) }; };
+  const walking = at(5);
+  assert.equal(walking.moment.phase, "move");
+  assert.deepEqual([walking.routes.formationId, walking.routes.moves.map((move) => [move.id, move.from.x, move.to.x])], ["b", [[1, 60, 30]]]);
+  assert.equal(at(7).routes, walking.routes, "arriving changes nothing: still the same lines, not faded in again");
+  const last = at(10.5);
+  assert.deepEqual([last.routes.moves, last.badge], [[], "完整路线：下一个队形没人动"]);
 });
 
 // 审查第 1 轮建议 2：存着的值里「直线走位」「完整路线」都是开（旧版本、别的页面同时改过）：页面把「完整路线」落盘改成关，
@@ -660,7 +728,7 @@ test("when Straight paths and Full paths were both saved as on, Full paths is sa
   tree = h.render();
   assert.ok(toggle("直线走位已关闭"));
   assert.ok(toggle("完整路线已关闭"), "Full paths stays off after turning Straight paths off");
-  assert.equal(stageTrack(tree).props.fullPaths, false);
+  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.routes, null);
 });
 
 // 主人 2026-12-01 的教训：界面测试不做真排版。角标那一行靠结构断言守住：放在舞台框里、贴左上、只看一个人时最多六成宽、放不下就换行，
@@ -703,10 +771,29 @@ test("the stage says what the orange dashed ring means while someone on it has o
   const row = find(tree, (node) => node.props?.testID === "sync-badge-row");
   assert.ok(find(row, (node) => node === note(tree)), "in the corner row, which wraps and stays clear of the focus chip");
   assert.equal(row.props.pointerEvents, "none", "it never takes a tap meant for a dancer");
+  const mirror = (tree) => find(tree, (node) => node.props?.accessibilityRole === "switch" && /^镜像已/.test(node.props.accessibilityLabel));
+  button(tree, "更多").props.onPress();
+  mirror(h.render()).props.onPress();
+  assert.equal(text(note(h.render())), "虚线圈＝没把握", "beside another badge: short, so a small stage keeps them on one line");
+  button(h.render(), "更多").props.onPress();
+  mirror(h.render()).props.onPress();
   h.editor.currentTime = 6.5;
   tree = h.render();
   assert.equal(note(tree), null, "the second formation has nobody with a ring: nothing to explain");
   assert.equal(find(tree, (node) => node.props?.testID === "sync-badge-row"), null, "and no empty row is left behind");
+});
+
+// 盲审第十轮 1.4 / 3.12：检查页圈着 1、6 号，同一个队形在这里只圈 1 号。
+test("a formation still waiting to be confirmed has the same people ringed here as on the review page; once confirmed nobody is", () => {
+  const waiting = { ...formation("a", 2, 20), needsReview: true, reviewReasons: [{ kind: "posture", dancerIds: [1, 2] }], dancers: dancers(20).map((d) => d.id === 2 ? { ...d, depthUncertain: true } : d) };
+  const ringed = (first) => {
+    const h = harness({ ...project({ videoInfo: video, videoStatus: "loaded" }), choreography: { formations: [first, formation("b", 6, 60)] } }, { currentTime: 3 });
+    const tree = h.render();
+    return [find(tree, (node) => node.type === "FormationMotionStage").props.moment.dancers.filter((d) => d.depthUncertain).map((d) => d.id), Boolean(find(tree, (node) => node.props?.testID === "sync-ring-note"))];
+  };
+  assert.deepEqual(ringed(waiting), [[1, 2], true]);
+  const { confirmedFormation } = harness(project()).load("src/cv/runCorrections.ts");
+  assert.deepEqual(ringed(confirmedFormation(waiting)), [[], false]);
 });
 
 test("manual projects (no detected positions, no frames) keep only the mirror switch", () => {
@@ -880,6 +967,49 @@ test("score: the menu leads to editing, checking numbers and recognising again",
   button(pending.render(), "更多").props.onPress();
   assert.equal(button(pending.render(), "改队形"), null);
   assert.equal(button(pending.render(), "改这个队形"), null);
+});
+
+// 盲审第十轮 3.9：0:26 换位途中点「改这个队形」，不说改哪一个，打开的是走出来的那个，视频退回 5 秒，回来也不在原来那一刻。
+test("editing in the middle of a change: the button names the formation they are walking to, opens that one, and coming back is the same moment", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }), { currentTime: 5 });
+  let tree = h.render();
+  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.moment.phase, "move");
+  assert.equal(button(tree, "改这个队形"), null);
+  const edit = button(tree, "改队形 2 · 队形 b");
+  assert.equal(text(edit), "改「队形 b」", "its own name, as in the line next to it");
+  // 「更多」里的那一项说的、开的是同一个。
+  button(tree, "更多").props.onPress();
+  const menu = () => find(h.render(), (node) => node.props?.testID === "score-menu");
+  assert.deepEqual(labels(menu()).slice(0, 2), ["改「队形 b」", "检查编号"]);
+  button(menu(), "改「队形 b」").props.onPress();
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "b" } });
+  assert.deepEqual(h.actions.at(-1), { type: "SET_SELECTED_FORMATION_ID", payload: "b" });
+
+  // 改队形页把视频带到队形 b 自己的时刻；这一页在它下面还停在原来那一刻，返回滑出来时不闪。
+  const away = (selected, time) => { h.blur(); t.mock.timers.tick(5000); h.choreo.selectedFormationId = selected; h.editor.currentTime = time; return h.render(); };
+  assert.equal(stageTrack(away("b", 6)).props.time, 5);
+  h.focus();
+  assert.equal(h.editor.currentTime, 5, "the video goes back too");
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 5);
+
+  // 在改队形页里换到了别的队形：回来停在那个队形上，不拉回原来那一刻。
+  button(tree, "改队形 2 · 队形 b").props.onPress();
+  assert.equal(stageTrack(away("a", 2)).props.time, 2);
+  h.focus();
+  h.render();
+  assert.equal(h.editor.currentTime, 2.05, "just after the other formation starts, like stepping to it");
+  h.blur(); h.editor.currentTime = 3; h.focus();
+  assert.equal(h.editor.currentTime, 3, "coming back from anywhere else leaves the time alone");
+
+  // 站定时照旧；没有视频的作品走自己的时钟，同一条规矩。
+  assert.equal(text(button(h.render(), "改这个队形")), "改这个队形");
+  const manual = harness(project());
+  button(manual.render(), "下一个队形").props.onPress();
+  button(manual.render(), "改这个队形").props.onPress();
+  manual.blur(); manual.choreo.selectedFormationId = "b"; manual.focus();
+  assert.equal(stageTrack(manual.render()).props.time, 6.05);
 });
 
 // 设计稿 2.4：第一次进编排谱出一次用法提示，关了不再出；本机记的开关读回来之前不出（否则关过的每次闪一下）。

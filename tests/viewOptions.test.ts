@@ -2,15 +2,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dancerAtPoint, editedAt, formationsForView, handPlacedFormations, stagePointAt, trajectoryRuns } from "../src/cv/viewOptions";
+import { dancerAtPoint, editedAt, formationsForView, handPlacedAt, handPlacedFormations, rawDiffers, stagePointAt, trajectoryRuns, withPositionDoubts } from "../src/cv/viewOptions";
 import { buildFormationTimeline, stageAtTime } from "../src/cv/formationTimeline";
 import { MOTION_STAGE_INSET, cardZoom, thumbnailZoom, viewerInset, wingWidth, zoomedSpots } from "../src/components/stageMarks";
 import { generateTemplate, matchTemplate, templateInfo } from "../src/cv/formationTemplates";
 import { withShapeOfDancers } from "../src/cv/formationShape";
-import { describeReviewReason, positionDoubtDancerIds } from "../src/components/workflow/reviewReasonText";
+import { describeReviewReason } from "../src/components/workflow/reviewReasonText";
 import { choreographyReducer, initialChoreographyState } from "../src/state/ChoreographyContext";
 import { applyDancerColor } from "../src/utils/dancerAppearance";
-import type { Formation } from "../src/types/formation";
+import type { Formation, FormationReviewReason } from "../src/types/formation";
 
 const formation = (id: string, extra: Partial<Formation> = {}): Formation => ({
   formationId: id, name: `队形 ${id}`, videoTime: 1, isAIGenerated: true, isManuallyEdited: false,
@@ -18,19 +18,27 @@ const formation = (id: string, extra: Partial<Formation> = {}): Formation => ({
   ...extra,
 } as Formation);
 
-test("原始站位视图：有原始站位的都显示识别到的位置，手动改过的也一样；没有原始站位的保持原样；关着时一个不动", () => {
+// 盲审第十轮 1.2：开着「原始站位」去改队形，回来图没变、名字却变了。规则从「手改过的也显示识别到的」（第七轮 3.8）换成下面这条，
+// 那一轮担心的「以为视频里就这么站」由舞台角上的牌子和联动条说清（见 formationSyncScreen.test.mjs）。
+test("原始站位视图：没改过站位的显示识别到的位置，改过的照改的画；没有原始站位的保持原样；关着时一个不动", () => {
   const raw = [{ id: 1, name: "1", x: 37, y: 63 }, { id: 2, name: "2", x: 66, y: 58 }];
-  const list = [formation("a", { rawDancers: raw }), formation("b", { rawDancers: raw, isManuallyEdited: true }), formation("c")];
-  assert.equal(formationsForView(list, false), list);
-  const shown = formationsForView(list, true);
+  const found = ["a", "b", "c", "d", "e"].map((id) => formation(id, id === "c" ? {} : { rawDancers: raw }));
+  const [a, b, c, d, e] = found;
+  const list = [a, { ...b, isManuallyEdited: true, dancers: [{ ...b.dancers[0], x: 10 }, b.dancers[1]] }, c,
+    { ...d, isManuallyEdited: true, name: "开场", startTime: 0, endTime: 3 }, { ...e, isManuallyEdited: true, dancers: raw }];
+  const placed = handPlacedFormations(list, found);
+  assert.deepEqual([...placed], ["b"], "只改名字、时间的不算；点过「恢复原始站位」、人都回到识别到的地方的也不算");
+  assert.equal(formationsForView(list, false, placed), list);
+  const shown = formationsForView(list, true, placed);
   assert.deepEqual(shown[0].dancers, raw);
-  assert.deepEqual(shown[1].dancers, raw, "手动改过的也显示识别到的位置（盲审第七轮 3.8）");
+  assert.equal(shown[1], list[1], "挪过人的：图上就是挪完的样子");
   assert.equal(shown[2], list[2], "没有原始站位（手工 / 旧项目）照旧");
+  assert.deepEqual(shown[3].dancers, raw, "只改了名字和时间：站位还是识别到的");
+  assert.equal(shown[3].name, "开场");
+  assert.deepEqual(shown[4].dancers, raw);
   assert.notEqual(list[0].dancers, raw, "不改存着的队形");
-  // 去掉过人、加过人的队形：去掉的不回来；后来加的人没有识别到的位置，留在现在的位置。
-  const recast = formation("d", { rawDancers: raw, isManuallyEdited: true,
-    dancers: [{ id: 1, name: "1", x: 40, y: 60 }, { id: 7, name: "7", x: 60, y: 60 }] });
-  assert.deepEqual(formationsForView([recast], true)[0].dancers.map((d) => [d.id, d.x, d.y]), [[1, 37, 63], [7, 60, 60]]);
+  // 「标准队形 | 原始站位」切了会不会变，也按同一份看。
+  assert.deepEqual([a, c, list[4]].map(rawDiffers), [true, false, false]);
 });
 
 test("轨迹分段：看到的段实线、补的 / 可疑的段虚线，交界点两段共用，线不断开", () => {
@@ -117,19 +125,40 @@ test("改到能认出标准队形后「形状待确认」原因去掉；导入�
 });
 
 // 2026-12-24 盲审第三轮 1.20：句子点到谁，队形图上就给谁画圈。选哪一条原因要和句子一致。
+// 盲审第十轮 1.4 / 3.12：检查页、跟视频看、改队形页都用 withPositionDoubts，圈同一批人。
 test("the dancers ringed for a position-doubt hint are the ones the sentence is about", () => {
-  assert.deepEqual(positionDoubtDancerIds(undefined), []);
-  assert.deepEqual(positionDoubtDancerIds([{ kind: "posture", dancerIds: [6, 1, 6] }]), [6, 1]);
+  const people = [1, 2, 3, 4, 5, 6].map((id) => ({ id, name: String(id), x: id * 10, y: 50 }));
+  const ringed = (reviewReasons: FormationReviewReason[] | undefined, extra: Partial<Formation> = {}) =>
+    withPositionDoubts(formation("a", { needsReview: true, reviewReasons, dancers: people, ...extra })).dancers.filter((d) => d.depthUncertain).map((d) => d.id);
+  assert.deepEqual(ringed(undefined), []);
+  assert.deepEqual(ringed([{ kind: "posture", dancerIds: [6, 1, 6] }]), [1, 6]);
   assert.match(describeReviewReason([{ kind: "posture", dancerIds: [6, 1, 6] }]) ?? "", /^1、6 号/);
   // 三个人以上句子只说「多名舞者」，图上照样一个个圈出来。
-  assert.deepEqual(positionDoubtDancerIds([{ kind: "posture", dancerIds: [1, 2, 3] }]), [1, 2, 3]);
+  assert.deepEqual(ringed([{ kind: "posture", dancerIds: [1, 2, 3] }]), [1, 2, 3]);
   assert.match(describeReviewReason([{ kind: "posture", dancerIds: [1, 2, 3] }]) ?? "", /^多名舞者/);
   // 被挡住排在变矮前面；有人整段被挡时句子只说那几位。
-  assert.deepEqual(positionDoubtDancerIds([{ kind: "posture", dancerIds: [2] }, { kind: "occluded", dancerIds: [4, 5] }]), [4, 5]);
-  assert.deepEqual(positionDoubtDancerIds([{ kind: "occluded", dancerIds: [4, 5], wholeDancerIds: [5] }]), [5]);
+  assert.deepEqual(ringed([{ kind: "posture", dancerIds: [2] }, { kind: "occluded", dancerIds: [4, 5] }]), [4, 5]);
+  assert.deepEqual(ringed([{ kind: "occluded", dancerIds: [4, 5], wholeDancerIds: [5] }]), [5]);
   assert.match(describeReviewReason([{ kind: "occluded", dancerIds: [4, 5], wholeDancerIds: [5] }]) ?? "", /^5 号一直被挡住/);
   // 编号改过时句子说的是编号，不是站位：不画圈。
-  assert.deepEqual(positionDoubtDancerIds([{ kind: "renumbered", dancerIds: [3] }, { kind: "posture", dancerIds: [1] }]), []);
+  assert.deepEqual(ringed([{ kind: "renumbered", dancerIds: [3] }, { kind: "posture", dancerIds: [1] }]), []);
+  // 识别时就标了的人照样圈着，两边合在一起；没认出来的「?」不圈。
+  const marked = people.map((d) => d.id === 1 ? { ...d, depthUncertain: true } : d.id === 6 ? { ...d, unidentified: true } : d);
+  assert.deepEqual(ringed([{ kind: "posture", dancerIds: [2, 6] }], { dancers: marked }), [1, 2]);
+});
+
+test("rings: only while the formation still waits to be confirmed, and never written into what is stored", () => {
+  const f = formation("a", { needsReview: true, reviewReasons: [{ kind: "posture", dancerIds: [2] }] });
+  const shown = withPositionDoubts(f);
+  assert.equal(shown.dancers[1].depthUncertain, true);
+  assert.equal(shown.dancers[0], f.dancers[0], "people without a doubt stay the same object");
+  assert.equal(f.dancers[1].depthUncertain, undefined, "the stored formation is not touched");
+  // 点过「正确」：不再待确认、原因清空，圈也没了。
+  const state = { ...initialChoreographyState, choreography: { ...initialChoreographyState.choreography, formations: [f] } };
+  const [confirmed] = choreographyReducer(state, { type: "CONFIRM_FORMATION_REVIEW", payload: "a" }).choreography.formations;
+  assert.equal(withPositionDoubts(confirmed), confirmed);
+  assert.equal(confirmed.dancers.some((d) => d.depthUncertain), false);
+  assert.equal(withPositionDoubts({ ...f, needsReview: false }).dancers[1].depthUncertain, undefined, "not waiting to be confirmed: no sentence, no ring");
 });
 
 // ---- 盲审第九轮 1.15、3.13：视频上的人和图上的圆点对不上时，要说清楚是因为你改过 ----
@@ -162,6 +191,13 @@ test("「你改过」说的是此刻：站定、走进、走出改过的队形�
   const longer = list({ startTime: 10, endTime: 17, isManuallyEdited: true });
   assert.deepEqual([12, 16, 19, 22].map((t) => at(longer, [], t)), [false, true, true, false], "the video has left the formation, the stage has not");
   assert.equal(editedAt({ phase: "before", dancers: [], block: null, next: null, progress: 0, moves: [] } as never, 0, new Set(["a"]), holds), false);
+  // 舞台角上「你摆的站位」只看站位：改长了时间的不算；开场前先摆着的就是第一个队形，算（盲审第十轮 1.2）。
+  const drawn = (formations: Formation[], placed: string[], time: number) => handPlacedAt(stageAtTime(buildFormationTimeline(formations, holds, 30), time), new Set(placed));
+  assert.deepEqual([...times, 26].map((t) => drawn(list(), ["b"], t)), [false, true, true, true, false, false]);
+  assert.equal(drawn(longer, [], 16), false);
+  const later = buildFormationTimeline(list(), holds.map((hold) => ({ ...hold, startTime: hold.startTime + 2 })), 30);
+  assert.equal(stageAtTime(later, 0.5).phase, "before");
+  assert.deepEqual([["a"], ["b"]].map((placed) => handPlacedAt(stageAtTime(later, 0.5), new Set(placed))), [true, false]);
 });
 
 // ---- 盲审第九轮 2.13：站到侧幕、台口的人被切掉一块 ----

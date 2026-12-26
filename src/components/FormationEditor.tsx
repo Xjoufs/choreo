@@ -29,6 +29,7 @@ import { useMirroredFormationEditor } from "../hooks/useMirroredFormationEditor"
 import { useFormationRefit, type RefitSession } from "../hooks/useFormationRefit";
 import RefitBar, { refitOptionLabel } from "./RefitBar";
 import type { RefitScope } from "../cv/formationRefit";
+import { withPositionDoubts } from "../cv/viewOptions";
 import FadeInView from "./motion/FadeInView";
 import { useTweenedDancers } from "./motion/useTweenedDancers";
 import { dancerDisplayColor } from "../utils/dancerAppearance";
@@ -302,7 +303,8 @@ export default function FormationEditor({
   // 圆点按存下来的站位定大小（拖动途中不跟着变），挤的队形自动小一点。
   const markerScale = workspaceMarkerScale(workspaceWidth * zoom, nearestDancerGap(dancers));
   const stageDancers = useTweenedDancers(
-    dancers.map(d => groupPreview?.find(preview => preview.id === d.id) ?? d),
+    // 橙色虚线圈和检查页、跟视频看套同一批人。只在画的这一份上加：dancers 是要存回去的那一份。
+    withPositionDoubts({ ...selectedFormation, dancers: dancers.map(d => groupPreview?.find(preview => preview.id === d.id) ?? d) }).dancers,
     // 镜像和不镜像是两幅画：一个翻过来，人直接在那儿，不从对面走过来。
     { animate: workspace && groupPreview === null, scope: transitionScope && `${transitionScope}${mirrored ? ":mirrored" : ""}` },
   );
@@ -1154,7 +1156,7 @@ export default function FormationEditor({
             <Text numberOfLines={1} style={workspaceStyles.backLabel}>{workspaceWidth * zoom < 200 ? tx("后") : tx("舞台后方")}</Text>
           </View>
           {/* 橙色虚线圈在这一页也要说是什么：以前只有检查页写了，这里看着像「已选中」（盲审第四轮 3.4）。 */}
-          {workspaceWidth * zoom >= 150 && dancers.some(d => d.depthUncertain && !d.unidentified)
+          {workspaceWidth * zoom >= 150 && stageDancers.some(d => d.depthUncertain && !d.unidentified)
             ? <Text testID="formation-ring-legend" pointerEvents="none" numberOfLines={1} style={workspaceStyles.ringLegend}>
               {workspaceWidth * zoom < (mirrored ? 320 : 240) ? tx("虚线圈＝没把握") : tx("橙色虚线圈＝位置没把握")}</Text> : null}
           <View style={workspaceStyles.stage}>

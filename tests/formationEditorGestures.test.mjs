@@ -1411,6 +1411,23 @@ test("the editor says what the orange dashed ring means, only while someone on s
   assert.equal(legend(unknownOnly), undefined, "a ? spot is drawn without the ring, so there is nothing to explain");
 });
 
+// 盲审第十轮 1.4、3.12：同一个待确认的队形，检查页圈 1、6 号，改队形页只圈 1 号。
+test("people the review sentence names wear the same ring while the formation waits, and the ring is never saved", () => {
+  const named = SIX.map((d) => d.id === 1 ? { ...d, depthUncertain: true } : d);
+  const waiting = (needsReview) => harness({ workspace: true, dancers: named, project: { choreography: { projectId: "p", title: "", formations: [{
+    formationId: "f1", name: "Manual", videoTime: 0, dancers: named, isManuallyEdited: false, isAIGenerated: true, needsReview, reviewReasons: [{ kind: "posture", dancerIds: [1, 6] }] }] } } });
+  const ringed = (h) => h.nodes().filter((n) => n.type === "DancerMarker" && n.props.dancer.depthUncertain).map((n) => n.props.dancer.id);
+  const h = waiting(true);
+  assert.deepEqual(ringed(h), [1, 6]);
+  const five = h.nodes().find((n) => n.type === "DancerMarker" && n.props.dancer.id === 5).props.dancer;
+  tap(h, five.x, five.y);
+  press(h, "位置"); press(h, "向右微调 0.5");
+  const saved = h.state.choreography.formations[0].dancers;
+  assert.equal(saved.find((d) => d.id === 5).x, five.x + 0.5);
+  assert.equal(Boolean(saved.find((d) => d.id === 6).depthUncertain), false, "only drawn, the formation keeps what was recognised");
+  assert.deepEqual(ringed(waiting(false)), [1], "no sentence, no extra ring");
+});
+
 test("an empty stage gives one instruction, and it names the button that sits in the middle of the stage", () => {
   const h = harness({ workspace: true, dancers: [] });
   const all = h.nodes().filter((n) => n.type === "Text").map((n) => [n.props.children].flat(Infinity).join(""));

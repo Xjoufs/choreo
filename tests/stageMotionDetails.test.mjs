@@ -173,6 +173,35 @@ test("others already walking, this one not yet: only the time is added, the plac
   assert.equal(targets(tree).length, 2);
 });
 
+// 盲审第十轮 3.11：站定时打开「完整路线」一条线都不多。
+const nextLeg = { formationId: "a", moves: moving.moves };
+const linesOf = (tree) => all(tree, (node) => node.type === "Line" && node.props.strokeDasharray);
+const ringedIds = (tree) => all(tree, (node) => node.props?.dancer).filter((person) =>
+  all(person.type.type(person.props), (node) => /^route-ring-/.test(node.props?.testID ?? "")).length > 0).map((person) => person.props.dancer.id);
+
+test("full paths while standing still: everyone's way to the next formation, as faint as one person's announced step, and nobody moves", () => {
+  const plain = stage(standing, 1), tree = stage(standing, 1, { routes: nextLeg });
+  assert.deepEqual([linesOf(plain).length, targets(plain).length, ringedIds(plain)], [0, 0, []]);
+  assert.deepEqual([linesOf(tree).length, targets(tree).length, ringedIds(tree)], [2, 2, [5, 6]]);
+  const [announced] = targets(stage(standing, 1, { focusId: 5, nextStep: goes }));
+  assert.deepEqual(targets(tree).map((node) => node.props.opacity), [announced.props.opacity, announced.props.opacity]);
+  assert.deepEqual(drawnDots(tree), drawnDots(plain), "only lines are added");
+});
+
+test("full paths while following one person: his is drawn once, the others fade further", () => {
+  const tree = stage(standing, 1, { focusId: 5, nextStep: { ...goes, move: moving.moves[0] }, routes: nextLeg });
+  assert.deepEqual(targets(tree).map((node) => node.props.opacity).sort(), [0.15, 0.45]);
+  assert.equal(linesOf(tree).length, 2);
+});
+
+test("full paths during a change: the way after this one, faint and under the way being walked", () => {
+  const after = { formationId: "b", moves: to.map((dancer, index) => ({ id: dancer.id, from: dancer, to: { ...from[index], y: 80 } })) };
+  const plain = stage(moving, 2.2), tree = stage(moving, 2.2, { routes: after });
+  assert.deepEqual(targets(plain).map((node) => node.props.opacity), [1, 1]);
+  assert.deepEqual(targets(tree).map((node) => node.props.opacity), [0.45, 0.45, 1, 1]);
+  assert.deepEqual(drawnDots(tree), drawnDots(plain));
+});
+
 test("nothing is announced while watching everyone; staying put is said next to the person", () => {
   const everyone = stage(standing, 1, { nextStep: goes });
   assert.deepEqual([label(everyone), targets(everyone).length], [undefined, 0]);
