@@ -162,6 +162,11 @@ export interface IdentityCorrection {
   a: number;
   b: number;
   endTime?: number;
+  /**
+   * 仅 corrections：true = 编辑页「从此起对调编号」换的，后面每个队形的站位（手动改过的也）一起换了；
+   * false = 检查页换的，手动改过的没有跟着换。换回来时要照原样来（盲审第十轮 3.2）。旧作品没有这一项，分不清是哪一种。
+   */
+  placed?: boolean;
 }
 
 /** 存进项目的并框事件：time 时刻 dancers（升序、≥ 2 人）挤到了一起。 */

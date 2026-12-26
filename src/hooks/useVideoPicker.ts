@@ -81,10 +81,14 @@ export function useVideoPicker(): UseVideoPickerResult {
         return { status: "unsupported", kind: "unsupported", videoInfo: null };
       }
 
-      const permissionResult =
-        await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permissionResult.granted) {
-        return { status: "permission_denied", kind: "permission-denied", videoInfo: null };
+      // iOS 关闭编辑时走 PHPicker，HighestQuality 只读取用户选中的视频，
+      // 即使已拒绝整库访问，也能从系统选片器导入该文件。
+      if (Platform.OS !== "ios") {
+        const permissionResult =
+          await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permissionResult.granted) {
+          return { status: "permission_denied", kind: "permission-denied", videoInfo: null };
+        }
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({

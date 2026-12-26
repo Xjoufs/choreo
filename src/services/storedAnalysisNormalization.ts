@@ -132,6 +132,8 @@ function normalizeFrame(value: unknown, frameIndex: number): NativePoseFrameDete
 
   return {
     timestamp,
+    ...(typeof frame.frameIndex === "number" && Number.isSafeInteger(frame.frameIndex) && frame.frameIndex >= 0
+      ? { frameIndex: frame.frameIndex } : {}),
     imageSize: {
       width: finiteNumber(imageSize.width, 0),
       height: finiteNumber(imageSize.height, 0),
@@ -317,6 +319,18 @@ function isTrackingState(value: unknown): value is NativePoseTrackingState {
   return value === "new" || value === "tracked" || value === "reacquired" || value === "lost";
 }
 
+/** 复核按原时间戳查帧。坏条目不能补成 0（第一帧可能正好是点名帧）。 */
+export function normalizeStoredTimes(value: unknown): number[] {
+  return Array.isArray(value) ? value.filter((time) => Number.isFinite(time) && time >= 0) : [];
+}
+
+/** 删掉的「这一刻」起止相同，改号重建时仍要避开。 */
+export function normalizeStoredRemovedSpans(value: unknown): Array<{ start: number; end: number }> {
+  if (!Array.isArray(value)) return [];
+  return value.filter((span) => Number.isFinite(span?.start) && Number.isFinite(span?.end) &&
+    span.start >= 0 && span.end >= span.start);
+}
+
 /** 清洗存档里队形 / 站定段的待确认原因列表：按 kind 去重合并，保留 whole / wholeDancerIds，不合法的条目丢掉，空时返回 undefined。 */
 export function normalizeReviewReasons(value: unknown): FormationReviewReason[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -416,7 +430,7 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
 
 /**
  * 清洗存档里的对调记录（identity.corrections）：time 是有限数、a / b 是 1..MAX_EXPECTED_PEOPLE 的不同整数才保留；
- * endTime（2026-11-30 起）只在是有限数且晚于 time 时保留，否则去掉（= 换到结尾，和旧项目一样）。
+ * endTime（2026-11-30 起）只在是有限数且晚于 time 时保留，否则去掉（= 换到结尾，和旧项目一样）；placed 是真假值才保留。
  * 不是数组（旧项目缺字段或读坏）返回空数组。
  */
 export function normalizeStoredCorrections(value: unknown): IdentityCorrection[] {
@@ -425,11 +439,10 @@ export function normalizeStoredCorrections(value: unknown): IdentityCorrection[]
     typeof id === "number" && Number.isInteger(id) && id >= 1 && id <= MAX_EXPECTED_PEOPLE;
   return value.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
-    const { time, a, b, endTime } = item as { time?: unknown; a?: unknown; b?: unknown; endTime?: unknown };
+    const { time, a, b, endTime, placed } = item as { time?: unknown; a?: unknown; b?: unknown; endTime?: unknown; placed?: unknown };
     if (typeof time !== "number" || !Number.isFinite(time) || !isId(a) || !isId(b) || a === b) return [];
-    return typeof endTime === "number" && Number.isFinite(endTime) && endTime > time
-      ? [{ time, a, b, endTime }]
-      : [{ time, a, b }];
+    return [{ time, a, b, ...(typeof endTime === "number" && Number.isFinite(endTime) && endTime > time ? { endTime } : {}),
+      ...(typeof placed === "boolean" ? { placed } : {}) }];
   });
 }
 

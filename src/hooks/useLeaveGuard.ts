@@ -2,7 +2,7 @@ import { usePreventRemove } from "expo-router";
 import { useCallback, useRef } from "react";
 
 import { useChoreography } from "../state/useChoreography";
-import { hasProjectContent, hasUnsavedProjectChanges } from "../state/projectDraft";
+import { hasProjectContent, hasUnsavedProjectChanges, isSameDraftRevision } from "../state/projectDraft";
 import { discardProjectDraft } from "../state/projectSaveService";
 import { tx } from "../i18n/tx";
 import { confirmAsync } from "../utils/confirm";
@@ -63,10 +63,19 @@ export function useLeaveGuard({ save, busyMessage = null, busyKind = "abandon" }
     // 上一次返回还在存盘或等回答：再划一次、再点一次都不另起一遍（否则多存一次、多问一次）。
     if (leaving.current) return;
     leaving.current = true;
+    const initial = latest.current.state;
     const flushThenLeave = async () => {
       const current = latest.current.state;
+      // 等「放弃识别」期间可能换了作品或视频。只保存发起返回时的那一份。
+      if (allowed.current || current.projectId !== initial.projectId || current.sourceRevision !== initial.sourceRevision) return;
       const dirty = hasUnsavedProjectChanges(current) && hasProjectContent(current);
-      if (!dirty || await latest.current.save({ silent: true })) {
+      const saved = !dirty || await latest.current.save({ silent: true });
+      // 写盘和选择「仍然离开」都是异步的。旧版的保存结果、丢弃决定都不能套到新版草稿上。
+      // 示例作品存成功后会换成副本的项目号，仍可照常返回。
+      const afterSave = latest.current.state;
+      const savedCopyId = saved && current.isDemo ? afterSave.savedAsCopyEvent?.projectId : undefined;
+      if (allowed.current || !isSameDraftRevision(current, afterSave, savedCopyId)) return;
+      if (saved) {
         leave();
         return;
       }
@@ -78,6 +87,7 @@ export function useLeaveGuard({ save, busyMessage = null, busyKind = "abandon" }
         confirmText: tx("仍然离开"),
         destructive: true,
       })) {
+        if (allowed.current || !isSameDraftRevision(current, latest.current.state)) return;
         dropUnsavedDraft();
         leave();
       }

@@ -68,6 +68,8 @@ test("1.12 floor corners half marked: asked before leaving; staying keeps them; 
   labelled(page.look(), "返回首页").props.onPress(); await settle();
   assert.equal(page.h.alerts.at(-1)?.[0], "现在离开？");
   assert.match(page.h.alerts.at(-1)[1], /标了 2 个/);
+  assert.doesNotMatch(page.h.alerts.at(-1)[1], /作品不会留下|重新选视频/);
+  assert.match(page.h.alerts.at(-1)[1], /下次要重新标/);
   assert.deepEqual([page.holder.guard.busyMessage, page.holder.guard.busyKind], [page.h.alerts.at(-1)[1], "partial"], "the swipe back asks the same");
   assert.deepEqual(page.h.routes, []);
   await page.answer("留下");

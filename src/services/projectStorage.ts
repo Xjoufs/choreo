@@ -11,9 +11,13 @@ import type { EditorState, MirrorExclusion } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
 import { pendingReviewWork } from "../utils/reviewPending";
-import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons, normalizeStoredCorrections, normalizeStoredMergeEvents } from "./storedAnalysisNormalization";
-import type { AutoFormationAnalysisRun, FormationTransition, NativePoseEngine, NativePoseFrameDetection } from "../types/nativePose";
+import {
+  normalizeNativePoseAnalysisResponse, normalizeReviewReasons, normalizeStoredCorrections,
+  normalizeStoredMergeEvents, normalizeStoredRemovedSpans, normalizeStoredTimes,
+} from "./storedAnalysisNormalization";
+import type { AutoFormationAnalysisRun, AutoFormationSegment, FormationTransition, NativePoseEngine, NativePoseFrameDetection } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
+import { holdDraftMediaForSave } from "./activeDraftMedia";
 
 async function runOrphanVideoCleanup(referencedMediaPaths: Iterable<string>): Promise<string[]> {
   // 类型只写用到的这一个函数；typeof import(...) 会把 expo-file-system 带进测试和回放的编译。
@@ -713,11 +717,15 @@ function redactNativeDiagnosticsUri(inputUri: string): string {
 
 /** 存着的队形读进来：名字一定是字符串，站位都在舞台里；不是列表就是没有。 */
 function storedFormations(stored: unknown): Formation[] {
-  return Array.isArray(stored) ? (stored as Formation[]).map((formation) => normalizeReviewable(withTemplateFields({
+  return Array.isArray(stored) ? (stored as Formation[]).filter(isStoredObject).map((formation) => normalizeReviewable(withTemplateFields({
     ...formation,
     name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
     dancers: keepDancersOnStage(formation.dancers),
   }))) : [];
+}
+
+function isStoredObject(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /** 存着的过渡读进来：缺编号、缺起止时间的丢掉。 */
@@ -837,28 +845,43 @@ function normalizePersistedAutoAnalysis(
   analysis: AutoFormationAnalysisRun,
 ): AutoFormationAnalysisRun {
   // 2026-11 起只有 coreml 和 vision-2d；更早的 MediaPipe 记录不再支持，按正式引擎标。
-  const engine: NativePoseEngine = analysis.engine === "vision-2d" || analysis.model?.toLowerCase().includes("vision")
+  const engine: NativePoseEngine = analysis.engine === "vision-2d" || (typeof analysis.model === "string" && analysis.model.toLowerCase().includes("vision"))
     ? "vision-2d"
     : "coreml";
   const normalizedResponse = normalizeNativePoseAnalysisResponse(analysis, engine);
   const segments = Array.isArray(analysis.segments)
-    ? analysis.segments.map(normalizePersistedSegment)
-    : [];
-  const formations = Array.isArray(analysis.formations)
-    ? analysis.formations.map((formation) => normalizeReviewable(withTemplateFields({ ...formation, dancers: keepDancersOnStage(formation.dancers) })))
+    ? analysis.segments.filter(isStoredObject).map(normalizePersistedSegment)
     : [];
 
   // 旧存档的分析里还带着时间条标记（formationMarkers），丢掉。
   const { formationMarkers: _droppedMarkers, ...rest } = analysis as AutoFormationAnalysisRun & { formationMarkers?: unknown };
+  // 再次分享时要脱敏，不能把损坏的路径交给字符串处理。
+  if (!isStoredObject(rest.nativeDiagnostics)) delete rest.nativeDiagnostics;
+  else if (rest.nativeDiagnostics && typeof rest.nativeDiagnostics.inputUri !== "string") {
+    rest.nativeDiagnostics = { ...rest.nativeDiagnostics, inputUri: "" };
+  }
+  // 人数参与数组分配和逐人循环。坏值按未知处理，保留原站位与逐帧编号，停用依赖准确人数的重算。
+  const count = analysis.expectedPeople;
+  const validCount = Number.isInteger(count) && count >= 1 && count <= MAX_EXPECTED_PEOPLE;
+  // 点位按下标对应编号，不能滤掉中间一项让后面的人串号。旧版允许空数组。
+  if (!validCount || !Array.isArray(rest.targetPoints) ||
+      !rest.targetPoints.every((point) => Number.isFinite(point?.x) && Number.isFinite(point?.y))) {
+    delete rest.targetPoints;
+  }
   // 点名记录（补点名用）：形状不对的整条丢掉，补点名就不可用，但不会读坏（审查 41 建议 9）。
+  if (!isStoredObject(rest.identity)) delete rest.identity;
   const identity = rest.identity ? { ...rest.identity } : undefined;
   if (identity && identity.clicks !== undefined) {
     const clicks = normalizeStoredClicks(identity.clicks);
-    if (clicks) identity.clicks = clicks;
+    if (clicks && validCount) identity.clicks = clicks;
     else delete identity.clicks;
   }
   // 对调记录（可带终点 endTime）与并框事件（2026-11-30 起）：形状不对的条目丢掉；旧项目没有这两样照常打开。
   if (identity) {
+    identity.anchorTimes = normalizeStoredTimes(identity.anchorTimes);
+    const removed = normalizeStoredRemovedSpans(identity.removedSpans);
+    if (removed.length > 0) identity.removedSpans = removed;
+    else delete identity.removedSpans;
     identity.mirrorExclusion = normalizeMirrorLine(identity.mirrorExclusion);
     identity.corrections = normalizeStoredCorrections((identity as { corrections?: unknown }).corrections);
     // 「只在这个队形里对调」的记录（2026-12-25 起）：形状和对调记录一样；没有或清完为空就不留这个字段。
@@ -873,13 +896,13 @@ function normalizePersistedAutoAnalysis(
     ...rest,
     ...(identity ? { identity } : {}),
     engine,
+    model: normalizedResponse.model,
+    expectedPeople: validCount ? count : 0,
     applicationStatus: analysis.applicationStatus ?? "applied",
     frames: normalizedResponse.frames,
     segments,
-    formations,
-    formationTransitions: Array.isArray(analysis.formationTransitions)
-      ? analysis.formationTransitions
-      : [],
+    formations: storedFormations(analysis.formations),
+    formationTransitions: storedTransitions(analysis.formationTransitions),
   };
 }
 
@@ -893,7 +916,10 @@ function keepDancersOnStage(dancers: Formation["dancers"] | undefined): Formatio
     .map((dancer) => {
       const x = Math.min(100, Math.max(0, dancer.x));
       const y = Math.min(100, Math.max(0, dancer.y));
-      return x === dancer.x && y === dancer.y ? dancer : { ...dancer, x, y, depthUncertain: true };
+      // 一览、编辑和采用新结果都要读姓名。坏名字只回退为编号，不连带更改站位或深度提示。
+      const named = typeof dancer.name === "string" ? dancer
+        : { ...dancer, name: dancer.unidentified || !Number.isFinite(dancer.id) ? "?" : String(dancer.id) };
+      return x === dancer.x && y === dancer.y ? named : { ...named, x, y, depthUncertain: true };
     });
 }
 
@@ -947,24 +973,19 @@ function normalizeReviewable<T extends { needsReview?: unknown; reviewReasons?: 
   return normalized as T & { needsReview: boolean };
 }
 
-/** 清洗存档里的站定段：除了复核字段外，还校验 positionFrameTimestamps（仅留有限数值数组）与 holdSource（C-10）。 */
-function normalizePersistedSegment<
-  T extends { needsReview?: unknown; reviewReasons?: unknown; confirmed?: unknown; positionFrameTimestamps?: unknown; holdSource?: unknown },
->(segment: T): T & { needsReview: boolean } {
-  const normalized = normalizeReviewable(segment) as Record<string, unknown>;
-  const rawPos = normalized.positionFrameTimestamps;
-  if (Array.isArray(rawPos)) {
-    const cleanPos = rawPos.filter((ts): ts is number => typeof ts === "number" && Number.isFinite(ts));
-    if (cleanPos.length > 0) normalized.positionFrameTimestamps = cleanPos;
-    else delete normalized.positionFrameTimestamps;
-  } else {
-    delete normalized.positionFrameTimestamps;
-  }
+/** 来源帧是复核必读的列表；缺少位置帧时仍走旧版回退。 */
+function normalizePersistedSegment(segment: AutoFormationSegment): AutoFormationSegment {
+  const normalized = normalizeReviewable(segment);
+  normalized.dancers = keepDancersOnStage(segment.dancers);
+  normalized.sourceFrameTimestamps = normalizeStoredTimes(segment.sourceFrameTimestamps);
+  const positions = normalizeStoredTimes(segment.positionFrameTimestamps);
+  if (positions.length > 0) normalized.positionFrameTimestamps = positions;
+  else delete normalized.positionFrameTimestamps;
   const rawHoldSource = normalized.holdSource;
   if (rawHoldSource !== "core" && rawHoldSource !== "loose" && rawHoldSource !== "stack") {
     delete normalized.holdSource;
   }
-  return normalized as T & { needsReview: boolean };
+  return normalized;
 }
 
 /* ─── Persistence ────────────────────────────────────────── */
@@ -1003,6 +1024,8 @@ export async function saveProject(
   const id = state.projectId;
   // 调用当时就定稿（唯一一次序列化）：之后排队、读盘期间调用方再改 state 也不影响这次保存。
   const record = serializeProjectRecord(state, editor);
+  // 先保护这次快照，连排在它前面的清理也不能删掉它的视频。写成功后由索引接手。
+  const release = holdDraftMediaForSave(extractSafeMediaPath(record.outline));
   return enqueueWrite(async () => {
     await hydrateStore();
     const projectFile = record.outline;
@@ -1059,7 +1082,7 @@ export async function saveProject(
     }
 
     return id;
-  });
+  }).finally(release);
 }
 
 export async function loadProject(id: string): Promise<DanceProjectFile | null> {

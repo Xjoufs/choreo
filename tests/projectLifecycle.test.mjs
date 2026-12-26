@@ -615,10 +615,11 @@ test("a numbered default name still counts as not named: an untouched new work i
   const { displayProjectTitle } = h.load("src/text/displayNames.ts");
   const { nextProjectTitle } = h.load("src/services/projectIdentity.ts");
   const { setTxLocale } = h.load("src/i18n/tx.ts");
-  const titled = (title) => ({ ...projectState("a", title), videoInfo: VIDEO_48 });
+  const titled = (title) => ({ ...projectState("a", title), videoInfo: null });
   const second = nextProjectTitle(["未命名编舞"]);
   assert.equal(hasProjectContent(titled("未命名编舞")), false);
   assert.equal(hasProjectContent(titled(second)), false);
+  assert.equal(hasProjectContent({ ...titled(second), videoInfo: VIDEO_48 }), true, "a picked video is saved even with the numbered default title");
   assert.equal(hasProjectContent(titled("未命名编舞 初稿")), true, "the user typed something of his own");
   assert.equal(displayProjectTitle(second), "未命名编舞 2");
   setTxLocale("en");

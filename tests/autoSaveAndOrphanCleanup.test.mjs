@@ -290,6 +290,146 @@ test("B2 ProjectAutoSaver flushes on background and useProjectFileActions autoSa
   h2.unmount();
 });
 
+test("the first video draft saves immediately, quick replacement stays in one project, and completed calibration survives reopening", async (t) => {
+  const h = createHarness();
+  t.after(() => h.unmount());
+  const { default: AutoSaver } = h.load("src/state/ProjectAutoSaver.tsx");
+  const storage = h.load("src/services/projectStorage.ts");
+  const pick = n => {
+    const mediaPath = `choreostage-media/video-${n}.mov`;
+    const uri = `file:///documents/${mediaPath}`;
+    h.disk.set(uri, `video-${n}`);
+    return { uri, mediaPath, duration: 30, format: "mov", selectedAt: n, width: 1920, height: 1080 };
+  };
+  const first = pick(1);
+  h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: {
+    videoInfo: first, videoStatus: "loaded", calibration: null, formations: [], autoAnalysis: null,
+    analysisPreview: null, formationTransitions: [], selectedFormationId: null,
+  } });
+  h.render(AutoSaver);
+  const id = h.state.projectId;
+  await tick();
+  assert.equal((await storage.loadProject(id))?.video?.mediaPath, first.mediaPath, "do not wait for background, exit, detection or the edit timer");
+  assert.equal(h.state.savedRevision, h.state.revision);
+  const second = pick(2);
+  h.dispatch({ type: "REPLACE_VIDEO", payload: second });
+  h.render(AutoSaver);
+  const third = pick(3);
+  h.dispatch({ type: "REPLACE_VIDEO", payload: third });
+  h.render(AutoSaver);
+  await tick();
+  assert.deepEqual((await storage.getProjectList()).map(p => p.id), [id]);
+  assert.equal((await storage.loadProject(id)).video.mediaPath, third.mediaPath);
+  assert.deepEqual([...h.disk.keys()], [third.uri]);
+  const calibration = { calibrated: true, corners: [{ x: .1, y: .2 }, { x: .9, y: .2 }, { x: 1, y: .9 }, { x: 0, y: .9 }],
+    sourceSize: { width: 1920, height: 1080 }, targetRect: { x: 0, y: 0, width: 100, height: 100 } };
+  h.dispatch({ type: "SET_CALIBRATION", payload: calibration });
+  h.render(AutoSaver);
+  h.emitAppState("background");
+  await tick();
+  h.unmount();
+  await storage.cleanupUnusedProjectVideos();
+  assert.equal(h.disk.get(third.uri), "video-3");
+  const saved = await storage.loadProject(id);
+  const restored = h.load("src/services/projectRestore.ts").projectFileToRestoreData(saved, {
+    projectId: id, videoInfo: third, videoStatus: "loaded",
+  });
+  h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
+  assert.deepEqual(h.state.calibration, calibration);
+  assert.equal(h.state.videoInfo.scanned, undefined);
+});
+
+test("a failed save of a replacement video preserves the last good file and the active draft for retry", async (t) => {
+  const h = createHarness();
+  t.after(() => h.unmount());
+  const { default: AutoSaver } = h.load("src/state/ProjectAutoSaver.tsx");
+  const storage = h.load("src/services/projectStorage.ts");
+  const { getProjectSaveStatus } = h.load("src/state/projectSaveService.ts");
+  const video = n => ({ uri: `file:///documents/choreostage-media/video-${n}.mov`, mediaPath: `choreostage-media/video-${n}.mov`, duration: 30, format: "mov", selectedAt: n });
+  const first = video(1), second = video(2);
+  const id = h.state.projectId;
+  h.disk.set(first.uri, "old");
+  h.dispatch({ type: "REPLACE_VIDEO", payload: first });
+  h.render(AutoSaver);
+  await tick();
+  const put = h.store.set.bind(h.store);
+  h.store.set = (key, value) => {
+    if (key === "choreostage.projects.index.v2") throw new Error("disk full");
+    return put(key, value);
+  };
+  h.disk.set(second.uri, "new");
+  h.dispatch({ type: "REPLACE_VIDEO", payload: second });
+  h.render(AutoSaver);
+  await tick();
+  assert.equal(getProjectSaveStatus(id), "error");
+  assert.notEqual(h.state.revision, h.state.savedRevision);
+  assert.equal((await storage.loadProject(id)).video.mediaPath, first.mediaPath);
+  assert.equal(h.disk.get(first.uri), "old");
+  assert.equal(h.disk.get(second.uri), "new");
+  h.store.set = put;
+  h.emitAppState("inactive");
+  await tick();
+  assert.equal(getProjectSaveStatus(id), "saved");
+  assert.equal((await storage.loadProject(id)).video.mediaPath, second.mediaPath);
+  assert.deepEqual([...h.disk.keys()], [second.uri]);
+});
+
+test("连续换两次视频，最后一次写索引失败时，上一次成功保存的视频仍能打开", async (t) => {
+  const h = createHarness();
+  t.after(() => h.unmount());
+  const { default: AutoSaver } = h.load("src/state/ProjectAutoSaver.tsx");
+  const storage = h.load("src/services/projectStorage.ts");
+  const id = h.state.projectId;
+  const pick = n => {
+    const mediaPath = `choreostage-media/video-${n}.mov`;
+    const uri = `file:///documents/${mediaPath}`;
+    h.disk.set(uri, `video-${n}`);
+    h.dispatch({ type: "REPLACE_VIDEO", payload: { uri, mediaPath, duration: 30, format: "mov", selectedAt: n } });
+    h.render(AutoSaver);
+    return { mediaPath, uri };
+  };
+  const first = pick(1);
+  await tick();
+  const put = h.store.set.bind(h.store);
+  h.store.set = (key, value) => {
+    if (key === "choreostage.projects.index.v2" && value.includes("video-3.mov")) throw new Error("disk full");
+    return put(key, value);
+  };
+  const middle = pick(2);
+  const latest = pick(3);
+  await tick();
+  assert.equal((await storage.loadProject(id)).video.mediaPath, middle.mediaPath);
+  assert.equal(h.disk.get(middle.uri), "video-2", "已提交的视频不能被更早排队的清理删掉");
+  assert.equal(h.disk.get(latest.uri), "video-3", "仍在编辑的草稿可重试");
+  assert.equal(h.disk.has(first.uri), false);
+  h.store.set = put;
+  h.emitAppState("inactive");
+  await tick();
+  assert.equal((await storage.loadProject(id)).video.mediaPath, latest.mediaPath);
+  assert.deepEqual([...h.disk.keys()], [latest.uri]);
+  h.unmount();
+  await storage.deleteProject(id);
+  assert.equal(h.disk.size, 0, "失败的写入不能永久占用视频");
+});
+
+test("同一视频有多笔排队的存档，前一笔写完不提前解除后一笔的保护", async () => {
+  const h = createHarness();
+  const storage = h.load("src/services/projectStorage.ts");
+  const save = (projectId, n) => {
+    const mediaPath = `choreostage-media/video-${n}.mov`;
+    const uri = `file:///documents/${mediaPath}`;
+    h.disk.set(uri, `video-${n}`);
+    return storage.saveProject({ ...h.state, projectId, videoInfo: { uri, mediaPath, duration: 30, format: "mov" } }, {});
+  };
+  await Promise.all([save("one", 1), save("one", 2), save("two", 1)]);
+  const shared = "file:///documents/choreostage-media/video-1.mov";
+  assert.equal(h.disk.get(shared), "video-1");
+  await storage.deleteProject("one");
+  assert.deepEqual([...h.disk.keys()], [shared]);
+  await storage.deleteProject("two");
+  assert.equal(h.disk.size, 0);
+});
+
 test("B2 orphan video cleanup removes unreferenced media after deleteProject and RELINK_VIDEO while protecting shared and active draft videos", async () => {
   const h = createHarness({ platform: "ios" });
   const storage = h.load("src/services/projectStorage.ts");

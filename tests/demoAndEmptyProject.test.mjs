@@ -216,16 +216,38 @@ test("B3 first edit on demo after renaming keeps the custom title without append
   h.unmount();
 });
 
-test("B3 hasProjectContent excludes pure-empty video-only imports but includes formations, preview, calibration, or custom title", async () => {
+test("a just-picked video survives leaving before any scan, without pretending detection has finished", async () => {
+  const h = createHarness();
+  const { useProjectFileActions } = h.load("src/hooks/useProjectFileActions.ts");
+  const storage = h.load("src/services/projectStorage.ts");
+  const videoInfo = { uri: "file:///video.mov", mediaPath: "choreostage-media/video-1.mov", duration: 30, format: "mov", selectedAt: 1 };
+  h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: {
+    videoInfo, videoStatus: "loaded", calibration: null, formations: [], autoAnalysis: null,
+    analysisPreview: null, formationTransitions: [], selectedFormationId: null,
+  } });
+  assert.equal(await h.render(useProjectFileActions).confirmProjectChange(), true);
+  const list = await storage.getProjectList();
+  assert.deepEqual(list.map(p => p.id), [h.state.projectId]);
+  assert.equal(h.load("src/text/projectCardText.ts").projectStatus(list[0]), "识别没做完，点开接着做");
+  const file = await storage.loadProject(h.state.projectId);
+  assert.equal(file.video.mediaPath, videoInfo.mediaPath);
+  assert.equal(file.video.uri, undefined);
+  assert.equal(file.video.scanned, undefined);
+  assert.equal(file.video.requiresRelink, false);
+  assert.deepEqual(file.formations, []);
+  h.unmount();
+});
+
+test("B3 hasProjectContent excludes empty and mock video drafts but includes formations, preview, calibration, or custom title", async () => {
   const h = createHarness();
   const { hasProjectContent } = h.load("src/state/projectDraft.ts");
   const { useProjectFileActions } = h.load("src/hooks/useProjectFileActions.ts");
 
-  // Pure empty after importing a video only
+  assert.equal(hasProjectContent(h.state), false);
   h.dispatch({
     type: "RESTORE_PROJECT_DATA",
     payload: {
-      videoInfo: { uri: "file:///video.mov", mediaPath: "choreostage-media/video-1.mov", duration: 30, format: "mov", selectedAt: 1 },
+      videoInfo: { uri: "mock://video.mov", duration: 30, format: "mov", selectedAt: 1 },
       videoStatus: "loaded",
       calibration: null,
       formations: [],
@@ -235,9 +257,9 @@ test("B3 hasProjectContent excludes pure-empty video-only imports but includes f
       selectedFormationId: null,
     },
   });
-  assert.equal(hasProjectContent(h.state), false, "video-only project with default title and no formations/preview/calibration is pure empty");
+  assert.equal(hasProjectContent(h.state), false, "a synthetic video alone does not create an empty project");
   assert.equal(await h.render(useProjectFileActions).confirmProjectChange(), true);
-  assert.equal(h.store.size, 0, "leaving a pure-empty video-only project must not persist it");
+  assert.equal(h.store.size, 0, "leaving an otherwise empty mock project must not persist it");
 
   // Adding calibration makes it non-empty
   const withCalibration = {
