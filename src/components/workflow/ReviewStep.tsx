@@ -18,6 +18,7 @@ import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch, useEditorStateRef } from "../../state/useEditor";
 import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
+import { hasWatchableVideo } from "../../utils/addFormation";
 import { formatTime, formatTimeRange } from "../../utils/formatTime";
 import { isManualProject } from "../../utils/projectKind";
 import { pendingReviewWork } from "../../utils/reviewPending";
@@ -342,6 +343,8 @@ export default function ReviewStep({
   const identityAnalysis = correctablePreview ?? appliedIdentity;
   const hasPlayableVideo = state.videoStatus === "loaded" &&
     Boolean(state.videoInfo?.uri && !state.videoInfo.uri.startsWith("mock://"));
+  /** 作品里有没有视频（放不放得出来另说）：没有时「跟视频看」那一页叫「播放队形」（盲审第十轮 2.18）。 */
+  const hasVideoSource = hasWatchableVideo(state.videoInfo?.uri);
   const storedFormations = previewAnalysis
     ? previewAnalysis.formations
     : state.choreography.formations;
@@ -878,12 +881,12 @@ export default function ReviewStep({
     <>
           {onOpenSync && formations.length > 0 ? (
             <>
-              {/* 没有视频的作品不提「跟视频看」：底部主按钮「播放队形」去的是同一页。 */}
-              {noVideoProject ? null : <Pressable accessibilityRole="button" accessibilityLabel={tx("跟视频看")}
+              {/* 没有视频的作品不提「跟视频看」：底部主按钮「播放队形」去的是同一页。识别过、视频没带过来的，和那一页的页签叫同一个名字。 */}
+              {noVideoProject ? null : <Pressable accessibilityRole="button" accessibilityLabel={hasVideoSource ? tx("跟视频看") : tx("播放队形")}
                 hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => openSync("sync")}>
                 <Feather name="play-circle" size={14} color={STUDIO_COLORS.accent} />
-                <Text style={styles.chipText}>{tx("跟视频看")}</Text>
+                <Text style={styles.chipText}>{hasVideoSource ? tx("跟视频看") : tx("播放队形")}</Text>
               </Pressable>}
               <Pressable accessibilityRole="button" accessibilityLabel={tx("一览")}
                 hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
@@ -1120,7 +1123,7 @@ export default function ReviewStep({
             // 队形确认过、只差走到它的那段过渡：这一页的舞台是静止的，看不出路线。说清在问什么，并给一个去看的地方。
             <Text numberOfLines={2} style={styles.reviewReason}>
               {inboundFromName ? tx("队形已确认，只差从「{0}」走到这里的这段过渡。", inboundFromName) : tx("队形已确认，只差走到这里的这段过渡。")}
-              {onOpenSync ? <Text accessibilityRole="link" accessibilityLabel={tx("跟视频看这段过渡")} onPress={watchInboundTransition} style={styles.reasonLink}>{tx("跟视频看一遍")}</Text> : null}
+              {onOpenSync ? <Text accessibilityRole="link" accessibilityLabel={hasVideoSource ? tx("跟视频看这段过渡") : tx("播放这段过渡")} onPress={watchInboundTransition} style={styles.reasonLink}>{hasVideoSource ? tx("跟视频看一遍") : tx("播放一遍")}</Text> : null}
             </Text>
           ) : selectedFormation && selectedFormation.needsReview !== true && describeLastingRing(selectedFormation.dancers) ? (
             // 不用确认的队形上带着的圈（点过「正确」的队形圈已经去掉了）：不是待办（不用黄色），是一句说明，圈是什么、要改怎么改。
@@ -1225,7 +1228,7 @@ function ReviewActions({
   onNext: () => void;
   /** 都确认好了以后的出口：去编排谱从头看。给了它，主按钮的位置就是它。 */
   onWatch?: () => void;
-  /** 没有视频的作品：出口叫「播放队形」，和编排谱上那个播放键同名。 */
+  /** 没有视频的作品：出口叫「播放队形」，和编排谱上那个页签同名。 */
   watchFormationsOnly?: boolean;
   onReject?: () => void;
   onEdit?: () => void;

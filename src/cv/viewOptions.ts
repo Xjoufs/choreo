@@ -130,19 +130,42 @@ function buildRuns(points: TrajectoryPoint[]): Array<{ seen: boolean; points: st
   return runs;
 }
 
-/** 点舞台：离点到的位置最近、且在一个圆点直径（至少 44 点）以内的人；没有就是 null（点空白）。 */
+/**
+ * 舞台上谁画在谁上面：靠近观众的（y 大的；走位线、空心圈看要去的位置）后画，盖住后面的人，和视频里前排挡住后排一样。
+ * onTop 说的人（正在只看的、选中的、手指拖着的）画在最上面。
+ * 以前按编号画，重叠时总是大号盖住小号，「谁从谁前面过」给的正好是反的（盲审第十轮 3.2）。
+ * 每一处舞台、小图都按它排；点中了谁（dancerUnder）也按它算，点到的就是看到的那个。一样近的照原来的先后，不来回换。
+ */
+export function backToFront<T extends { y: number } | { to: { y: number } }>(items: readonly T[], onTop?: (item: T) => boolean): T[] {
+  const near = (item: T) => "to" in item ? item.to.y : item.y;
+  const raised = (item: T) => (onTop?.(item) ? 1 : 0);
+  return [...items].sort((a, b) => raised(a) - raised(b) || near(a) - near(b));
+}
+
+/**
+ * 这一下点到了谁。drawn 按画的先后排（backToFront），distance 是离这个人的圆点中心多远。
+ * 点在圆点上（dot 以内）：几个人叠着时是最上面、看得见的那个；没点在谁的圆点上：reach 以内最近的那个。
+ */
+export function dancerUnder<T>(drawn: readonly T[], distance: (dancer: T) => number, dot: number, reach: number): T | null {
+  let covering: T | null = null;
+  let nearest: { dancer: T; away: number } | null = null;
+  for (const dancer of drawn) {
+    const away = distance(dancer);
+    if (away > reach) continue;
+    if (away <= dot) covering = dancer;
+    if (!nearest || away <= nearest.away) nearest = { dancer, away };
+  }
+  return covering ?? nearest?.dancer ?? null;
+}
+
+/** 点舞台：点到的圆点，或离得最近、且在一个圆点直径（至少 44 点）以内的人；没有就是 null（点空白）。dancers 按画的先后排（backToFront）。 */
 export function dancerAtPoint(
-  dancers: Array<{ id: number; x: number; y: number }>, x: number, y: number,
+  dancers: ReadonlyArray<{ id: number; x: number; y: number }>, x: number, y: number,
   /** 舞台边长（点）。 */ side: number,
   /** 圆点半径（舞台坐标）。 */ dotRadius: number,
 ): number | null {
   const reach = Math.max(dotRadius * 2, side > 0 ? (44 / side) * 100 / 2 + dotRadius : 0);
-  let best: { id: number; distance: number } | null = null;
-  for (const dancer of dancers) {
-    const distance = Math.hypot(dancer.x - x, dancer.y - y);
-    if (distance <= reach && (!best || distance < best.distance)) best = { id: dancer.id, distance };
-  }
-  return best ? best.id : null;
+  return dancerUnder(dancers, (dancer) => Math.hypot(dancer.x - x, dancer.y - y), dotRadius, reach)?.id ?? null;
 }
 
 /** 点到的地方（点）是舞台坐标的哪里。side 是舞台方框的边长；inset 是舞台 0 / 100 离方框边的画布单位，画的时候留了多少这里就扣多少。 */

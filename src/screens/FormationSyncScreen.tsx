@@ -9,6 +9,7 @@ import BottomSheet, { SheetActions, sheetStyles } from "../components/BottomShee
 import StageHelpSheet from "../components/StageHelpSheet";
 import { cardZoom, thumbnailZoom } from "../components/stageMarks";
 import VideoPanel from "../components/VideoPanel";
+import PressableScale from "../components/motion/PressableScale";
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "../components/workflow/reviewVideoOverlay";
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../constants/theme";
 import {
@@ -440,7 +441,10 @@ export default function FormationSyncScreen() {
   };
 
   const playing = linked ? editor.isPlaying : stagePlaying;
-  const mainLabel = linked ? (playing ? tx("暂停") : tx("一起播放")) : (playing ? tx("暂停队形") : tx("播放队形"));
+  // 没有视频时页签就叫「播放队形」，按钮只写「播放」：两个一样的名字，会去点上面那个，点了没反应。
+  // 有视频、拆开播时照旧写「播放队形」，和旁边的「播放视频」分开。
+  const mainLabel = linked ? (playing ? tx("暂停") : tx("一起播放"))
+    : hasVideoSource ? (playing ? tx("暂停队形") : tx("播放队形")) : (playing ? tx("暂停") : tx("播放"));
   // 项目带视频但现在放不了（失效，或导入 .dance 后还没关联）：原地选视频，选好留在这一页（设计稿 M-08）。
   const needsRelink = Boolean(choreo.videoMetadata || choreo.videoInfo) && !videoPlayable;
   const relinkVideo = async () => {
@@ -450,17 +454,19 @@ export default function FormationSyncScreen() {
     else if (result.status !== "cancel") await showPickFailure(result);
   };
   const relinkButton = needsRelink ? (
-    <Pressable accessibilityRole="button" accessibilityLabel={tx("重新选视频")} disabled={isPickingVideo}
-      style={({ pressed }) => [styles.relinkButton, pressed && styles.pressed]} onPress={() => void relinkVideo()}>
+    <PressableScale accessibilityRole="button" accessibilityLabel={tx("重新选视频")} disabled={isPickingVideo}
+      style={styles.relinkButton} onPress={() => void relinkVideo()}>
       <Feather name="link" size={14} color={STUDIO_COLORS.accent} />
       <Text style={styles.relinkText}>{isPickingVideo ? tx("正在准备视频…") : tx("重新选视频")}</Text>
-    </Pressable>
+    </PressableScale>
   ) : null;
-  const linkText = !hasVideoSource ? tx("没有可播放的视频：只播放队形")
-    : !videoPlayable ? tx("视频现在放不了：只播放队形")
-      // 视频上的人和图上的圆点对不上时，在这里说清楚为什么（盲审第九轮 1.15、3.13）。用户多半是把认歪的人摆正，所以只说照谁的画，不说哪边对。
-      : linked ? (drawnAsEdited ? tx("已联动：这一段你改过，照你改的画") : tx("已联动：视频和队形一起走"))
-        : tx("已拆开：各播各的。联动后队形回到视频的 {0}", formatTime(editor.currentTime));
+  const linkText = !videoPlayable ? tx("视频现在放不了：只播放队形")
+    // 视频上的人和图上的圆点对不上时，在这里说清楚为什么（盲审第九轮 1.15、3.13）。用户多半是把认歪的人摆正，所以只说照谁的画，不说哪边对。
+    : linked ? (drawnAsEdited ? tx("已联动：这一段你改过，照你改的画") : tx("已联动：视频和队形一起走"))
+      : tx("已拆开：各播各的。联动后队形回到视频的 {0}", formatTime(editor.currentTime));
+  // 作品里没有视频：这一页就是看队形自己走，页签、提示和卡片都这么叫。以前一律叫「跟视频看」，手工作品点进来找不到视频
+  //（盲审第十轮 2.18、3.21）。
+  const syncTabName = hasVideoSource ? tx("跟视频看") : tx("播放队形");
   const columns = overviewColumns(timeline.length, gridBox.width, gridBox.height - 8);
   const cardWidth = gridBox.width > 0 ? Math.floor((gridBox.width - OVERVIEW_CARD_GAP * (columns - 1)) / columns) : 0;
   // 没有视频时只有队形一栏，用不着并排。
@@ -486,10 +492,10 @@ export default function FormationSyncScreen() {
         <View style={styles.sideRow}>
           <Text style={styles.sideTag}>{tx("视频")}</Text>
           {videoPlayable ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={editor.isPlaying ? tx("暂停视频") : tx("播放视频")}
-              style={styles.sideButton} onPress={toggleVideoPlay}>
+            <PressableScale accessibilityRole="button" accessibilityLabel={editor.isPlaying ? tx("暂停视频") : tx("播放视频")}
+              pressedScale={0.92} style={styles.sideButton} onPress={toggleVideoPlay}>
               <Feather name={editor.isPlaying ? "pause" : "play"} size={18} color={STUDIO_COLORS.text} />
-            </Pressable>
+            </PressableScale>
           ) : null}
           <View style={styles.sideTrack}>
             {/* 拆开时视频只播它自己：这一条到视频结尾为止，不写最后一个队形的结束。 */}
@@ -500,22 +506,24 @@ export default function FormationSyncScreen() {
         </View>
       ) : null}
     </View>
-  ) : (
-    <View style={styles.noVideo}>
+  ) : !relinkButton ? null : (
+    // 原来有视频、现在找不到了：说一声，给一个重新选的地方。手工摆的作品本来就没有视频，不挂这一条：没有要做的事，还一直占着一行
+    //（盲审第十轮 2.18、3.21）。
+    <View testID="sync-relink" style={styles.noVideo}>
       <Feather name="video-off" size={14} color={STUDIO_COLORS.muted} />
       <Text style={styles.noVideoText}>{tx("没有可播放的视频，这一页只播放队形。")}</Text>
       {relinkButton}
     </View>
   );
   const linkBar = videoPlayable ? (
-    <Pressable accessibilityRole="switch" accessibilityState={{ checked: linked }}
+    <PressableScale accessibilityRole="switch" accessibilityState={{ checked: linked }} pressedScale={0.985}
       accessibilityHint={drawnAsEdited ? linkText : undefined}
       accessibilityLabel={linked ? tx("已联动，点一下拆开") : tx("已拆开，点一下联动，队形会回到视频的 {0}", formatTime(editor.currentTime))}
       style={[styles.linkBar, linked && styles.linkBarOn]} onPress={toggleLink}>
       <Feather name={linked ? "link-2" : "scissors"} size={16} color={linked ? STUDIO_COLORS.text : STUDIO_COLORS.warning} />
       <Text numberOfLines={2} style={styles.linkText}>{linkText}</Text>
       <Text style={styles.linkAction}>{linked ? tx("拆开") : tx("联动")}</Text>
-    </Pressable>
+    </PressableScale>
   ) : hasVideoSource ? (
     <View style={styles.linkBar}>
       <Feather name="alert-triangle" size={16} color={STUDIO_COLORS.warning} />
@@ -529,7 +537,8 @@ export default function FormationSyncScreen() {
   // 顶栏 / 菜单里的"怎么看"开关（设计稿第四节）。一览页签不出「直线走位」「完整路线」；没有的东西不出开关。
   const viewToggles: Array<{ key: string; label: string; on: boolean; set: (on: boolean) => void; icon: "columns" | "layers" | "minus" | "activity"; a11yOn: string; a11yOff: string }> = [
     { key: "mirror", label: tx("镜像"), on: mirrored, set: setMirrored, icon: "columns",
-      a11yOn: tx("镜像已打开：视频和队形左右翻转，点一下恢复"), a11yOff: tx("镜像已关闭：点一下把视频和队形一起左右翻转") },
+      a11yOn: hasVideoSource ? tx("镜像已打开：视频和队形左右翻转，点一下恢复") : tx("镜像已打开：队形左右翻转，点一下恢复"),
+      a11yOff: hasVideoSource ? tx("镜像已关闭：点一下把视频和队形一起左右翻转") : tx("镜像已关闭：点一下把队形左右翻转") },
     ...(hasRaw ? [{ key: "raw", label: tx("原始站位"), on: showRaw, set: setRawView, icon: "layers" as const,
       a11yOn: tx("原始站位已打开：正在显示识别到的原始站位，点一下切回标准队形"),
       a11yOff: tx("原始站位已关闭：正在显示标准队形，点一下看识别到的原始站位") }] : []),
@@ -564,26 +573,26 @@ export default function FormationSyncScreen() {
         </Text>
         {/* 还没到第一个队形（开场前）时改的是第 1 个。 */}
         {canEdit ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={editHere.label} hitSlop={6}
-            style={({ pressed }) => [styles.editHere, pressed && styles.pressed]} onPress={openEditor}>
+          <PressableScale accessibilityRole="button" accessibilityLabel={editHere.label} hitSlop={6}
+            style={styles.editHere} onPress={openEditor}>
             <Feather name="edit-3" size={13} color={STUDIO_COLORS.accent} />
             <Text numberOfLines={1} style={styles.editHereText}>{editHere.text}</Text>
-          </Pressable>
+          </PressableScale>
         ) : null}
       </View>
       {/* 舞台按父容器大小取边长（stageFit 是 flex: 1）：外面这层必须撑满，否则高度为 0、舞台整个不画（2026-11-28 起的 bug，主人 2026-12-01 在 iPad 上发现）。 */}
       <View testID="sync-stage-wrap" style={styles.stageWrap}>
         <FormationMotionStage moment={moment} time={time} focusId={focusId} onFocus={setFocusId} allDancers={allDancers} nextStep={nextStep} routes={fullRoutes}>
-          {/* 开关收进 … 菜单以后容易忘：开着的在舞台角上并排标一下；放不下就换行，不伸到右上角「只看 X 号 ×」那里。 */}
+          {/* 开关收进 … 菜单以后容易忘：开着的在舞台角上并排标一下；放不下就换行，不伸到右上角「只看 X ×」那里（FormationMotionStage 把两边排在同一行里分地方）。 */}
           {badges.length > 0 || ringOnStage ? (
-            <View testID="sync-badge-row" pointerEvents="none" style={[styles.badgeRow, focusId !== null && styles.badgeRowBesideFocus]}>
+            <View testID="sync-badge-row" pointerEvents="none" style={styles.badgeRow}>
               {badges.map((badge) => <View key={badge.key} style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{badge.label}</Text></View>)}
               {/* 舞台上现在有人带橙色虚线圈：就在这儿说是什么。以前只有检查页和「…→说明」里写了（盲审第四轮 3.4）。
-                  旁边还有别的牌子时写短的：小手机的舞台上长的那句会挤到第二行，正好盖住站在左后角的人。 */}
+                  旁边还有别的牌子（右上角的「只看 X ×」也算）时写短的：小手机的舞台上长的那句会挤到第二行，正好盖住站在左后角的人。 */}
               {ringOnStage ? (
                 <View testID="sync-ring-note" style={styles.ringNote}>
                   <View style={styles.ringNoteSwatch} />
-                  <Text numberOfLines={2} style={styles.ringNoteText}>{badges.length > 0 ? tx("虚线圈＝没把握") : tx("橙色虚线圈＝位置没把握")}</Text>
+                  <Text numberOfLines={2} style={styles.ringNoteText}>{badges.length > 0 || focusId !== null ? tx("虚线圈＝没把握") : tx("橙色虚线圈＝位置没把握")}</Text>
                 </View>
               ) : null}
             </View>
@@ -601,7 +610,7 @@ export default function FormationSyncScreen() {
           <Feather name="chevron-left" size={22} color={STUDIO_COLORS.accent} />
         </Pressable>
         <View accessibilityRole="tablist" style={styles.tabs}>
-          {([["sync", tx("跟视频看")], ["overview", tx("一览")]] as const).map(([key, label]) => (
+          {([["sync", syncTabName], ["overview", tx("一览")]] as const).map(([key, label]) => (
             <Pressable key={key} accessibilityRole="tab" accessibilityLabel={label}
               accessibilityState={{ selected: tab === key }} onPress={() => selectTab(key)}
               style={[styles.tab, tab === key && styles.tabSelected]}>
@@ -676,21 +685,22 @@ export default function FormationSyncScreen() {
               </View>
             </View>
             <View style={styles.transport}>
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("上一个队形")} style={styles.transportButton} onPress={() => step(-1)}>
+              {/* 这一排按下去都要有反应：正看着舞台或视频点，没有反应会再点一次，一下子跳过去两个队形（盲审第十轮 2.17）。 */}
+              <PressableScale accessibilityRole="button" accessibilityLabel={tx("上一个队形")} pressedScale={0.92} style={styles.transportButton} onPress={() => step(-1)}>
                 <Feather name="skip-back" size={18} color={STUDIO_COLORS.text} />
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={mainLabel}
+              </PressableScale>
+              <PressableScale accessibilityRole="button" accessibilityLabel={mainLabel}
                 accessibilityState={{ disabled: !linked && !(duration > 0) }} style={styles.transportMain}
                 onPress={linked ? toggleVideoPlay : toggleStagePlay}>
                 <Feather name={playing ? "pause" : "play"} size={20} color={STUDIO_COLORS.text} />
                 <Text style={styles.transportText}>{mainLabel}</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("下一个队形")} style={styles.transportButton} onPress={() => step(1)}>
+              </PressableScale>
+              <PressableScale accessibilityRole="button" accessibilityLabel={tx("下一个队形")} pressedScale={0.92} style={styles.transportButton} onPress={() => step(1)}>
                 <Feather name="skip-forward" size={18} color={STUDIO_COLORS.text} />
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={playbackSpeedLabel(speed)} style={styles.transportButton} onPress={cycleSpeed}>
+              </PressableScale>
+              <PressableScale accessibilityRole="button" accessibilityLabel={playbackSpeedLabel(speed)} pressedScale={0.92} style={styles.transportButton} onPress={cycleSpeed}>
                 <Text style={styles.speedText}>{playbackSpeedText(speed)}</Text>
-              </Pressable>
+              </PressableScale>
             </View>
           </View>
         </View>
@@ -704,7 +714,7 @@ export default function FormationSyncScreen() {
           </View>
           {hintSeenLoaded && !hintSeen && timeline.length > 0 ? (
             <View testID="score-hint" style={styles.reviewLine}>
-              <Text style={[styles.note, styles.hintText]}>{tx("点卡片跟视频看；点编号只看一个人。")}</Text>
+              <Text style={[styles.note, styles.hintText]}>{hasVideoSource ? tx("点卡片跟视频看；点编号只看一个人。") : tx("点卡片去播放队形；点编号只看一个人。")}</Text>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("知道了")} hitSlop={8} style={styles.noticeButton} onPress={() => setHintSeen(true)}>
                 <Text style={styles.noticeQuietText}>{tx("知道了")}</Text>
               </Pressable>
@@ -776,7 +786,9 @@ export default function FormationSyncScreen() {
             onLayout={(event) => setGridBox({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
             {cardWidth > 0 || gridBox.width === 0 ? timeline.map((block, index) => (
               <Pressable key={block.formationId} accessibilityRole="button"
-                accessibilityLabel={tx("{0}，{1}{2}，点一下跟视频看", spokenFormationName(block.name, block.index), formatTimeRange(block.start, block.end), block.needsReview ? tx("，待确认") : "") +
+                accessibilityLabel={(hasVideoSource
+                  ? tx("{0}，{1}{2}，点一下跟视频看", spokenFormationName(block.name, block.index), formatTimeRange(block.start, block.end), block.needsReview ? tx("，待确认") : "")
+                  : tx("{0}，{1}{2}，点一下去播放队形", spokenFormationName(block.name, block.index), formatTimeRange(block.start, block.end), block.needsReview ? tx("，待确认") : "")) +
                   (cardNotes[index] ? tx("，") + cardNotes[index] : "")}
                 style={({ pressed }) => [styles.card, cardWidth > 0 ? { width: cardWidth } : styles.cardUnmeasured,
                   moment.block?.formationId === block.formationId && (moment.phase === "hold" || moment.phase === "arrived") && styles.cardCurrent, pressed && styles.pressed]}
@@ -833,9 +845,7 @@ const styles = StyleSheet.create({
   /** 点了就做事的项用正文色。以前和「关着的开关」一样是灰字，看着像不能点（盲审第五轮 2.7）。 */
   menuRowAction: { color: STUDIO_COLORS.text },
   menuRowState: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
-  badgeRow: { position: "absolute", top: 6, left: 6, maxWidth: "95%", flexDirection: "row", flexWrap: "wrap", gap: 4 },
-  // 只看一个人时最多占舞台宽度的六成、放不下就换行：右上角留给「只看 X 号 ×」（FormationMotionStage 的 focusChip），两者不重叠。
-  badgeRowBesideFocus: { maxWidth: "60%" },
+  badgeRow: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
   // 和开关角标同一行，但不是开关：不用蓝底，用页面底色垫着。小手机上舞台只有两百来点宽，放不下就写成两行，不截掉「没把握」。
   ringNote: { flexShrink: 1, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: STUDIO_COLORS.background },
   ringNoteSwatch: { width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderStyle: "dashed", borderColor: DEPTH_RING_COLOR },

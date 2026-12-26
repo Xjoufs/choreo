@@ -7,18 +7,18 @@ import { wingWidth } from "./stageMarks";
 
 const CELL = 100 / WORKSPACE_GRID_DIVISIONS;
 
-/** 只读舞台上前沿那道线离底边多远（画布的百分之几）：写「舞台前方」的地方按它对齐。 */
+/** 只读舞台上前沿那道线离底边多远（画布的百分之几）：写「观众」的地方按它对齐。 */
 export const STAGE_FRONT_LINE_FROM_BOTTOM = 5;
 
 /**
- * 舞台的地面。只画线，不写字：「舞台后方 / 舞台前方」由用它的地方用普通文字写（12 号字起），
+ * 舞台的地面。只画线，不写字：「舞台后方 / 观众」由用它的地方用普通文字写（12 号字起），
  * 不跟着舞台缩成看不清的小字。plain：小图用，只有地面、侧幕和前沿。前沿线离底边多远见 STAGE_FRONT_LINE_FROM_BOTTOM。
  * 左右两条深色是侧幕，每一处舞台都画，和改队形页一样宽：以前只有改队形页有，站在侧幕候场的人到了播放页看着像站在台边上
  *（盲审第九轮 2.13）。
  */
 function FormationStageBackdrop({ workspace = false, grid = true, plain = false, frontGap = 0, inset = 0, zoom = 1 }: {
   workspace?: boolean; grid?: boolean; plain?: boolean;
-  /** 前沿那道线在正中间断开多宽（画布单位）：「舞台前方」几个字写在断开的地方，线不从字上划过去。0 = 不断开。 */
+  /** 前沿那道线在正中间断开多宽（画布单位）：「观众」两个字写在断开的地方，线不从字上划过去。0 = 不断开。 */
   frontGap?: number;
   /** 舞台四边留了多少空（画布单位），小图放大了几倍：侧幕按它们挪。 */
   inset?: number;

@@ -27,16 +27,23 @@ function animated() {
   return { ...stub, Animated: { ...stub.Animated, ValueXY } };
 }
 
-function stage(moment, time, extra = {}) {
+/** 挂着的同一个舞台：每调一次就是时间走了一格。 */
+function mountedStage(side = 300) {
   const native = { ...animated(), Platform: { OS: "ios" }, StyleSheet: { create: (styles) => styles, absoluteFill: { absolute: true } }, View: "View", Text: "Text", Pressable: "Pressable",
     useWindowDimensions: () => ({ width: 390, height: 844 }) };
   const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG, "react-native": native, useReducedMotion: { useReducedMotion: () => false } } });
   const { FormationMotionStage } = h.load("src/components/FormationMotionStage.tsx");
-  const props = { moment, time, ...extra };
-  const root = h.render(FormationMotionStage, props);
-  root.props.onLayout({ nativeEvent: { layout: { width: 300, height: 300 } } });
-  return h.render(FormationMotionStage, props);
+  let laidOut = false;
+  return (moment, time, extra = {}) => {
+    const props = { moment, time, ...extra };
+    const root = h.render(FormationMotionStage, props);
+    if (laidOut) return root;
+    laidOut = true;
+    root.props.onLayout({ nativeEvent: { layout: { width: side, height: side } } });
+    return h.render(FormationMotionStage, props);
+  };
 }
+const stage = (moment, time, extra, side) => mountedStage(side)(moment, time, extra);
 
 const block = (id, index, start, end, dancers) => ({ formationId: id, index, name: `队形 ${index}`, start, end, time: start, needsReview: false, estimated: false, dancers });
 const from = [{ id: 5, name: "5", x: 20, y: 50 }, { id: 6, name: "6", x: 80, y: 50 }];
@@ -57,6 +64,38 @@ test("where people are heading is drawn under the people, so nobody walking is c
   };
   walk(tree);
   assert.deepEqual(order, ["target", "target", "person 5", "person 6"]);
+});
+
+// 盲审第十轮 3.2：4、5、6 号三人重叠时总是大号盖住小号，视频里 5 号明明在 6 号前面。
+test("whoever is nearer the audience is drawn over the others, routes and places too; the person being followed is on top", () => {
+  const at = (id, x, y, more) => ({ id, name: String(id), x, y, ...more });
+  const people = [at(4, 50, 80), at(5, 52, 70), at(6, 54, 60)];
+  const spots = { 4: 20, 5: 40, 6: 30 };
+  const moment = { ...moving, dancers: people, moves: people.map((dancer) => ({ id: dancer.id, from: dancer, to: at(dancer.id, 50, spots[dancer.id]) })) };
+  const seen = (extra) => {
+    const tree = stage(moment, 2.2, extra);
+    return { people: all(tree, (node) => node.props?.dancer).map((node) => node.props.dancer.id),
+      places: all(tree, (node) => node.type === "Circle" && String(node.props.r) === "5" && node.props.fill === "none").map((node) => Math.round((node.props.cy - 5.5) / 0.89)) };
+  };
+  assert.deepEqual([seen().people, seen().places], [[6, 5, 4], [20, 30, 40]], "back to front, the hollow circles by where they are");
+  assert.deepEqual([seen({ focusId: 6 }).people, seen({ focusId: 6 }).places], [[5, 4, 6], [20, 40, 30]]);
+  // 点在 4、5 号两个圆点叠着的地方，离 5 号的圆心近一点：看得见的是 4 号，点到的也是他。
+  const chosen = [];
+  const tree = stage({ ...moment, dancers: [at(4, 50, 73), at(5, 52, 70)], moves: [] }, 2.2, { onFocus: (id) => chosen.push(id) });
+  const point = (value) => 300 * (5.5 + value * 0.89) / 100;
+  all(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === "点舞台上的人只看他的走位线")[0]
+    .props.onPress({ nativeEvent: { locationX: point(51.6), locationY: point(71) } });
+  assert.deepEqual(chosen, [4]);
+});
+
+test("when two people pass each other the order changes, and each keeps the dot he had: nobody jumps or starts over", () => {
+  const show = mountedStage();
+  const at = (first, second) => ({ ...moving, dancers: [{ ...from[0], y: first }, { ...from[1], y: second }] });
+  const dots = (tree) => all(tree, (node) => node.props?.dancer).map((node) => ({ id: node.props.dancer.id, position: node.props.position }));
+  const before = dots(show(at(40, 60), 2.2));
+  const after = dots(show(at(60, 40), 2.3));
+  assert.deepEqual([before.map((dot) => dot.id), after.map((dot) => dot.id)], [[5, 6], [6, 5]]);
+  assert.ok(after[0].position === before[1].position && after[1].position === before[0].position);
 });
 
 test("the dashed ring and the route ring share the centre of the dot", () => {
@@ -157,19 +196,19 @@ const targets = (tree) => all(tree, (node) => node.type === "Circle" && String(n
 
 test("standing still while following one person: their next place faintly, with the time they go", () => {
   const tree = stage(standing, 1, { focusId: 5, nextStep: goes });
-  assert.equal(label(tree), "0:19 走");
+  assert.equal(label(tree), "0:19.3 走");
   // 舞台坐标 0–100 画在四边留空以内（盲审第九轮 2.13），要去的位置和圆点用同一个换算：等他走到 (40, 80)，圆点正好在圈里。
   const [circle] = targets(tree).map((node) => node.props);
   const there = stage({ ...standing, dancers: [{ ...from[0], x: 40, y: 80 }, from[1]] }, 1);
-  const dot = drawnDots(there)[0];
+  const dot = drawnDots(there).find(({ id }) => id === 5);
   assert.ok(Math.abs(circle.cx * 3 - dot.x) < 1e-6 && Math.abs(circle.cy * 3 - dot.y) < 1e-6, `${circle.cx * 3},${circle.cy * 3} against ${dot.x},${dot.y}`);
   assert.ok(targets(tree)[0].props.opacity < 0.6, "fainter than during the move itself");
-  assert.deepEqual(targets(stage(moving, 2.2, { focusId: 5 })).map((node) => node.props.opacity), [1, 0.15]);
+  assert.deepEqual(targets(stage(moving, 2.2, { focusId: 5 })).map((node) => node.props.opacity), [0.15, 1], "his own is drawn last, over the faded ones");
 });
 
 test("others already walking, this one not yet: only the time is added, the place is not drawn twice", () => {
   const tree = stage(moving, 2.2, { focusId: 5, nextStep: { ...goes, at: 3 } });
-  assert.equal(label(tree), "0:03 走");
+  assert.equal(label(tree), "0:03.0 走");
   assert.equal(targets(tree).length, 2);
 });
 
@@ -206,7 +245,7 @@ test("nothing is announced while watching everyone; staying put is said next to 
   const everyone = stage(standing, 1, { nextStep: goes });
   assert.deepEqual([label(everyone), targets(everyone).length], [undefined, 0]);
   const stays = stage(standing, 1, { focusId: 5, nextStep: { kind: "stay", until: 33 } });
-  assert.deepEqual([label(stays), targets(stays).length], ["先不动，0:33 走", 0]);
+  assert.deepEqual([label(stays), targets(stays).length], ["先不动，0:33.0 走", 0]);
 });
 
 test("the note keeps clear of the person, stays on the stage and avoids the corner button", () => {
@@ -228,6 +267,20 @@ test("the note keeps clear of the person, stays on the stage and avoids the corn
   }
 });
 
+// 盲审第十轮 3.4：写到零点几秒以后牌子宽了。6 号往右下走一小步，四个正中的位置不是压着他就是压着 5 号。
+test("the note slides sideways along the ring instead of covering the number of whoever stands next to it", () => {
+  const { stepLabelSpot, aroundDot } = harness().load("src/components/stepLabelSpot.ts");
+  const side = 361, height = 20, six = aroundDot(225, 122, 19, 100), five = aroundDot(225, 180, 14.4, 2);
+  // 「约 0:12 走」和英文的「Go at ~0:12」；左右对调（镜像）时也一样。
+  for (const width of [75, 87]) for (const flip of [false, true]) {
+    const place = (box) => (flip ? { ...box, left: side - box.right, right: side - box.left } : box);
+    const spot = stepLabelSpot({ anchor: { x: flip ? side - 257 : 257, y: 145 }, radius: 21.7, width, height, side, obstacles: [place(six), place(five)] });
+    for (const box of [place(six), place(five)]) {
+      assert.ok(!(spot.left < box.right && spot.left + width > box.left && spot.top < box.bottom && spot.top + height > box.top), `${width} ${flip}`);
+    }
+  }
+});
+
 // 第七轮复查 b：只看 6 号、翻到他已经下场的队形，牌子也没了，看不出还在只看他，也没处取消。
 test("following someone who is not on the stage now: the label stays, says so, and still lets go of him", () => {
   const without = [from[0]];
@@ -235,7 +288,7 @@ test("following someone who is not on the stage now: the label stays, says so, a
   const chosen = [];
   const chip = (moment, extra = {}) => all(stage(moment, 5, { focusId: 6, allDancers: from, onFocus: (id) => chosen.push(id), ...extra }),
     (node) => node.type === "Pressable" && /恢复全部/.test(node.props.accessibilityLabel ?? ""))[0];
-  const says = (node) => [all(node, (item) => item.type === "Text")[0].props.children].flat().join("");
+  const says = (node) => all(node, (item) => item.type === "Text").map((item) => item.props.children).flat().join("");
   assert.equal(says(chip(gone)), "6 号不在台上 ×");
   chip(gone).props.onPress();
   assert.deepEqual(chosen, [null]);
@@ -244,6 +297,70 @@ test("following someone who is not on the stage now: the label stays, says so, a
   const unsure = [...without, { id: 1, name: "?", x: 70, y: 50, unidentified: true }];
   assert.equal(says(chip({ ...gone, dancers: unsure })), "只看 6 号 ×");
   assert.equal(chip(gone, { focusId: null }), undefined);
+});
+
+// 盲审第十轮 3.16：起了名字，牌子上还写「只看 4 号」，每次都要换算是谁。
+test("the corner chip calls people by the name they were given; when it does not fit, the number stays and the name is cut", () => {
+  const chipOf = (name, side = 300, extra = {}) => {
+    const cast = [{ id: 4, name, x: 50, y: 50 }];
+    const tree = stage({ ...standing, dancers: cast }, 1, { focusId: 4, onFocus() {}, ...extra }, side);
+    const chip = all(tree, (node) => node.type === "Pressable" && /恢复全部/.test(node.props.accessibilityLabel ?? ""))[0];
+    const words = all(chip, (item) => item.type === "Text");
+    return { text: words.map((item) => item.props.children).flat().join(""), spoken: chip.props.accessibilityLabel,
+      shrinks: words.map((item) => flat(item.props.style).flexShrink ?? 0), tree };
+  };
+  assert.equal(chipOf("4").text, "只看 4 号 ×");
+  assert.equal(chipOf("大伟").text, "只看 大伟 ×");
+  assert.equal(chipOf("JK").text, "只看 JK ×", "a short name written inside the dot is a name too");
+  assert.equal(chipOf("大伟").spoken, "只看 4 号 大伟 的走位线，点一下恢复全部", "spoken with the number, which is what is written in the dot");
+  const long = chipOf("亚历山德拉欧文斯", 200);
+  assert.equal(long.text, "只看 4 号 亚历山德拉欧文斯 ×");
+  assert.deepEqual(long.shrinks, [1, 0], "the end of the name gives way, never the ×");
+  // 左上角的牌子和它在同一行里：它多宽，左边就让多宽。
+  const row = all(long.tree, (node) => flat(node.props?.style).flexDirection === "row" && flat(node.props?.style).position === "absolute")[0];
+  assert.deepEqual([flat(row.props.style).left, flat(row.props.style).right, row.props.pointerEvents], [6, 6, "box-none"]);
+  assert.match(String(flat(row.props.children[1].props.style).maxWidth), /^52%$/);
+  // 还没上场的人，牌子写在他要站的空位旁边，也叫名字。
+  const enters = stage({ ...standing, dancers: from }, 1, { focusId: 4, onFocus() {}, allDancers: [{ id: 4, name: "大伟", x: 0, y: 0 }], nextStep: { kind: "enter", at: 12.2, to: { x: 50, y: 50 } } });
+  assert.equal(label(enters), "大伟 0:12.2 上场");
+});
+
+test("the note about when to go stays out from under the badges in the corner, however many lines they take on a small stage", () => {
+  const show = mountedStage(220);
+  // 他要去左后角，那个圈的下面站着 6 号：没有角标时牌子写在圈的上面。
+  const people = [{ id: 5, name: "5", x: 70, y: 80 }, { id: 6, name: "6", x: 25, y: 48 }];
+  const step = { focusId: 5, onFocus() {}, nextStep: { kind: "move", at: 12.6, move: { id: 5, from: people[0], to: { x: 25, y: 28 } } } };
+  const place = (tree) => {
+    const { left, top, width } = flat(all(tree, (node) => node.props?.pointerEvents === "none" && all(node.props.children, (inner) => inner.props?.testID === "next-step-label").length > 0 && flat(node.props.style).width)[0].props.style);
+    return { left, top, right: left + width, bottom: top + 20 };
+  };
+  const crowded = { ...standing, dancers: people };
+  const tree = show(crowded, 1, step);
+  assert.ok(place(tree).top < 40, JSON.stringify(place(tree)));
+  all(tree, (node) => node.props?.testID === "motion-stage-badges")[0].props.onLayout({ nativeEvent: { layout: { width: 120, height: 62 } } });
+  const spot = place(show(crowded, 1, step));
+  assert.ok(spot.left >= 126 || spot.top >= 68, `under the badges: ${JSON.stringify(spot)}`);
+});
+
+// 盲审第十轮 1.8：舞台上只有一条灰线，看不出哪边是观众。
+test("the stage says which side the audience is on, on the floor: people standing at the front edge cover the words, not the other way round", () => {
+  const tree = stage({ ...standing, dancers: [{ id: 1, name: "1", x: 50, y: 100 }] }, 1);
+  const words = all(tree, (node) => node.props?.testID === "motion-stage-front-label");
+  assert.deepEqual(words.map((node) => node.props.children), ["观众"]);
+  assert.ok(flat(words[0].props.style).fontSize >= 12);
+  const order = [];
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (node === words[0]) order.push("words");
+    if (node.props?.dancer) order.push("person");
+    walk(node.props?.children);
+  };
+  walk(tree);
+  assert.deepEqual(order, ["words", "person"]);
+  // 前沿那道线在字那里断开，不从字上划过去。
+  const floor = all(tree, (node) => node.props?.inset !== undefined && node.props?.frontGap !== undefined)[0];
+  assert.ok(floor.props.frontGap * 3 > 24 && floor.props.frontGap < 20, String(floor.props.frontGap));
 });
 
 // 盲审第九轮 2.13：站到侧幕、台口的人在播放页被切掉一块。
@@ -259,5 +376,6 @@ test("people at the very edge of the stage and in the wings are drawn whole, und
   for (const { id, x, y, r } of dots) assert.ok(x - r * 1.3 >= 0 && x + r * 1.3 <= 300 && y - r * 1.3 >= 0 && y + r * 1.3 <= 300, `the dot of ${id} and the ring around it fit: ${x},${y}`);
   const tap = all(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === "点舞台上的人只看他的走位线")[0];
   for (const { x, y } of dots) tap.props.onPress({ nativeEvent: { locationX: x, locationY: y } });
-  assert.deepEqual(chosen, [1, 2, 3, 4]);
+  assert.deepEqual(chosen, dots.map(({ id }) => id));
+  assert.deepEqual([...chosen].sort(), [1, 2, 3, 4]);
 });

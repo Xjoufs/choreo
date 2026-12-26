@@ -17,9 +17,10 @@ import { formatTime } from "../utils/formatTime";
 import { nextStepText } from "../text/nextStepText";
 import type { NextStep } from "../cv/nextStep";
 import type { TrajectoryMap } from "../cv/realTrajectories";
-import { dancerAtPoint, stagePointAt } from "../cv/viewOptions";
-import FormationStageBackdrop from "./FormationStageBackdrop";
+import { backToFront, dancerAtPoint, stagePointAt } from "../cv/viewOptions";
+import FormationStageBackdrop, { STAGE_FRONT_LINE_FROM_BOTTOM } from "./FormationStageBackdrop";
 import FadeInView from "./motion/FadeInView";
+import PressableScale from "./motion/PressableScale";
 import { useReducedMotion } from "./motion/useReducedMotion";
 import { tx } from "../i18n/tx";
 import { pressPoint } from "../utils/pressPoint";
@@ -104,18 +105,46 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim, rin
   a.dancer.name === b.dancer.name && a.dancer.color === b.dancer.color &&
   a.dancer.trackingState === b.dancer.trackingState && a.dancer.depthUncertain === b.dancer.depthUncertain);
 
+/** 舞台上的字（「0:19.3 走」「观众」）多大：平板上舞台大一倍多，人也离得远，字跟着舞台长大一点。 */
+const stageTextSize = (side: number) => Math.max(12, Math.min(18, Math.round(side * 0.024)));
+/** 一行字大约多宽（宁可多估一点）：汉字一个字宽，空格和标点三成半，其它六成。要先知道多宽才好挑位置的地方用。 */
+const textWidth = (text: string, fontSize: number) =>
+  Math.ceil([...text].reduce((sum, char) => sum + (char.charCodeAt(0) > 0x2e80 ? 1 : " :.".includes(char) ? 0.35 : 0.6), 0) * fontSize);
+
 /**
- * 「0:19 走」那块牌子：要走的挨着要去的位置，不动、下场的挨着他自己。
- * target 为 null 就是挨着他自己；人在台上找不到、又没有要去的位置时不写。
+ * 牌子上怎么叫这个人：起了名字的叫名字，没起的叫「4 号」。排练时大家只叫名字，写编号每次都要换算（盲审第十轮 3.16）。
+ * name 是名字的全文，没起是 null；tag 和圆点里、圆点下面写的一样长；numbered 编号在前、名字在后，放不下时截掉的是名字，读屏也念这一个。
  */
-function placeStepLabel(text: string, target: { x: number; y: number } | null, self: FormationDancer | undefined, dancers: FormationDancer[], side: number) {
+function stageNames(dancer: FormationDancer): { id: number; name: string | null; tag: string; numbered: string } {
+  const { id } = dancer;
+  const { inside, below } = dancerMarkerLabel(dancer);
+  if (below === null && inside === String(id)) return { id, name: null, tag: tx("{0} 号", id), numbered: tx("{0} 号", id) };
+  const name = dancer.name.trim();
+  return { id, name, tag: below ?? inside, numbered: tx("{0} 号 {1}", id, name) };
+}
+
+/** 右上角「只看 X ×」最多占舞台宽度的这么多。剩下的给左上角的牌子：最小的舞台上「虚线圈＝没把握」折成两行也写得完。 */
+const FOCUS_CHIP_SHARE = 0.52;
+const CHIP_TEXT_SIZE = 12;
+const CHIP_CLOSE = " ×";
+const CHIP_PADDING = 8;
+
+/** 角上的牌子离舞台框的边多远。 */
+const CORNER_INSET = 6;
+
+/**
+ * 「0:19.3 走」那块牌子：要走的挨着要去的位置，不动、下场的挨着他自己。
+ * target 为 null 就是挨着他自己；人在台上找不到、又没有要去的位置时不写。
+ * corners：右上角「只看 X ×」多宽，左上角那几块牌子一共占多大（小手机上会排成好几行，照实量）。
+ */
+function placeStepLabel(text: string, target: { x: number; y: number } | null, self: FormationDancer | undefined, dancers: FormationDancer[], side: number,
+  corners: { chip: number; badges: { width: number; height: number } }) {
   const spot = target ?? self;
   if (!spot) return null;
   const px = (value: number) => (onCanvas(value) / 100) * side;
   const dot = side * DOT_RADIUS_RATIO;
-  // 平板上舞台大一倍多，人也离得远：字跟着舞台长大一点。
-  const fontSize = Math.max(12, Math.min(18, Math.round(side * 0.024)));
-  const width = Math.ceil([...text].reduce((sum, char) => sum + (char.charCodeAt(0) > 0x2e80 ? 1 : 0.6), 0) * fontSize) + 16;
+  const fontSize = stageTextSize(side);
+  const width = textWidth(text, fontSize) + 16;
   const height = Math.ceil(fontSize * 1.3) + 4;
   const captioned = self && dancerMarkerLabel(self).below;
   const others = dancers.filter((dancer) => dancer.id !== self?.id || dancer.unidentified);
@@ -126,9 +155,9 @@ function placeStepLabel(text: string, target: { x: number; y: number } | null, s
       // 起的名字写在圆点下面。
       ...(self && captioned ? [{ left: px(self.x) - dot * 2, right: px(self.x) + dot * 2, top: px(self.y), bottom: px(self.y) + dot * 2.2, weight: 100 }] : []),
       ...others.map((dancer) => aroundDot(px(dancer.x), px(dancer.y), dot, 2)),
-      // 右上角「只看 X 号 ×」「X 号不在台上 ×」，左上角「镜像」「橙色虚线圈＝…」。
-      { left: side - 110, right: side, top: 0, bottom: 34, weight: 50 },
-      { left: 0, right: side * 0.6, top: 0, bottom: 30, weight: 5 },
+      // 右上角「只看 X ×」「X 不在台上 ×」，左上角「镜像」「橙色虚线圈＝…」。
+      { left: side - corners.chip - 2 * CORNER_INSET, right: side, top: 0, bottom: 34, weight: 50 },
+      ...(corners.badges.height > 0 ? [{ left: 0, right: CORNER_INSET + corners.badges.width, top: 0, bottom: 2 * CORNER_INSET + corners.badges.height, weight: 50 }] : []),
     ],
   });
   return { ...place, width, fontSize, text };
@@ -153,7 +182,7 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   nextStep?: NextStep | null;
   /** 「完整路线」开着：从眼前（换位途中是正走向）的队形到下一个队形，所有人的路线（routesFrom）。 */
   routes?: { formationId: string; moves: DancerMove[] } | null;
-  /** 舞台框里左上角的几块牌子（「镜像」「橙色虚线圈＝…」），只占左边六成。舞台是方的、在外框里居中，贴着外框放会骑在舞台边线上。 */
+  /** 舞台框里左上角的几块牌子（「镜像」「橙色虚线圈＝…」），给右上角「只看 X ×」留出位置。舞台是方的、在外框里居中，贴着外框放会骑在舞台边线上。 */
   children?: ReactNode;
 }) {
   // 按用到的颜色缓存（routeColorKey）：没传 allDancers 时台上的人每帧是新数组，也不每帧重建。
@@ -162,17 +191,21 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const routeColor = useMemo(() => routeColorPicker(colorSource), [colorKey]);
   // 只看一个人：从一览带过来的选择一直有效，他站定时也调淡别人（.workflow/dec-delivery/20-design.md 2.3）。
   // 这一刻台上没有他（未上场、已下场）时不调淡，标签留着、写明他不在台上：以前标签也没了，看不出还在只看他，也没处取消（第七轮复查 b）。
-  // 标签和圆点上写的一致。
   const focusDancer = focusId !== null ? moment.dancers.find((dancer) => dancer.id === focusId) : undefined;
   const focusMoving = focusDancer !== undefined;
   const focusKnown = focusDancer ?? allDancers?.find((dancer) => dancer.id === focusId);
-  const focusLabel = focusKnown ? dancerMarkerLabel(focusKnown).inside : String(focusId);
+  const focusNames = focusId === null ? null : stageNames(focusKnown ?? { id: focusId, name: "", x: 0, y: 0 });
   // 有没认出来的人时，名单里没有他不等于他不在台上：只写「只看」。
   const focusOffStage = !focusMoving && !moment.dancers.some((dancer) => dancer.unidentified);
+  // 靠近观众的画在上面，正在只看的那个人最上面；路线和要去的位置按去的地方排，也是他的最上面。
+  const followed = ({ id, unidentified }: { id: number; unidentified?: boolean }) => id === focusId && !unidentified;
+  const drawn = backToFront(moment.dancers, followed);
+  const moves = backToFront(moment.moves, followed);
   const laterStrength = (id: number) => (focusMoving && focusId !== id ? FOCUS_FADED : AHEAD_STRENGTH);
   /** 某个要挪的人的走位颜色：按此刻台上的他取（设了颜色用他的）；台上找不到时按编号取。 */
   const moveColour = (id: number) => routeColor(moment.dancers.find((dancer) => dancer.id === id) ?? { id });
   const [box, setBox] = useState({ width: 0, height: 0 });
+  const [badges, setBadges] = useState({ width: 0, height: 0 });
   const side = Math.floor(Math.min(box.width, box.height));
   const reduceMotion = useReducedMotion();
   const positions = useRef(new Map<number | string, Animated.ValueXY>()).current;
@@ -211,12 +244,23 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const ahead = step && focusId !== null && moment.phase !== "move" && (step.kind === "move" || step.kind === "enter")
     ? { id: focusId, move: step.kind === "move" ? step.move : null, to: step.kind === "move" ? step.move.to : step.to } : null;
   // 只看的那个人的下一步 ahead 里已经画了，不画第二遍。
-  const later = routes?.moves.filter((move) => move.id !== ahead?.id) ?? [];
+  const later = backToFront(routes?.moves.filter((move) => move.id !== ahead?.id) ?? [], followed);
   // 彩圈只套给此刻画着走位线的人，和那条线、那个终点圈对得上。以前站着不动也套着，看着像衣服的颜色：
   // 4 号穿蓝衣套着黄圈，被认成穿黄衣的人（盲审第八轮 1.17）。
   const routed = new Set([...moment.moves, ...later, ...(ahead ? [ahead] : [])].map((move) => move.id));
-  const stepLabel = step && focusId !== null && side > 0
-    ? placeStepLabel(nextStepText(step, focusLabel), step.kind === "move" ? step.move.to : step.kind === "enter" ? step.to : null, focusDancer, moment.dancers, side) : null;
+  // 右上角的牌子。名字写全放不下（起了长名字、小手机）时写「只看 4 号 亚历山…」，截的是名字，× 总在。
+  const calling = (name: string) => (focusOffStage ? tx("{0}不在台上", name) : tx("只看 {0}", name));
+  const widthOf = (text: string) => textWidth(text, CHIP_TEXT_SIZE) + 2 * CHIP_PADDING;
+  const chipMax = side * FOCUS_CHIP_SHARE;
+  const chipText = !focusNames ? "" : focusNames.name === null ? (focusOffStage ? tx("{0} 号不在台上 ×", focusNames.id) : tx("只看 {0} 号 ×", focusNames.id))
+    : calling(widthOf(calling(focusNames.name) + CHIP_CLOSE) <= chipMax ? focusNames.name : focusNames.numbered) + CHIP_CLOSE;
+  const stepLabel = step && focusNames && side > 0
+    ? placeStepLabel(nextStepText(step, focusNames.tag), step.kind === "move" ? step.move.to : step.kind === "enter" ? step.to : null, focusDancer, moment.dancers, side,
+      { chip: Math.min(widthOf(chipText), chipMax), badges }) : null;
+  // 前沿那道线在「观众」两个字那里断开，和检查页的舞台一样。
+  const frontText = tx("观众");
+  const frontSize = stageTextSize(side);
+  const frontGap = side > 0 ? (textWidth(frontText, frontSize) + 12) / side * 100 : 0;
 
   return (
     <View style={styles.stageFit} onLayout={(event: LayoutChangeEvent) => setBox(event.nativeEvent.layout)}>
@@ -225,8 +269,11 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
           {/* 地面单独一层裁成圆角；人在它上面，最边上的人外面那圈虚线、写在下面的名字伸出框一点也不裁。 */}
           <View pointerEvents="none" style={styles.stageFloor}>
             <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
-              <FormationStageBackdrop inset={INSET} />
+              <FormationStageBackdrop inset={INSET} frontGap={frontGap} />
             </Svg>
+            {/* 哪边是观众写在图上：只有一条灰线，前后看反整支舞就排反了（盲审第十轮 1.8）。写在地面上，站到前沿的人盖住它，不是它盖住人。 */}
+            <Text testID="motion-stage-front-label" numberOfLines={1} allowFontScaling={false}
+              style={[styles.frontLabel, { fontSize: frontSize, lineHeight: frontSize * 1.4, marginBottom: -frontSize * 0.7 }]}>{frontText}</Text>
           </View>
           <View pointerEvents="none" style={styles.stageEdge} />
           {/* 「完整路线」的下一段：和预告同样画法、同样深浅，压在正在走的那一段下面。从换位走到站定还是同一段，不重新淡入。 */}
@@ -240,10 +287,10 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
           ) : null}
           <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
             <G transform={STAGE_TO_CANVAS}>
-              {moment.moves.map((move) => routeLine(move, moveColour(move.id), focusMoving && focusId !== move.id ? FOCUS_FADED : 1))}
+              {moves.map((move) => routeLine(move, moveColour(move.id), focusMoving && focusId !== move.id ? FOCUS_FADED : 1))}
             </G>
             {allUnknown ? (
-              <SvgText x="50" y="96" fontSize="3.2" fill={STUDIO_COLORS.muted} textAnchor="middle" fontWeight="600">
+              <SvgText x="50" y="90" fontSize="3.2" fill={STUDIO_COLORS.muted} textAnchor="middle" fontWeight="600">
                 {tx("这段还没编号，暂不画走位线")}
               </SvgText>
             ) : null}
@@ -253,12 +300,12 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
               </SvgText>
             ) : null}
           </Svg>
-          {moment.moves.length > 0 ? (
+          {moves.length > 0 ? (
             // 要去的位置画在人的下面：圈比圆点大一圈，别人站在那里时照样露出边来。以前画在最上面，圈和小编号牌压在正走过去的人身上，
             // 6 号身上盖着一块「5」，看着像有两个 5 号、没有 6 号（盲审第七轮 4.2）。
             <Svg pointerEvents="none" viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
               {/* 「只看某人」时别人的终点圈和编号牌跟走位线一样淡下去。 */}
-              {moment.moves.map((move) => routeTarget(move.id, targetSpot(move.to), moveColour(move.id), focusMoving && focusId !== move.id ? FOCUS_FADED : 1))}
+              {moves.map((move) => routeTarget(move.id, targetSpot(move.to), moveColour(move.id), focusMoving && focusId !== move.id ? FOCUS_FADED : 1))}
             </Svg>
           ) : null}
           {/* 只看一个人、还站着：他下一步去哪先淡淡画出来，换位一开始就换成上面那份全亮的，位置和路线是同一份。 */}
@@ -270,7 +317,8 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
               </Svg>
             </FadeInView>
           ) : null}
-          {moment.dancers.map((dancer) => (
+          {/* 换了先后也还是同一个圆点（key 不变），正在走的动画不断。 */}
+          {drawn.map((dancer) => (
             <StageDancer key={keyOf(dancer)} dancer={dancer} position={positions.get(keyOf(dancer))!} side={side} ring={!dancer.unidentified && routed.has(dancer.id) ? routeColor(dancer) : null}
               dim={moment.phase === "before" || (focusMoving && dancer.id !== focusId)} />
           ))}
@@ -281,7 +329,6 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
               </View>
             </View>
           ) : null}
-          {children}
           {onFocus ? (
             // 点人只看他的走位线，点空白恢复；圆点小、还在动，所以按最近的人判断，命中范围至少 44 点。
             <Pressable accessibilityRole="button" accessibilityLabel={tx("点舞台上的人只看他的走位线")}
@@ -291,17 +338,25 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
                 if (!point || !(side > 0)) return;
                 const { x, y } = stagePointAt(point.x, point.y, side, INSET);
                 // "?"位不能"只看他的走位"：没有编号，也没有走位线。
-                const hit = dancerAtPoint(moment.dancers.filter((dancer) => !dancer.unidentified), x, y, side * SPREAD, DOT_RADIUS_RATIO * 100 / SPREAD);
+                const hit = dancerAtPoint(drawn.filter((dancer) => !dancer.unidentified), x, y, side * SPREAD, DOT_RADIUS_RATIO * 100 / SPREAD);
                 // 点谁就只看谁（别人调淡，所以站定时也看得出选中了谁）；再点他或点空白恢复。
                 onFocus(hit === null || hit === focusId ? null : hit);
               }} />
           ) : null}
-          {focusId !== null && onFocus && moment.phase !== "empty" ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={focusOffStage ? tx("{0} 号这时不在台上，点一下恢复全部", focusLabel) : tx("只看 {0} 号的走位线，点一下恢复全部", focusLabel)}
-              onPress={() => onFocus(null)} style={styles.focusChip} hitSlop={8}>
-              <Text style={styles.focusChipText}>{focusOffStage ? tx("{0} 号不在台上 ×", focusLabel) : tx("只看 {0} 号 ×", focusLabel)}</Text>
-            </Pressable>
-          ) : null}
+          {/* 两个角上的牌子在同一行里分地方：名字长了，左边的牌子换行让开。 */}
+          <View pointerEvents="box-none" style={styles.corners}>
+            <View testID="motion-stage-badges" pointerEvents="none" style={styles.cornerBadges} onLayout={(event: LayoutChangeEvent) => {
+              const { width, height } = event.nativeEvent.layout;
+              setBadges((was) => (Math.abs(was.width - width) < 1 && Math.abs(was.height - height) < 1 ? was : { width, height }));
+            }}>{children}</View>
+            {focusNames && onFocus && moment.phase !== "empty" ? (
+              <PressableScale accessibilityRole="button" accessibilityLabel={focusOffStage ? tx("{0} 这时不在台上，点一下恢复全部", focusNames.numbered) : tx("只看 {0} 的走位线，点一下恢复全部", focusNames.numbered)}
+                onPress={() => onFocus(null)} style={styles.focusChip} hitSlop={12}>
+                <Text numberOfLines={1} style={[styles.focusChipText, styles.focusChipName]}>{chipText.slice(0, -CHIP_CLOSE.length)}</Text>
+                <Text style={[styles.focusChipText, styles.focusChipClose]}>{CHIP_CLOSE}</Text>
+              </PressableScale>
+            ) : null}
+          </View>
         </View>
       ) : null}
     </View>
@@ -359,7 +414,7 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers, pr
   /** 这张卡画几倍（cardZoom）；「从哪来」的上一个队形也用这个倍数。 */
   zoom?: number;
 }) {
-  const shown = useMemo(() => spreadDancers(zoomedSpots(dancers, zoom), MINI_DOT_RADIUS * 2), [dancers, zoom]);
+  const shown = useMemo(() => backToFront(spreadDancers(zoomedSpots(dancers, zoom), MINI_DOT_RADIUS * 2), (dancer) => dancer.id === focusId && !dancer.unidentified), [dancers, zoom, focusId]);
   const marks = useMemo(() => miniMoveMarks(shown, previous && zoomedSpots(previous, zoom), focusId), [shown, previous, focusId, zoom]);
   const wing = wingWidth(0, zoom);
   const colours = new Map(shown.map((dancer) => [dancer.id, dancerDisplayColor(dancer)]));
@@ -573,6 +628,7 @@ const styles = StyleSheet.create({
   routeRing: { position: "absolute", borderStyle: "solid" },
   stage: { borderRadius: STUDIO_RADIUS.compact },
   stageFloor: { ...StyleSheet.absoluteFill, borderRadius: STUDIO_RADIUS.compact, backgroundColor: STAGE_COLORS.floor, overflow: "hidden" },
+  frontLabel: { position: "absolute", left: 0, right: 0, bottom: `${STAGE_FRONT_LINE_FROM_BOTTOM}%`, color: STAGE_COLORS.label, fontWeight: "600", textAlign: "center" },
   stageEdge: { ...StyleSheet.absoluteFill, borderRadius: STUDIO_RADIUS.compact, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
   mini: { width: "100%", aspectRatio: 1, borderRadius: 8, overflow: "hidden", backgroundColor: STAGE_COLORS.floor },
   track: {
@@ -608,8 +664,13 @@ const styles = StyleSheet.create({
   stepLabelBox: { position: "absolute", alignItems: "center" },
   stepLabel: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 10, backgroundColor: "rgba(0,0,0,0.72)" },
   stepLabelText: { color: STUDIO_COLORS.text, fontWeight: "700" },
-  focusChip: { position: "absolute", top: 6, right: 6, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, backgroundColor: "rgba(0,0,0,0.6)" },
-  focusChipText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "700" },
+  corners: { position: "absolute", top: CORNER_INSET, left: CORNER_INSET, right: CORNER_INSET, flexDirection: "row", alignItems: "flex-start", gap: CORNER_INSET },
+  cornerBadges: { flex: 1, minWidth: 0 },
+  focusChip: { maxWidth: `${FOCUS_CHIP_SHARE * 100}%`, flexDirection: "row", paddingHorizontal: CHIP_PADDING, paddingVertical: 4, borderRadius: 12, backgroundColor: "rgba(0,0,0,0.6)" },
+  focusChipText: { color: STUDIO_COLORS.text, fontSize: CHIP_TEXT_SIZE, fontWeight: "700" },
+  focusChipName: { flexShrink: 1 },
+  // 网页上的字默认会被挤窄、折到下一行。
+  focusChipClose: { flexShrink: 0 },
   legend: { flexDirection: "row", flexWrap: "wrap", columnGap: STUDIO_SPACE.sm, rowGap: 2 },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 4 },
   legendSwatch: { width: 12, height: 10, borderRadius: 2 },

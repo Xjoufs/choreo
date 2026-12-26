@@ -37,11 +37,11 @@ function viewer(props) {
 
 const DANCERS = [{ id: 1, name: "1", x: 50, y: 100 }, { id: 2, name: "2", x: 20, y: 40 }];
 
-test("the apron line breaks where 舞台前方 is written, and the words sit on the line", () => {
+test("the apron line breaks where 观众 is written, and the words sit on the line", () => {
   const s = viewer({ dancers: DANCERS, side: 300 });
-  assert.equal(text(s.label()), "舞台前方");
-  // 四个汉字 48 点宽，两边各留 6 点：60 点在 300 点宽的舞台上是 20 个画布单位，正中间断开 40–60。
-  assert.equal(s.frontLine(), "M18 98 L18 95 L40 95 M60 95 L82 95 L82 98");
+  assert.equal(text(s.label()), "观众");
+  // 两个汉字 24 点宽，两边各留 6 点：36 点在 300 点宽的舞台上是 12 个画布单位，正中间断开 44–56。
+  assert.equal(s.frontLine(), "M18 98 L18 95 L44 95 M56 95 L82 95 L82 98");
   const row = flat(s.row().props.style);
   assert.deepEqual([row.bottom, row.marginBottom, row.alignItems], ["5%", -8, "center"], "centred on the line, which is 5% above the bottom edge");
   assert.equal(flat(s.label().props.style).lineHeight, 16);
@@ -61,7 +61,7 @@ test("without a known size the words stay where they were until the stage has be
   assert.equal(s.frontLine(), "M18 98 L18 95 L82 95 L82 98");
   assert.equal(flat(s.row().props.style).bottom, 8);
   s.wrapper().props.onLayout({ nativeEvent: { layout: { width: 400, height: 400 } } });
-  assert.equal(s.frontLine(), "M18 98 L18 95 L42.5 95 M57.5 95 L82 95 L82 98");
+  assert.equal(s.frontLine(), "M18 98 L18 95 L45.5 95 M54.5 95 L82 95 L82 98");
   assert.equal(flat(s.row().props.style).bottom, "5%");
 });
 

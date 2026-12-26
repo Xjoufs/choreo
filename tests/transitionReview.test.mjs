@@ -195,6 +195,19 @@ test('transition-only cards are counted from the start, say what is being asked,
   assert.deepEqual(pendingReviewWork(state.choreography.formations, [{ toFormationId: 'gone', needsReview: true }]), { formations: 1, transitionsAlone: 0, cards: 1 });
 });
 
+// 盲审第十轮 2.18：没有视频时那一页的页签叫「播放队形」，这里指过去的两处也这么叫。
+test('a recognised piece whose video is gone points to the other page by the name it has there', () => {
+  const shown = (videoInfo) => {
+    const { h, select } = reviewHarness({ ...project(), videoInfo });
+    select('f1');
+    const tree = h.render(h.load('src/components/workflow/ReviewStep.tsx').default, { pendingApplication: false, onOpenSync() {} });
+    const says = (label) => Boolean(find(tree, node => node.props?.accessibilityLabel === label));
+    return ['跟视频看', '跟视频看这段过渡', '播放队形', '播放这段过渡'].filter(says);
+  };
+  assert.deepEqual(shown(project().videoInfo), ['跟视频看', '跟视频看这段过渡']);
+  assert.deepEqual(shown(null), ['播放队形', '播放这段过渡']);
+});
+
 test('the rendered transition confirmation label has readable contrast on its button', () => {
   const { render, select } = reviewHarness();
   select('f1');

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dancerAtPoint, editedAt, formationsForView, handPlacedAt, handPlacedFormations, rawDiffers, stagePointAt, trajectoryRuns, withPositionDoubts } from "../src/cv/viewOptions";
+import { backToFront, dancerAtPoint, editedAt, formationsForView, handPlacedAt, handPlacedFormations, rawDiffers, stagePointAt, trajectoryRuns, withPositionDoubts } from "../src/cv/viewOptions";
 import { buildFormationTimeline, stageAtTime } from "../src/cv/formationTimeline";
 import { MOTION_STAGE_INSET, cardZoom, thumbnailZoom, viewerInset, wingWidth, zoomedSpots } from "../src/components/stageMarks";
 import { generateTemplate, matchTemplate, templateInfo } from "../src/cv/formationTemplates";
@@ -59,6 +59,26 @@ test("点舞台选人：离点最近、在命中范围内的人；点空白是 n
   // 舞台 200 点宽时 44 点 = 22 格：圆点半径 4 + 半个 44 点（11 格）= 15 格以内都算点中。
   assert.equal(dancerAtPoint(dancers, 44, 50, 200, 4), 1);
   assert.equal(dancerAtPoint(dancers, 46, 50, 200, 4), null);
+});
+
+// 盲审第十轮 3.2：重叠时总是大号盖住小号，和视频里谁挡住谁相反。
+test("靠近观众的画在上面，指明的人最上面；一样近的照原来的先后，原来的名单不动", () => {
+  const dancers = [{ id: 5, x: 50, y: 70 }, { id: 3, x: 52, y: 60 }, { id: 6, x: 54, y: 70 }, { id: 1, x: 56, y: 90 }];
+  const ids = (list: Array<{ id: number }>) => list.map((dancer) => dancer.id);
+  assert.deepEqual(ids(backToFront(dancers)), [3, 5, 6, 1]);
+  assert.deepEqual(ids(backToFront(dancers, (dancer) => dancer.id === 3)), [5, 6, 1, 3]);
+  assert.deepEqual(ids(dancers), [5, 3, 6, 1]);
+  // 走位线、空心圈按要去的地方排。
+  assert.deepEqual(ids(backToFront([{ id: 1, to: { y: 80 } }, { id: 2, to: { y: 20 } }])), [2, 1]);
+});
+
+test("几个人叠着时，点到的是看得见的那个；露出来的那一边还点得到后面的人", () => {
+  const drawn = backToFront([{ id: 5, x: 50, y: 56 }, { id: 6, x: 53, y: 50 }]);
+  // (51.7, 52.9) 在两个圆点里，离 6 号的圆心近一点，画在上面的是 5 号。
+  assert.equal(dancerAtPoint(drawn, 51.7, 52.9, 300, 4), 5);
+  assert.equal(dancerAtPoint(drawn, 55, 48, 300, 4), 6);
+  assert.equal(dancerAtPoint(backToFront(drawn, (dancer) => dancer.id === 6), 51.7, 52.9, 300, 4), 6, "只看 6 号时他在上面");
+  assert.equal(dancerAtPoint(drawn, 60, 47, 300, 4), 6, "没点在圆点上：离得最近的");
 });
 
 test("改名、改颜色时原始站位里的同一个人一起改（看「原始站位」时名字颜色一致）", () => {

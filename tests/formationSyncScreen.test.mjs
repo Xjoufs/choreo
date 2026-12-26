@@ -108,6 +108,8 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
     "react-native-svg": { __esModule: true, default: "Svg", ...host("Circle", "G", "Line", "Path", "Rect"), Text: "SvgText" },
     // 底部卡片：开着就是一层 Modal，关了就没有。
     ...uiStubs(element),
+    // 用全 App 那一份按压反馈的按钮，照样是能点的 Pressable，多记一笔。
+    PressableScale: { __esModule: true, default: (props) => element("Pressable", { ...props, givesWay: true }) },
   };
   const cache = new Map();
   function load(file) {
@@ -180,18 +182,18 @@ test("arriving from a hand-made piece's 「播放队形」 starts playing at onc
   const h = harness(project(), { params: { tab: "sync", play: "1" } });
   let tree = h.render();
   tree = h.render();
-  assert.ok(button(tree, "暂停队形"), `already playing on arrival, got ${labels(tree)}`);
+  assert.ok(button(tree, "暂停"), `already playing on arrival, got ${labels(tree)}`);
   for (let i = 0; i < 10; i += 1) t.mock.timers.tick(100);
   tree = h.render();
   assert.ok(stageTrack(tree).props.time > 0.9, `the stage moved by itself, got ${stageTrack(tree).props.time}`);
-  button(tree, "暂停队形").props.onPress();
+  button(tree, "暂停").props.onPress();
   tree = h.render();
   tree = h.render();
-  assert.ok(button(tree, "播放队形"), "pausing sticks: it does not start itself again");
+  assert.ok(button(tree, "播放"), "pausing sticks: it does not start itself again");
   // 不带这个参数进来（一览里点卡片、从别处打开）不自己播。
   const quiet = harness(project(), { params: { tab: "sync" } });
   quiet.render();
-  assert.ok(button(quiet.render(), "播放队形"));
+  assert.ok(button(quiet.render(), "播放"));
 });
 
 test("without a playable video the stage runs on its own clock: play moves, jumps stay where they land", (t) => {
@@ -199,8 +201,8 @@ test("without a playable video the stage runs on its own clock: play moves, jump
   const h = harness(project());
   let tree = h.render();
   assert.equal(find(tree, (node) => node.type === "VideoPanel"), null, "no video panel when there is nothing to play");
-  assert.match(text(tree), /没有可播放的视频/);
-  assert.ok(button(tree, "播放队形"), `main button plays the formations, got ${labels(tree)}`);
+  assert.doesNotMatch(text(tree), /没有可播放的视频/, "a hand-made piece never had one: no notice about it");
+  assert.ok(button(tree, "播放"), `main button plays the formations, got ${labels(tree)}`);
   assert.equal(button(tree, "一起播放"), null);
   assert.equal(tracks(tree).length, 1);
   assert.equal(stageTrack(tree).props.duration, 7, "the bar ends where the last formation ends");
@@ -217,9 +219,9 @@ test("without a playable video the stage runs on its own clock: play moves, jump
   button(tree, "上一个队形").props.onPress();
   tree = h.render();
   assert.equal(stageTrack(tree).props.time, 2.05);
-  button(tree, "播放队形").props.onPress();
+  button(tree, "播放").props.onPress();
   tree = h.render();
-  assert.ok(button(tree, "暂停队形"));
+  assert.ok(button(tree, "暂停"));
   for (let i = 0; i < 1000 / 100; i += 1) t.mock.timers.tick(100); // 计时器 100 ms 一跳；单步有上限，所以按真实节奏一跳一跳走
   tree = h.render();
   assert.ok(Math.abs(stageTrack(tree).props.time - 3.05) < 1e-6, `one second later the stage is at 3.05s, got ${stageTrack(tree).props.time}`);
@@ -230,14 +232,14 @@ test("without a playable video the stage runs on its own clock: play moves, jump
   tree = h.render();
   tree = h.render();
   assert.equal(stageTrack(tree).props.time, 7, "stops at the end");
-  assert.ok(button(tree, "播放队形"));
+  assert.ok(button(tree, "播放"));
 });
 
 test("own clock follows the playback speed setting, which the speed button changes", (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"] });
   const h = harness(project(), { playbackSpeed: 2 });
   let tree = h.render();
-  button(tree, "播放队形").props.onPress();
+  button(tree, "播放").props.onPress();
   tree = h.render();
   for (let i = 0; i < 1000 / 100; i += 1) t.mock.timers.tick(100); // 计时器 100 ms 一跳；单步有上限，所以按真实节奏一跳一跳走
   tree = h.render();
@@ -359,7 +361,7 @@ test("leaving the screen pauses both clocks, swipe-back included", (t) => {
 
   const h = harness(project());
   let tree = h.render();
-  button(tree, "播放队形").props.onPress();
+  button(tree, "播放").props.onPress();
   tree = h.render();
   h.blur();
   tree = h.render();
@@ -367,7 +369,7 @@ test("leaving the screen pauses both clocks, swipe-back included", (t) => {
   t.mock.timers.tick(2000);
   tree = h.render();
   assert.equal(stageTrack(tree).props.time, before, "the stage clock stops too");
-  assert.ok(button(tree, "播放队形"));
+  assert.ok(button(tree, "播放"));
 });
 
 test("overview: cards jump into the sync tab at that formation, with a legend for the bar", () => {
@@ -731,9 +733,9 @@ test("when Straight paths and Full paths were both saved as on, Full paths is sa
   assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.routes, null);
 });
 
-// 主人 2026-12-01 的教训：界面测试不做真排版。角标那一行靠结构断言守住：放在舞台框里、贴左上、只看一个人时最多六成宽、放不下就换行，
-// 右上角留给舞台里的「只看 X 号 ×」（FormationMotionStage 的 focusChip，贴右上）。
-test("the stage badge row wraps inside the left part of the stage, away from the focus chip in the top-right corner", () => {
+// 主人 2026-12-01 的教训：界面测试不做真排版。角标那一行靠结构断言守住：放在舞台框里、放不下就换行。它和右上角的「只看 X ×」排在同一行里分地方
+//（FormationMotionStage 的 corners，见 stageMotionDetails），自己不再写死占几成宽。
+test("the stage badge row wraps inside the corner row of the stage, which it shares with the focus chip", () => {
   const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
   let tree = h.render();
   button(tree, "更多").props.onPress();
@@ -745,20 +747,54 @@ test("the stage badge row wraps inside the left part of the stage, away from the
   tree = h.render();
   const row = find(tree, (node) => node.props?.testID === "sync-badge-row");
   const style = [row.props.style].flat(Infinity).reduce((merged, part) => ({ ...merged, ...(part ?? {}) }), {});
-  assert.equal(style.position, "absolute");
+  assert.equal(style.position, undefined, "placed by the corner row, not on its own");
   assert.equal(style.flexDirection, "row");
   assert.equal(style.flexWrap, "wrap", "badges wrap instead of running under the focus chip");
-  assert.equal(typeof style.left, "number");
-  assert.equal(style.right, undefined, "anchored to the left only");
-  assert.match(String(style.maxWidth), /^\d+%$/, "the width is capped");
-  assert.ok(parseFloat(style.maxWidth) <= 60, `at most 60% of the stage, got ${style.maxWidth}`);
   // 第九轮复查：舞台是方的、在外框里居中，角标贴着外框放就骑在舞台的边线上。它是舞台的孩子，画在方框里面。
   const stage = find(tree, (node) => node.type === "FormationMotionStage");
   assert.ok(find(stage, (node) => node === row), "inside the square stage, not beside it");
-  const stageSource = readFileSync(path.resolve(sourceRoot, "src/components/FormationMotionStage.tsx"), "utf8");
-  assert.match(stageSource, /focusChip: \{ position: "absolute", top: 6, right: 6,/, "the focus chip sits in the top-right corner");
-  const box = stageSource.slice(stageSource.indexOf("style={[styles.stage, { width: side, height: side }]}"));
-  assert.ok(box.indexOf("{children}") > 0 && box.indexOf("{children}") < box.indexOf("styles.focusChip"), "drawn inside the square, under the tap area");
+});
+
+// 盲审第十轮 2.18 / 3.21：手工作品里到处写着「跟视频看」，还一直占着一条「没有可播放的视频」。
+test("a piece without a video calls this tab by what it does, everywhere it is mentioned; one with a video keeps its name", () => {
+  const names = (state) => {
+    const h = harness(state);
+    let tree = h.render();
+    const tab = all(tree, (node) => node.props?.accessibilityRole === "tab")[0].props.accessibilityLabel;
+    const main = labels(tree).filter((label) => ["播放", "播放队形", "一起播放"].includes(label) && label !== tab);
+    tree = openOverview(h);
+    return { tab, main, hint: text(find(tree, (node) => node.props?.testID === "score-hint")).split("；")[0],
+      card: all(tree, (node) => node.type === "Pressable" && /点一下/.test(node.props.accessibilityLabel ?? "") && node.props.accessibilityRole === "button")[0].props.accessibilityLabel.match(/点一下[^，]+/)[0] };
+  };
+  // 按钮不和页签同名：以前手工作品就有两个「播放队形」，点了上面那个没反应。
+  assert.deepEqual(names(project()), { tab: "播放队形", main: ["播放"], hint: "点卡片去播放队形", card: "点一下去播放队形" });
+  assert.deepEqual(names(project({ videoInfo: video, videoStatus: "loaded" })),
+    { tab: "跟视频看", main: ["一起播放"], hint: "点卡片跟视频看", card: "点一下跟视频看" });
+});
+
+test("the notice about a missing video stays only where there is something to do about it", () => {
+  const notice = (state) => find(harness(state).render(), (node) => node.props?.testID === "sync-relink");
+  assert.equal(notice(project()), null);
+  const imported = notice(project({ videoMetadata: { duration: 30 } }));
+  assert.match(text(imported), /没有可播放的视频，这一页只播放队形。/);
+  assert.ok(button(imported, "重新选视频"));
+});
+
+// 盲审第十轮 2.17：「暂停队形」「上一个队形」「下一个队形」「1×」按住没有反应，会以为没点上、再点一次。
+test("everything on the watch page that does something when tapped gives way under the finger", () => {
+  const playable = { videoInfo: video, videoStatus: "loaded" };
+  const press = (tree, label) => {
+    const node = find(tree, (item) => item.type === "Pressable" && (label instanceof RegExp ? label.test(item.props.accessibilityLabel ?? "") : item.props.accessibilityLabel === label));
+    assert.ok(node, `${label} is on the page, got ${labels(tree)}`);
+    return node.props.givesWay === true;
+  };
+  const linked = harness(project(playable), { currentTime: 3 });
+  for (const label of ["上一个队形", "下一个队形", "一起播放", /^播放速度/, "改这个队形", /^已联动/]) assert.equal(press(linked.render(), label), true, String(label));
+  find(linked.render(), (node) => /^已联动/.test(node.props?.accessibilityLabel ?? "")).props.onPress();
+  for (const label of ["播放视频", "播放队形", /^已拆开/]) assert.equal(press(linked.render(), label), true, String(label));
+  assert.equal(press(harness(project()).render(), "播放"), true);
+  assert.equal(press(harness(project({ videoMetadata: { duration: 30 } })).render(), "重新选视频"), true);
+  assert.equal(press(harness(project({ videoInfo: video, videoStatus: "error" })).render(), "重新选视频"), true);
 });
 
 // 第五批（盲审第四轮 3.4）：舞台上有人带橙色虚线圈时，就在舞台角上说是什么；这个队形里没有这样的人就不写。
@@ -777,6 +813,11 @@ test("the stage says what the orange dashed ring means while someone on it has o
   assert.equal(text(note(h.render())), "虚线圈＝没把握", "beside another badge: short, so a small stage keeps them on one line");
   button(h.render(), "更多").props.onPress();
   mirror(h.render()).props.onPress();
+  const follow = (id) => find(h.render(), (node) => node.type === "FormationMotionStage").props.onFocus(id);
+  follow(1);
+  assert.equal(text(note(h.render())), "虚线圈＝没把握", "the button in the other corner takes room too");
+  follow(null);
+  assert.equal(text(note(h.render())), "橙色虚线圈＝位置没把握");
   h.editor.currentTime = 6.5;
   tree = h.render();
   assert.equal(note(tree), null, "the second formation has nobody with a ring: nothing to explain");
@@ -879,7 +920,7 @@ test("overview card: an automatic name carries the formation's place in time, th
     named("a", 2, "队形 1 · 一排"), named("s", 4, "新队形 0:04 · 一排"), named("b", 6, "队形 2 · 一排"), named("c", 10, "队形 3 · 一列"), named("d", 14, "我的收尾"),
   ] } }));
   const tree = openOverview(h);
-  const cards = all(tree, (node) => node.type === "Pressable" && /点一下跟视频看/.test(node.props.accessibilityLabel ?? ""));
+  const cards = all(tree, (node) => node.type === "Pressable" && /点一下去播放队形/.test(node.props.accessibilityLabel ?? ""));
   assert.deepEqual(cards.map((card) => card.props.accessibilityLabel.split("，")[0]),
     ["队形 1 · 一排", "队形 2 · 一排", "队形 3 · 一排", "队形 4 · 一列", "队形 5 · 我的收尾"],
     "every card says which one it is, also the inserted formation and the one the user named");
@@ -903,7 +944,7 @@ test("score: following one dancer changes every card's line, fades the others, a
   tree = h.render();
   assert.match(cardNote(tree, 2), /^不动/, "dancer 2 does not move between the two formations");
 
-  button(tree, "跟视频看").props.onPress();
+  button(tree, "播放队形").props.onPress();
   tree = h.render();
   assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.focusId, 2, "the choice carries over to the other tab");
   button(tree, "一览").props.onPress();
@@ -1017,7 +1058,7 @@ test("score: a one-line hint explains the overview until it is dismissed, and wa
   const h = harness(project());
   let tree = openOverview(h);
   const hint = find(tree, (node) => node.props?.testID === "score-hint");
-  assert.match(text(hint), /点卡片跟视频看；点编号只看一个人。/);
+  assert.match(text(hint), /点卡片去播放队形；点编号只看一个人。/);
   button(hint, "知道了").props.onPress();
   assert.equal(find(h.render(), (node) => node.props?.testID === "score-hint"), null);
 
@@ -1298,7 +1339,7 @@ test("opened from the editor to see the walk: it plays from the given moment, an
   h.render();
   let tree = h.render();
   assert.equal(stageTrack(tree).props.time, 3.5);
-  assert.ok(button(tree, "暂停队形"), "already playing");
+  assert.ok(button(tree, "暂停"), "already playing");
   assert.equal(hand.takePendingPlayFrom(), null, "taken once");
   button(tree, "改这个队形").props.onPress();
   assert.equal(h.routes.at(-1), "back", "no second editor on top of the first: the two would fight over the selected formation");

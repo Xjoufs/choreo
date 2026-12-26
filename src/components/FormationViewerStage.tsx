@@ -8,6 +8,7 @@ import DancerMarker from "./DancerMarker";
 import FormationStageBackdrop, { STAGE_FRONT_LINE_FROM_BOTTOM } from "./FormationStageBackdrop";
 import { tx } from "../i18n/tx";
 import { unidentifiedHitAt } from "../cv/viewOptions";
+import { backToFront } from "../cv/viewOptions";
 import { cardZoom, thumbnailZoom, viewerInset, viewerMarkerScale, zoomedSpots } from "./stageMarks";
 import { pressPoint } from "../utils/pressPoint";
 
@@ -26,9 +27,9 @@ interface FormationViewerStageProps {
 /** 小图（首页项目卡）里，舞台坐标的 0 和 100 离画布边的距离（画布单位）。小图上只有圆点。 */
 const COMPACT_INSET = 6;
 
-/** 舞台不到这么大时，「舞台后方 / 舞台前方」放不下（会盖住人），只留前沿那道线。 */
+/** 舞台不到这么大时，「舞台后方 / 观众」放不下（会盖住人），只留前沿那道线。 */
 const LABEL_MIN_SIDE = 200;
-/** 「舞台前方」的行高，和它两边各留给前沿线的空（点）。 */
+/** 「观众」的行高，和它两边各留给前沿线的空（点）。 */
 const FRONT_LABEL_LINE_HEIGHT = 16;
 const FRONT_LABEL_GAP = 6;
 
@@ -42,11 +43,12 @@ function estimatedLabelWidth(text: string): number {
 export default function FormationViewerStage({ dancers, highlightIds, side = 0, compact = false, onPressUnidentified }: FormationViewerStageProps) {
   const scale = viewerMarkerScale(side);
   const zoom = compact ? cardZoom(dancers, thumbnailZoom([dancers])) : 1;
-  const drawn = compact ? zoomedSpots(dancers, zoom) : dancers;
+  const highlighted = (dancer: FormationDancer) => !dancer.unidentified && (highlightIds?.includes(dancer.id) ?? false);
+  const drawn = backToFront(compact ? zoomedSpots(dancers, zoom) : dancers, highlighted);
   const inset = compact ? COMPACT_INSET : viewerInset(side);
   const labels = !compact && (side === 0 || side >= LABEL_MIN_SIDE);
-  // 「舞台前方」写在前沿线上，线在字那里断开：以前字贴着底边写，舞台 240–480 点宽时线正好从字中间划过去（盲审第四轮 2.12 / 4.8）。
-  const frontText = tx("舞台前方");
+  // 「观众」写在前沿线上，线在字那里断开：以前字贴着底边写，舞台 240–480 点宽时线正好从字中间划过去（盲审第四轮 2.12 / 4.8）。
+  const frontText = tx("观众");
   const [measured, setMeasured] = useState({ side: 0, label: 0 });
   const stageSide = measured.side || side;
   const frontGap = labels && stageSide > 0
@@ -70,7 +72,7 @@ export default function FormationViewerStage({ dancers, highlightIds, side = 0, 
         <G transform={`translate(${inset} ${inset}) scale(${(100 - 2 * inset) / 100})`}>
           {drawn.map((dancer) => (
             // "?"位的 id 只是占位：选中某个编号时不能把"?"一起标出来（否则等于告诉用户"?"是几号）。
-            <DancerMarker key={dancer.id} dancer={dancer} isSelected={!dancer.unidentified && (highlightIds?.includes(dancer.id) ?? false)} scale={scale} compact={compact} />
+            <DancerMarker key={dancer.id} dancer={dancer} isSelected={highlighted(dancer)} scale={scale} compact={compact} />
           ))}
         </G>
       </Svg>
