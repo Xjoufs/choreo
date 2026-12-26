@@ -29,18 +29,103 @@ const typeRange = (h, start, end) => {
   byLabel(h, END).props.onChangeText(end); h.render();
 };
 
-test("a refused time followed by a tap on another formation: the page says what was not saved and why", () => {
+test("a refused time, then a tap on the stage, then on another formation: the page says what was not saved and why", () => {
   const h = three();
   typeRange(h, "4", "20");
   byLabel(h, END).props.onSubmitEditing(); h.render();
   assert.match(alertsShown(h).join(), /和“Manual”（0:00–0:08）撞上了。它前面没空了：排到它后面，或先把它往后挪。/, "it starts at 0:00: nothing fits before it");
-  // 真机上点别处不一定让输入框先失焦：光标还在框里。
+  // 先点了舞台（输入框失焦，那一小会儿过去就算离开了，时间那一行收起），紧接着点别的队形。直接点别的队形见下面那一条。
+  byLabel(h, END).props.onBlur(); h.flushLongPress(); h.render();
+  assert.match(alertsShown(h).join(), /^时间没改：/);
   press(h, "切换到队形 1：Manual"); h.render();
   assert.match(alertsShown(h).join(), /^开场 的时间没改成 4–20：这段时间和“Manual”（0:00–0:08）撞上了/, "used to disappear without a word");
   const second = h.state.choreography.formations.find((item) => item.formationId === "f2");
   assert.deepEqual([second.startTime, second.endTime], [10, 11]);
   press(h, "切换到队形 3：队形 3"); h.render();
   assert.deepEqual(alertsShown(h), [], "said once");
+});
+
+// 盲审第十轮 2.8：填了撞上别的队形的时间，直接点「播放」或返回，页面照走，填的数一声不响就没了。
+test("a time that cannot be used stops the first tap that would leave it, says why, and lets the second one through", () => {
+  const WHY = "这段时间和“Manual”（0:00–0:08）撞上了。再点一次就不改了。";
+  const leave = {
+    返回: (h) => press(h, "返回"),
+    播放: (h) => press(h, "播放队形"),
+    安卓返回键: (h) => { h.systemBack(); h.render(); },
+    换队形: (h) => press(h, "切换到队形 3：队形 3"),
+    上一个队形: (h) => { h.nodes().find((n) => n.type === "FormationEditor").props.onPreviousFormation(); h.render(); },
+    添加: (h) => press(h, "添加队形"),
+    删除: (h) => press(h, "删除这个队形"),
+  };
+  // 添加、删除在平板上才和时间框同时看得到。
+  const tablet = { windowSize: { width: 834, height: 1194 } };
+  for (const [name, go] of Object.entries(leave)) {
+    const h = three(name === "添加" || name === "删除" ? tablet : {});
+    const seen = () => ({ routes: h.routes.length, formations: h.state.choreography.formations.length, open: h.state.selectedFormationId, asked: h.alerts.length });
+    const before = seen();
+    typeRange(h, "4", "20");
+    go(h);
+    assert.deepEqual(seen(), before, `${name}：第一次点停在这一页`);
+    assert.deepEqual(alertsShown(h), [WHY], name);
+    assert.deepEqual([byLabel(h, START).props.value, byLabel(h, END).props.value], ["4", "20"], `${name}：填的数还在框里`);
+    go(h); h.flushLongPress(); h.render();
+    assert.notDeepEqual(seen(), before, `${name}：第二次点就走`);
+    // 安卓返回键这一下不经过页面，整页收走；别的几样是页面自己走，那句话先收掉。
+    if (name !== "安卓返回键") assert.deepEqual(alertsShown(h), [], name);
+    h.unmount();
+    const second = h.state.choreography.formations.find((item) => item.formationId === "f2");
+    assert.deepEqual([second.startTime, second.endTime], [10, 11], `${name}：那个时间没有存`);
+  }
+});
+
+test("the warning belongs to what was typed: another number is judged again, and a usable one is saved and goes straight on", () => {
+  const h = three();
+  h.routes.length = 0;
+  typeRange(h, "4", "20");
+  press(h, "返回");
+  assert.match(alertsShown(h).join(), /再点一次就不改了。$/);
+  byLabel(h, START).props.onChangeText("5"); h.render();
+  assert.match(alertsShown(h).join(), /撞上了。它前面没空了：排到它后面，或先把它往后挪。$/, "still wrong as far as anyone knows, but not agreed to be dropped");
+  press(h, "返回");
+  assert.deepEqual(h.routes, [], "asked again for the new number");
+  byLabel(h, START).props.onChangeText("9"); byLabel(h, START).props.onFocus(); h.render();
+  byLabel(h, END).props.onChangeText("12"); h.render();
+  h.systemBack(); h.render();
+  assert.deepEqual(h.routes, [{ back: true }]);
+  const second = h.state.choreography.formations.find((item) => item.formationId === "f2");
+  assert.deepEqual([second.startTime, second.endTime], [9, 12]);
+});
+
+test("undoing the range under a warned-about time takes the warning with it: the boxes show the real time again", () => {
+  const h = three();
+  typeRange(h, "9", "12"); press(h, "确定队形时间"); h.render();
+  typeRange(h, "4", "20");
+  press(h, "返回");
+  assert.match(alertsShown(h).join(), /再点一次就不改了。$/);
+  h.nodes().find((n) => n.type === "FormationEditor").props.onUndo(); h.render();
+  assert.deepEqual(alertsShown(h), []);
+  assert.deepEqual([byLabel(h, START).props.value, byLabel(h, END).props.value], ["0:10", "0:11"]);
+});
+
+test("a long press on a button that leaves the page does not drop the typed time before the finger is lifted", () => {
+  // 网页上手指一按下去输入框就失焦；120 毫秒后「离开了输入框」那一下会先把填错的收走，停下来说的机会就没了。
+  const h = three();
+  typeRange(h, "4", "20");
+  const back = byLabel(h, "返回").props;
+  back.onPressIn(); byLabel(h, START).props.onBlur(); h.flushLongPress(); h.render();
+  assert.equal(byLabel(h, START).props.value, "4");
+  byLabel(h, "返回").props.onPressOut(); press(h, "返回");
+  assert.match(alertsShown(h).join(), /再点一次就不改了。$/);
+});
+
+test("in English the refusal and what a second tap does read as two sentences", () => {
+  const h = three();
+  h.load("src/i18n/tx.ts").setTxLocale("en"); h.render();
+  press(h, "Change formation time");
+  byLabel(h, "Formation start (min:sec)").props.onChangeText("4"); h.render();
+  press(h, "Back");
+  assert.match(alertsShown(h).join(), /^That time overlaps “Manual” \(0:00–0:08\)\. Tap again to keep the old time\.$/);
+  h.load("src/i18n/tx.ts").setTxLocale("zh");
 });
 
 test("a hand-made formation whose end is only estimated blocks nothing but its own start, and the page says so", () => {

@@ -81,12 +81,12 @@ test("flip says whom it flipped, names the two who end up stacked, and flips the
   const text = (h) => h.nodes().filter(n => n.type === "Text").map(n => [n.props.children].flat(Infinity).join("")).join(" | ");
 
   // 选中 1 号：只翻他，他落在 2 号的位置上。要说出来，并且一步撤销。
-  let h = harness({ workspace: true, dancers: square(), onNotice: (text, undoable) => notices.push([text, undoable]) });
+  let h = harness({ workspace: true, dancers: square(), onNotice: (text, undoable, mark) => notices.push([text, undoable, mark]) });
   tap(h, 30, 40); press(h, "翻转");
   assert.match(text(h), /只翻转选中的 1 人/, "the panel says what the buttons will act on before they are pressed");
   press(h, "左右翻转");
   assert.deepEqual(positions(h), [[1, 70, 40], [2, 70, 40], [3, 30, 70], [4, 70, 70]]);
-  assert.deepEqual(notices.at(-1), ["只翻转了选中的 1 人：1 号 落在 2 号 的位置上，两个人叠在一起了。可撤销。", true]);
+  assert.deepEqual(notices.at(-1), ["只翻转了选中的 1 人：1 号 落在 2 号 的位置上，两个人叠在一起了。可撤销。", true, "info"], "something to look at, not a green tick");
   press(h, "撤销");
   assert.deepEqual(positions(h), [[1, 30, 40], [2, 70, 40], [3, 30, 70], [4, 70, 70]]);
 
@@ -278,6 +278,18 @@ test("the selection toolbar keeps its three buttons in place; swap is added besi
   assert.deepEqual(h.state.choreography.formations[0].dancers.map((d) => [d.id, d.x, d.y]), before);
 });
 
+// 盲审第十轮 1.7：删队形和去掉这个人是两个一样的垃圾桶，上下差四十来点。
+test("removing a dancer does not look like deleting the formation: a person with a minus and the word, not a bin", () => {
+  const h = harness({ workspace: true, dancers: fourDancers() });
+  tap(h, 30, 40);
+  const remove = h.nodes(h.nodes().find((n) => n.props.testID === "formation-selection-actions")).find((n) => n.props.accessibilityLabel === "去掉选中");
+  assert.deepEqual(h.nodes(remove).filter((n) => n.type === "Feather").map((n) => n.props.name), ["user-minus"]);
+  assert.deepEqual(h.nodes(remove).filter((n) => n.type === "Text").map((n) => [n.props.children].flat().join("")), ["去掉"]);
+  const page = harness({ screen: true });
+  const bin = page.nodes().find((n) => n.props.accessibilityLabel === "删除这个队形");
+  assert.deepEqual(page.nodes(bin).filter((n) => n.type === "Feather").map((n) => n.props.name), ["trash-2"]);
+});
+
 test("a selected group stops at the stage edge together instead of refusing to move", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 90, y: 60 }] });
   press(h, "舞者"); press(h, "全选"); press(h, "关闭工具面板");
@@ -361,6 +373,11 @@ test("placing dancers does not resize the area under the stage, and ending it by
   press(h, "舞者"); press(h, "点舞台加人");
   assert.ok(h.nodes().some((n) => n.props.accessibilityLabel === "结束添加"), "the way out is on screen");
   assert.deepEqual(dockControls(), before, "nothing is added under the stage, so the stage keeps its size");
+  // 盲审第十轮 2.20：说明和旁边的「结束添加」长得一样，都像按钮。
+  const style = (n) => Object.assign({}, ...[n.props.style].flat(Infinity).filter(Boolean));
+  const note = h.nodes().find((n) => n.type === "Text" && [n.props.children].flat().join("") === "点舞台放下 2 号");
+  assert.equal(style(note).backgroundColor, undefined, "only an explanation: plain text");
+  assert.ok(style(h.nodes().find((n) => n.props.accessibilityLabel === "结束添加")).backgroundColor);
   tap(h, 10, 10);
   assert.equal(h.state.choreography.formations[0].dancers.length, 2);
   tap(h, 50, 50);

@@ -45,7 +45,7 @@ import {
   type PointerKind,
   type PointerPhase,
 } from "./stagePen";
-import { tx } from "../i18n/tx";
+import { tx, txList } from "../i18n/tx";
 import { displayShapeLabel } from "../text/displayNames";
 import { describeRefit } from "../text/refitNoticeText";
 import { presetPlacement, type FormationPreset } from "../cv/formationPresets";
@@ -119,9 +119,10 @@ interface FormationEditorProps {
   /**
    * 整队操作的结果提示（编辑页的提示条）；undoable 时提示条带「撤销」。
    * "same-step"：这次改动换掉了上一步的结果（增减人 / 换摆法之后再换一种、改范围），撤销仍是那一步。
-   * "done"：做成了，但没有可撤销的一步；false：没做，text 说的是为什么（提示条不打绿勾）。
+   * "done"：做成了，但没有可撤销的一步；false：没做，text 说的是为什么。
+   * 提示条前面的绿勾只给真的做成了的（盲审第十轮 2.5）：没做的是中性的 info；做了但有要留神的，mark 传 "info"。
    */
-  onNotice?: (text: string, undoable: boolean | "same-step" | "done") => void;
+  onNotice?: (text: string, undoable: boolean | "same-step" | "done", mark?: "info") => void;
   /**
    * 舞台上方那一行这会儿有没有按钮或要看完的话（选了人、正在加人、刚冒出一句说明）。
    * 有的时候这一行不能被盖，舞台也不能被盖：外层据此把提示条挪到自己的标题栏里。
@@ -161,6 +162,11 @@ function snapDrag(held: FormationDancer, group: boolean, dx: number, dy: number)
 function dancerLabel(d: Pick<FormationDancer, "id" | "name" | "unidentified">): string {
   return d.unidentified ? tx("\"?\"") : d.name === String(d.id) ? tx("{0} 号", d.id) : tx("{0} 号 {1}", d.id, d.name);
 }
+/** 一次去掉的几个人怎么称呼：都写出来，超过三个写前两个和总数。以前只写「2 人」，多去掉了一个也看不出来（盲审第十轮图 25）。 */
+function dancerNames(people: readonly FormationDancer[]): string {
+  const names = [...people].sort((a, b) => a.id - b.id).map(dancerLabel);
+  return names.length > 3 ? tx("{0}等 {1} 人", txList(names.slice(0, 2)), names.length) : txList(names);
+}
 /** 舞台上下各留一点边。「舞台后方 / 舞台前方」现在写在舞台里面（贴着上下边），不再在外面各占一行。 */
 const STAGE_VERTICAL_MARGIN = 8;
 
@@ -196,7 +202,7 @@ export default function FormationEditor({
   const finishRefitRef = useRef(refit.finish);
   finishRefitRef.current = refit.finish;
   /** 这次重排加的 / 去掉的是谁，换摆法、改范围时的提示还要用。 */
-  const refitWho = useRef({ who: "", many: false, unknown: false });
+  const refitWho = useRef({ who: "", unknown: false });
 
   const {
     selectedFormation,
@@ -240,7 +246,7 @@ export default function FormationEditor({
   // 换一个工具，面板是重新挂上去的（从头排起、内容宽度重新量）：上一个面板的数不留着。
   useEffect(() => { setPanelScroll(current => current.x === 0 && current.content === 0 ? current : { x: 0, view: current.view, content: 0 }); }, [tool]);
   /**
-   * 刚「用过」的选中：被拖了一下才选中的那个人，或者刚改完名、改完颜色、交换完位置的那几个人（见 begin）。
+   * 刚「用过」的选中：被拖了一下才选中的那个人、刚自动加进来的那个人，或者刚改完名、改完颜色、交换完位置的那几个人（见 begin）。
    * 这时再点别人是去选下一个人，不是把他加进来；手指一碰舞台这个记号就清掉。
    */
   const usedSelectionRef = useRef<number[] | null>(null);
@@ -666,7 +672,7 @@ export default function FormationEditor({
               if (moved.some((d, i) => d.x !== drag.group[i].x || d.y !== drag.group[i].y)) {
                 current.updateDancers(moved);
                 // 刚才还选着别人：他们没跟着动，说一声，顺便告诉他怎么一起挪。
-                if (alone && drag.othersPicked) current.onNotice?.(tx("只挪了 {0}。要几个人一起挪，长按空白处框选", dancerLabel(drag.dancer)), true);
+                if (alone && drag.othersPicked) current.onNotice?.(tx("只挪了 {0}。要几个人一起挪，长按空白处框选", dancerLabel(drag.dancer)), true, "info");
               }
             } else {
               // 松手在舞台外：放回原位（这是有意的「放弃这一下」），但要说一声，不然像是没拖动。
@@ -992,7 +998,7 @@ export default function FormationEditor({
       }) : [];
       onNotice?.(!selection.length ? (axis === "x" ? tx("已把整个队形左右翻转，可撤销。") : tx("已把整个队形前后翻转，可撤销。"))
         : stacked.length ? tx("只翻转了选中的 {0} 人：{1} 落在 {2} 的位置上，两个人叠在一起了。可撤销。", selection.length, dancerLabel(stacked[0].moved), dancerLabel(stacked[0].under))
-        : axis === "x" ? tx("只左右翻转了选中的 {0} 人，可撤销。", selection.length) : tx("只前后翻转了选中的 {0} 人，可撤销。", selection.length), true);
+        : axis === "x" ? tx("只左右翻转了选中的 {0} 人，可撤销。", selection.length) : tx("只前后翻转了选中的 {0} 人，可撤销。", selection.length), true, stacked.length ? "info" : undefined);
     };
     // 预设是「把这几个人排整齐」，不是按编号重排：谁在左、谁在前，排完还是那样。
     // 三个预设的落位在 cv/formationPresets：全选摆在舞台正中，只选一部分人时围着这几个人原来的位置摆。
@@ -1004,55 +1010,57 @@ export default function FormationEditor({
     // 候选摆法是照存着的站位算的：开着镜像时「前排偏左 / 偏右」要说成眼前的左右。
     const seenRefit = (session: RefitSession): RefitSession => !mirrored ? session : { ...session,
       options: session.options.map(option => option.variant ? { ...option, variant: mirroredVariantLabel(option.variant) } : option) };
-    // 重排后说一声改成了什么（设计稿 3.1 / 3.2）。who：加的是谁 / 去掉的是谁（多人时给人数）。
-    const refitNotice = (done: RefitSession, who: string, many: boolean): string => {
+    const refitWhoRef = refitWho;
+    // 重排后说一声改成了什么（设计稿 3.1 / 3.2），加的、去掉的是谁一起说。
+    const refitNotice = (done: RefitSession): string => {
       const session = seenRefit(done);
       const option = session.options.find(item => item.key === session.chosenKey) ?? session.options[0];
-      return describeRefit({ ...session, optionKey: option.key, optionLabel: refitOptionLabel(option) }, who);
+      return describeRefit({ ...session, optionKey: option.key, optionLabel: refitOptionLabel(option) }, refitWhoRef.current.who);
     };
     // 只有一个候选、又没有别的队形可以一起改时，没什么可选的，不出换摆法条。
     // 还有别的队形就照出：自由站位、只剩一两个人时候选只有一个，但「从此往后 / 整支舞」那一行要用（审查 41-1b 必须改 2）。
-    const closeIfNothingToChoose = (session: RefitSession) => {
-      if (session.options.length < 2 && editor.formations.length < 2) refit.finish();
-    };
-    const refitWhoRef = refitWho;
+    const nothingToChoose = (session: RefitSession) => session.options.length < 2 && editor.formations.length < 2;
     const autoAddDancer = () => {
-      cancelGesture(); setAdding(false); setTool(null);
+      cancelGesture(); setAdding(false);
       if (dancers.length >= MAX_TEMPLATE_PEOPLE) { onNotice?.(tx("最多 {0} 人。", MAX_TEMPLATE_PEOPLE), false); return; }
       const joining = editor.nextDancer;
       const started = refit.startAdd(joining);
       if (!started) return;
-      refitWhoRef.current = { who: dancerLabel(joining), many: false, unknown: false };
+      refitWhoRef.current = { who: dancerLabel(joining), unknown: false };
       select([joining.id]);
-      closeIfNothingToChoose(started);
-      onNotice?.(refitNotice(started, dancerLabel(joining), false), true);
+      // 加好了，这件事就办完了：接着点别人是重新选。以前是加进来，再点「去掉」，新来的也一起没了（盲审第十轮图 25）。
+      usedSelectionRef.current = [joining.id];
+      // 「舞者」面板留着，能连着点「自动加一人」：以前头两个人每加一个它就收起，要重新点开（盲审第十轮 2.13）。
+      // 换摆法条盖在它那块地方上时（手机、竖着的 iPad）才让开，条上原来那个位置就是「再加一人」。
+      if (nothingToChoose(started)) refit.finish();
+      else if (!toolRail) setTool(null);
+      onNotice?.(refitNotice(started), true);
     };
     // 去掉选中的人：不再弹确认框（可撤销），其余的人自动收拢（设计稿 3.2）。工具面板和舞台上方选中条是同一个动作。
     const removeSelection = () => {
       if (!selection.length) return;
-      const who = selection.length === 1 ? dancerLabel(selection[0]) : tx("{0} 人", selection.length);
       // 只带这个队形里真正选中的人：残留的编号（比如撤销了刚加的人）不能跟着去别的队形删人（审查 41-1b 必须改 1）。
       const started = refit.startRemove(selection.map(d => d.id));
       select([]); setTool(null);
       if (!started) return;
-      refitWhoRef.current = { who, many: selection.length > 1, unknown: selectionHasUnknown };
-      closeIfNothingToChoose(started);
-      onNotice?.(refitNotice(started, who, selection.length > 1), true);
+      refitWhoRef.current = { who: dancerNames(selection), unknown: selectionHasUnknown };
+      if (nothingToChoose(started)) refit.finish();
+      onNotice?.(refitNotice(started), true);
     };
     const rearrangeFormation = () => {
       setTool(null);
       const started = refit.startRearrange();
       if (!started) { onNotice?.(tx("没有别的摆法可换。"), false); return; }
-      refitWhoRef.current = { who: "", many: false, unknown: false };
-      onNotice?.(refitNotice(started, "", false), true);
+      refitWhoRef.current = { who: "", unknown: false };
+      onNotice?.(refitNotice(started), true);
     };
     // 换摆法、改范围：结果换掉上一次的，撤销仍是一步回到重排之前。
     // 提示写着「可撤销」，提示条上就要有「撤销」：这一步换掉的是上一步的结果，历史深度没变（盲审第四轮 3.12 / 2.14）。
-    const chooseRefit = (key: string) => { const next = refit.choose(key); if (next) onNotice?.(refitNotice(next, refitWhoRef.current.who, refitWhoRef.current.many), "same-step"); };
+    const chooseRefit = (key: string) => { const next = refit.choose(key); if (next) onNotice?.(refitNotice(next), "same-step"); };
     const scopeRefit = (scope: RefitScope) => {
       // 去掉的人里有"?"位：它的 id 是占位，别的队形里同号的是真舞者，只能在这一张里去掉。
       if (scope !== "this" && refitWhoRef.current.unknown) { onNotice?.(tx("没认出来的人只能在这一个队形里去掉。"), false); return; }
-      const next = refit.setScope(scope); if (next) onNotice?.(refitNotice(next, refitWhoRef.current.who, refitWhoRef.current.many), "same-step"); };
+      const next = refit.setScope(scope); if (next) onNotice?.(refitNotice(next), "same-step"); };
     // 交换完说一句是谁和谁换了：两个圆点同色时，光看舞台分不出换没换。
     const swapSelected = (scope: "formation" | "fromHere") => {
       if (selection.length !== 2) return;
@@ -1067,8 +1075,10 @@ export default function FormationEditor({
     // 「换一种摆法」一点就换了，候选里没有原来那种，想回去只能找撤销（盲审第四轮 1.6）。条上第一个放「原来的」：撤销这一步、收起条。
     const restoreArrangement = onUndo && undoEnabled !== false ? () => { refit.finish(); onUndo(); onNotice?.(tx("已换回原来的摆法。"), "done"); } : undefined;
     const refitBar = (session: RefitSession) => <RefitBar session={seenRefit(session)} onChoose={chooseRefit} onScope={scopeRefit} onDone={refit.finish}
+      title={session.kind === "remove" ? tx("去掉 {0}", refitWhoRef.current.who) : session.kind === "add" ? tx("加上 {0}", refitWhoRef.current.who) : tx("换一种摆法")}
       onRestore={session.kind === "rearrange" ? restoreArrangement : undefined}
-      onAddAnother={session.kind === "add" && dancers.length < MAX_TEMPLATE_PEOPLE ? () => { refit.finish(); autoAddDancer(); } : undefined} />;
+      // 「舞者」面板还开着（横着的 iPad）：面板上就有「自动加一人」，条上不再放一个。
+      onAddAnother={session.kind === "add" && tool !== "dancers" && dancers.length < MAX_TEMPLATE_PEOPLE ? () => { refit.finish(); autoAddDancer(); } : undefined} />;
     const startAdding = () => { cancelGesture(); refit.finish(); setAdding(true); select([]); setTool(null); };
     pencilActionsRef.current = {
       // 双击笔杆：在「放舞者」和平常的点选 / 拖动之间切换（相当于换工具，不改任何站位）。
@@ -1082,11 +1092,13 @@ export default function FormationEditor({
     const next = editor.nextDancer;
     const nextLabel = next.name === String(next.id) ? tx("{0} 号", next.id) : tx("{0} 号 {1}", next.id, next.name);
     // off：这个位置留着、按钮变暗、点了没反应。位置不让给别的按钮，手指记住的地方不会换成另一件事。
-    const selectionAction = (label: string, icon: string, onPress: () => void, off?: string) => (
+    // text：光看图标会认错的，图标旁边再写两个字。
+    const selectionAction = (label: string, icon: string, onPress: () => void, { off, text }: { off?: string; text?: string } = {}) => (
       <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={off} accessibilityState={off ? { disabled: true } : undefined}
         disabled={!!off} onPress={off ? undefined : onPress}
         style={({ pressed }) => [workspaceStyles.selectionAction, off ? workspaceStyles.selectionActionOff : pressed && { opacity: 0.65 }]}>
         <Feather name={icon as any} size={20} color="white" />
+        {text ? <Text numberOfLines={1} style={workspaceStyles.selectionActionText}>{text}</Text> : null}
       </Pressable>
     );
     // 左右是翻过来的：和「跟视频看」舞台角上那块牌子一个样。小手机上舞台只有一百多点宽、两边空着，
@@ -1120,7 +1132,7 @@ export default function FormationEditor({
           : selection.length && !adding ? <View style={workspaceStyles.selectionBar}>
             {/* 左边是选了几个人，右边是能做的事。右边三个按钮的位置不随人数变：选了两个人时「交换位置」加在它们左边，
                 不占铅笔的位置（盲审第四轮 2.5：手指回到铅笔原来的地方，点到的是「交换位置」）。 */}
-            <Text numberOfLines={1} style={[workspaceStyles.selectionBadge, workspaceStyles.selectionBadgeShrink]}>
+            <Text numberOfLines={selectionHasUnknown ? 2 : 1} style={workspaceStyles.selectionNote}>
               {selectionBox ? tx("拖动框选舞者") : hoverLabel ?? (selectionHasUnknown ? tx("还没编号，要补号请回到检查编号那一步。") : tx("{0} 人已选", selection.length))}
             </Text>
             <View style={workspaceStyles.selectionRight}>
@@ -1132,14 +1144,15 @@ export default function FormationEditor({
               <View testID="formation-selection-actions" style={workspaceStyles.selectionActions}>
                 {/* "?"位不能改名、改色：改色按编号改全曲，会改到同号的真舞者（cards-snap 设计稿第六节）。 */}
                 {!selectionHasUnknown && selectionAction(tx("编辑名称"), "edit-3", () => { setEditingDancerId(selection[0].id); setEditName(selection[0].name); setTool(null); },
-                  selection.length === 1 ? undefined : tx("一次只能给一个人改名"))}
+                  selection.length === 1 ? undefined : { off: tx("一次只能给一个人改名") })}
                 {!selectionHasUnknown && selectionAction(tx("选中舞者颜色"), "droplet", () => setTool("colors"))}
-                {selectionAction(tx("去掉选中"), "trash-2", removeSelection)}
+                {/* 不用垃圾桶：删整个队形的那个就在它上面四十来点的地方，长得一样会按错（盲审第十轮 1.7）。 */}
+                {selectionAction(tx("去掉选中"), "user-minus", removeSelection, { text: tx("去掉") })}
               </View>
             </View>
           </View>
           : <>
-        <Text style={workspaceStyles.selectionBadge}>
+        <Text numberOfLines={1} style={workspaceStyles.selectionNote}>
           {adding ? tx("点舞台放下 {0}", nextLabel) : selectionBox ? tx("拖动框选舞者") : hoverLabel}
         </Text>
         {/* 「结束添加」放在舞台上方这一行（高度固定）：以前加在舞台下面，一进添加模式舞台就被挤着上移。 */}
@@ -1220,9 +1233,9 @@ export default function FormationEditor({
         </View>
       </View>
       {/* 工具面板锚在这个容器的顶部、和队形条一样高：只盖住队形条，盖不到上面的撤销 / 重做，也盖不到下面的工具栏。 */}
-      <View testID="formation-tool-dock" style={[workspaceStyles.dock, toolRail && workspaceStyles.dockRail]}>
-      {/* 侧栏布局（横着的 iPad）底部只有队形条，放不下两行的换摆法条，照旧排在队形条上面。 */}
+      {/* 侧栏布局（横着的 iPad）底部只有队形条，放不下两行的换摆法条，照旧排在队形条上面：放在容器外面，开着的面板不盖它。 */}
       {toolRail && refit.session && !adding ? refitBar(refit.session) : null}
+      <View testID="formation-tool-dock" style={[workspaceStyles.dock, toolRail && workspaceStyles.dockRail]}>
       {formationStrip}
       {toolRail ? null : toolbar}
       {/* 换工具时不重新挂这一块：以前旧面板先没了、新的半透明地升上来，下面的队形标签和它的字叠在一起闪一下（盲审第九轮 3.24）。 */}
@@ -1750,15 +1763,17 @@ const workspaceStyles = StyleSheet.create({
   rootRail: { flexDirection: "row" },
   main: { flex: 1, minWidth: 0, minHeight: 0 },
   selectionRow: { height: SELECTION_ROW_HEIGHT, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  selectionBadge: { color: STUDIO_COLORS.onAccent, backgroundColor: STUDIO_COLORS.accentFill, fontSize: 14, fontWeight: "700", paddingHorizontal: 14, paddingVertical: 5, borderRadius: 16, overflow: "hidden" },
+  // 「1 人已选」「点舞台放下 2 号」只是说明，不能点：不画成蓝底胶囊，那是旁边「结束添加」的样子（盲审第十轮 2.20）。
+  selectionNote: { flexShrink: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "600" },
   // 选了人的那一行：两头对齐，最宽 480（平板上不拉到整栏那么开）。
   selectionBar: { flex: 1, maxWidth: 480, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: 8 },
-  selectionBadgeShrink: { flexShrink: 1 },
   selectionRight: { flexDirection: "row", alignItems: "center", gap: 8 },
   selectionActions: { flexDirection: "row", borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
   selectionActionOff: { opacity: 0.3 },
-  selectionAction: { width: 48, height: 44, alignItems: "center", justifyContent: "center" },
-  selectionSwap: { height: 44, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
+  // 小手机（375 点宽）选了两个人时这一行最挤：「2 selected」、交换位置、两个图标、「Remove」要正好放下。
+  selectionAction: { minWidth: 44, height: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 10 },
+  selectionActionText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "600" },
+  selectionSwap: { height: 44, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
   selectionSwapText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "600" },
   emptyStage: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 16 },
   emptyTitle: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "600" },
@@ -1780,7 +1795,7 @@ const workspaceStyles = StyleSheet.create({
   frontLabel: { position: "absolute", bottom: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },
   hint: { flexShrink: 1, textAlign: "center", color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16, paddingHorizontal: 16 },
   dock: { flexShrink: 0 },
-  refitCover: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, zIndex: 11, justifyContent: "center", backgroundColor: STUDIO_COLORS.background, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: STUDIO_COLORS.hairline },
+  refitCover: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, zIndex: 11, backgroundColor: STUDIO_COLORS.background, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: STUDIO_COLORS.hairline },
   // 工具栏挪到侧边后，底部只剩提示和队形条；留够工具面板（约 90 高）的位置，面板不伸出屏幕。
   dockRail: { minHeight: 68 },
   snapToggle: { minWidth: 44, height: 44, flexShrink: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 10, borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },

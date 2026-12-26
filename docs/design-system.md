@@ -21,7 +21,7 @@
 | 分隔线 / 看得见的边框 | `hairline` / `outline` |
 | 实心蓝底（配白字） | `accentFill` + `onAccent` |
 | 深色底上的蓝字、蓝图标 | `accentText`（`accent` 压在深色上当小字不够 4.5:1） |
-| 选中的浅底 / 蓝描边 | `accentSoft` / `accentLine` |
+| 选中的浅底 / 蓝描边 | `accentSoft` / `accent`；只是蓝色描边（没有选中的意思）用 `accentLine` |
 | 待确认 | `warning`、`warningSoft`、`warningLine`、`warningBlock`（大面积） |
 | 出错、删除 | `error`（字和图标）、`errorSoft`、`errorLine`、`errorFill`（配白字的按钮） |
 | 视频四周和压在视频上的控件 | `videoBackground`、`videoControl`、`videoTrack` |
@@ -42,13 +42,14 @@
 | 文字按钮 | `ui/Button.tsx`：`variant` primary / secondary / outline / plain / destructive；`size` sm（36 高，触区补到 44）/ md（44）/ lg（52，页面底部主操作）；`busy` 时图标换成转圈、宽度不变 |
 | 一排按钮 | `ButtonRow`（同文件）：左边是退路，右边往前走 |
 | 只有图标的按钮 | `ui/IconButton.tsx`：44 圆形触区；`variant` plain / raised / primary；必须给 `accessibilityLabel` |
+| 一排里选一个的小块 | `ui/Chip.tsx`：36 高，触区补到 44；选中是浅蓝底加蓝描边，不用实心蓝（那是主按钮）。同一屏里并排的几行选项用同一个，选中的样子才一样 |
 | 从底部升起的卡片 | `BottomSheet.tsx` + `SheetActions`：蒙层淡入，卡片升起，原路退回；`dismissOnBackdrop={false}` 用在误点会丢东西的地方；`onClosed` 在收完之后调用 |
 | 按下反馈（做自定义的可点区域时） | `motion/PressableScale.tsx`：下沉 0.97、变暗、不回弹。卡片用 `pressedScale={0.985}`，图标 0.92，不想缩放传 1 |
 | 挂载时淡入一次 | `motion/FadeInView.tsx`：`offset={0}` 只淡入；`ready={false}` 先占位不显示 |
 | 触感 | `motion/haptics.ts`：`hapticSelect` 选中落位、`hapticSuccess` 做成了。普通按钮不震 |
 | 减弱动态效果 | `motion/useReducedMotion.ts`：自己写 `Animated` 时必须读它 |
 
-还没有页面用到的几样先不放在代码里，免得留着没人用的东西：分段选择、小选块、页面顶条、「…」菜单、页面提示条、回执浮条、进度条、出现和收起的包装（`Presence`）、落下时缩一下（`PopIn`）、轻触感和警告触感。哪一页第一次要用，就从提交 `9873cdd` 的 `src/components/ui/` 和 `src/components/motion/` 里取回来，和用它的那一页一起提交。出现和收起现在用 `motion/usePresence.ts`。
+还没有页面用到的几样先不放在代码里，免得留着没人用的东西：分段选择、页面顶条、「…」菜单、页面提示条、回执浮条、进度条、出现和收起的包装（`Presence`）、落下时缩一下（`PopIn`）、轻触感和警告触感。哪一页第一次要用，就从提交 `9873cdd` 的 `src/components/ui/` 和 `src/components/motion/` 里取回来，和用它的那一页一起提交。出现和收起现在用 `motion/usePresence.ts`。
 
 ## 动效：先回答「它帮用户知道了什么」
 
@@ -81,6 +82,7 @@
 - 动效不挡下一次点击：收起途中的东西不接触摸。
 - 等待超过 1 秒要看得到进度或说明。转圈晚 300ms 再出现，快的操作不闪一下。
 - 主按钮的字和标题里的名字不能被截断：按钮放不下折成两行，不缩成「…」；图例、说明不和名字排在同一行抢宽度。
+- 提示前面的图标：绿勾只给真的做成了的事。没做成、和原来一样没变、做了但有要留神的（两个人叠在一起了）、只是说明的，用灰色的 `info`（盲审第十轮 2.5）。
 - 点了不能反悔的事先问；能反悔的直接做，然后给一条带「撤销」的回执。
 - 「减弱动态效果」打开时：位移和缩放改成淡入淡出或直接切换；进度条和转圈保留。
 

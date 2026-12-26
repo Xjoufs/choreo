@@ -505,6 +505,10 @@ export default function ReviewStep({
     // 停着的队形不在了：只是它被删掉，就停到补上它位置的那个；整份识别结果换了，就停到时间上最近的那个。
     // 都不跳回开头。只有还没选过任何队形时，才从第一个待确认的开始。
     const from = selectedItemId !== null ? lastSelected.current : null;
+    // 改队形页盖在上面时，视频归它管：那边撤销「添加」、删队形，自己会把视频放好，这里只跟着显示它开着的那个。
+    // 以前这里又把视频拨到补位的下一个队形，再点「添加」就加错了地方（盲审第十轮 1.3 / 4.9）。
+    const edited = !isFocused && from?.ids.includes(state.selectedFormationId ?? "") ? sequence.find((item) => item.id === state.selectedFormationId) : undefined;
+    if (edited) { setSelectedItemId(edited.id); setDetailsExpanded(false); return; }
     // 在盖着这一页的编排谱里点了「检查编号」：那边停在哪一刻，这里就打开哪个队形，视频不动（盲审第七轮 2.14：停在 0:44 点过来，
     // 打开的是 0:10 的队形）。视频还在开头没动过，就照旧从第一个待确认的开始。
     if (from === null && takeReviewAtPlayhead() && editorNow.current.currentTime > 0.05) {

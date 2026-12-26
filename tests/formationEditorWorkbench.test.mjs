@@ -15,7 +15,8 @@ const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd())
 const harness = (options = {}) => editorHarness({ liveEditor: true, extendedRouter: true, ...options });
 
 const byLabel = (h, label) => h.nodes().find(n => n.props.accessibilityLabel === label);
-const byTestId = (h, testID) => h.nodes().find(n => n.props.testID === testID);
+/** 屏幕上真的那一块；公共组件（Button、Chip）自己那一层也带着同一个 testID，不算。 */
+const byTestId = (h, testID) => h.nodes().find(n => typeof n.type === "string" && n.props.testID === testID);
 const editorNode = h => h.nodes().find(n => n.type === "FormationEditor");
 const flatText = value => Array.isArray(value) ? value.map(flatText).join("") : typeof value === "string" || typeof value === "number" ? String(value) : "";
 const texts = h => h.nodes().filter(n => n.type === "Text").map(n => flatText(n.props.children)).filter(Boolean);
@@ -25,6 +26,8 @@ const formation = (id, name, videoTime, dancers = [{ id: 1, name: "1", x: 50, y:
 });
 const withVideo = (h, duration = 60) => { h.state.videoInfo = { uri: "file:///clip.mp4", duration, width: 1920, height: 1080 }; h.state.videoStatus = "loaded"; h.render(); };
 const times = h => h.state.choreography.formations.map(f => f.videoTime);
+/** 舞台上方那条提示前面的图标：绿勾只给真的做成了的（盲审第十轮 2.5）。 */
+const noticeIcon = h => h.nodes(editorNode(h).props.stageNotices).find(n => n.type === "Feather")?.props.name;
 const confirmLastAlert = (h, style = "destructive") => { h.alerts.at(-1)[2].find(button => button.style === style).onPress?.(); h.render(); };
 
 /* ── 1. 对着视频排 ─────────────────────────────────────── */
@@ -415,12 +418,16 @@ test("起止不能和别的队形重叠：手工队形前后都能排，说的�
   // 0:20 以前是空着的，填 0:10 就能排过去：说「最早只能从 0:25 开始」是错的。
   assert.ok(alertsShown(h).some(text => /和“Second”（0:20–0:25）撞上了。换一段空着的时间，排在它前面或后面都行。/.test(text)), alertsShown(h).join(" | "));
   assert.equal(spanOf(h, "f3")[0], undefined);
+  // 盲审第七轮 4.22：没存上的时间换队形时要说一声，不能一声不响就没了；第十轮 2.8 起先停在这一页说，再点一次才换。
   press(h, "切换到队形 2：Second");
-  // 盲审第七轮 4.22：没存上的时间换队形时要说一声，点名是哪个队形的，不能一声不响就没了。
-  assert.match(alertsShown(h).join(" | "), /^Third 的时间没改成 0:22–0:41：这段时间和“Second”（0:20–0:25）撞上了/);
+  assert.equal(h.state.selectedFormationId, "f3");
+  assert.deepEqual(alertsShown(h), ["这段时间和“Second”（0:20–0:25）撞上了。再点一次就不改了。"]);
+  press(h, "切换到队形 2：Second");
+  assert.equal(h.state.selectedFormationId, "f2");
   typeTime(h, END, "0:45"); press(h, "确定队形时间");
   assert.ok(alertsShown(h).some(text => /最晚只能到 0:40：下一个队形从那时开始。/.test(text)), alertsShown(h).join(" | "));
   assert.deepEqual(spanOf(h, "f2"), [20, 25]);
+  press(h, "不改时间了");
   // 主人 2026-12-25（盲审第六轮 2.1）：队形可以排到视频结束之后。以前结束一过视频长度就报「超出了视频长度」。
   press(h, "切换到队形 3：Third");
   withVideo(h, 60);
@@ -514,11 +521,13 @@ test("改时间动到了别的，提示里说清：自己最后 1 秒留给走�
   typeTime(h, END, "0:13.8"); press(h, "确定队形时间");
   assert.deepEqual(spanOf(h, "f2"), [6.8, 13.8], "存的是人填的");
   assert.ok(texts(h).some(text => text === "时间已改为 0:06.8–0:12.8，最后 1 秒留给大家走到下一个队形"), texts(h).join(" | "));
+  assert.equal(noticeIcon(h), "check-circle");
   // 再填一次同样的：没有新的改动，把为什么是 0:12.8 再说一遍。
   const steps = h.state.formationEditHistoryPast.length;
   typeTime(h, END, "0:13.8"); press(h, "确定队形时间");
   assert.equal(h.state.formationEditHistoryPast.length, steps);
   assert.ok(texts(h).some(text => text === "时间还是 0:06.8–0:12.8，最后 1 秒留给大家走到下一个队形"), texts(h).join(" | "));
+  assert.equal(noticeIcon(h), "info", "什么都没变，不打勾（盲审第十轮 2.5）");
   press(h, "切换到队形 3：队形 3 · 一排");
   typeTime(h, START, "0:15"); press(h, "确定队形时间");
   assert.ok(texts(h).some(text => text === "时间已改为 0:15–0:19.1，队形 2 跟着改到 0:13.8 结束"), texts(h).join(" | "));
@@ -653,7 +662,10 @@ test("点「确定」没改成的时间不跟到别的队形去：切走再切�
   assert.deepEqual(alertsShown(h), [], "不改了，报错也一起收掉");
   typeTime(h, START, "abc"); press(h, "确定队形时间");
   press(h, "切换到队形 1：Manual");
-  assert.match(alertsShown(h).join(" | "), /^Second 的时间没改成 abc–/, "说的是队形 2，不是眼前的队形 1（盲审第七轮 4.22）");
+  assert.match(alertsShown(h).join(" | "), /^没看懂开始时间。.*再点一次就不改了。$/, "先停下来说（盲审第十轮 2.8）");
+  press(h, "切换到队形 1：Manual");
+  assert.equal(h.state.selectedFormationId, "f1");
+  assert.deepEqual(alertsShown(h), [], "已经说过了，不跟到别的队形上再说一遍");
   press(h, "切换到队形 2：Second");
   assert.deepEqual(alertsShown(h), [], "切回来不再挂着上次的报错");
   openTime(h);
@@ -1336,7 +1348,7 @@ const threeTwo = () => [
   { id: 1, name: "1", x: 30, y: 35 }, { id: 2, name: "2", x: 50, y: 35 }, { id: 3, name: "3", x: 70, y: 35 },
   { id: 4, name: "4", x: 40, y: 65 }, { id: 5, name: "5", x: 60, y: 65 },
 ];
-const refitOptions = h => h.nodes().filter(n => String(n.props.testID ?? "").startsWith("formation-refit-option-"));
+const refitOptions = h => h.nodes().filter(n => typeof n.type === "string" && String(n.props.testID ?? "").startsWith("formation-refit-option-"));
 const chosenOption = h => refitOptions(h).find(n => n.props.accessibilityState.selected)?.props.testID;
 const spots = (h, index = 0) => h.state.choreography.formations[index].dancers.map(d => `${d.id}:${Math.round(d.x)},${Math.round(d.y)}`).join(" ");
 const pressId = (h, testID) => { const node = byTestId(h, testID); assert.ok(node, `Missing ${testID}`); node.props.onPress(); h.render(); };
@@ -1366,6 +1378,77 @@ test("自动加一人：直接放进队形并重排，给出别的摆法，换�
   h.dispatch({ type: "UNDO_FORMATION_EDIT" }); h.render();
   assert.equal(spots(h), before, "撤销一步回到加人之前");
   assert.equal(byTestId(h, "formation-refit-bar"), undefined, "撤销后换摆法条收起");
+});
+
+// 盲审第十轮 1.22：两行选项一行选中是实心蓝、一行是灰底描边。
+test("换摆法条：两行选项选中的样子一样，和没选中的不一样；整条只有「完成」是实心蓝", () => {
+  const h = harness({ workspace: true, dancers: threeTwo() });
+  tap(h, 30, 35); press(h, "去掉选中");
+  const look = node => { const style = Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)); return `${style.backgroundColor} ${style.borderColor}`; };
+  const rows = ["formation-refit-option-", "formation-refit-scope-"].map(prefix => h.nodes().filter(n => typeof n.type === "string" && String(n.props.testID ?? "").startsWith(prefix)));
+  const looks = on => new Set(rows.flat().filter(n => n.props.accessibilityState.selected === on).map(look));
+  assert.deepEqual(rows.map(row => row.filter(n => n.props.accessibilityState.checked).length), [1, 1], "每行正好选中一个");
+  assert.deepEqual([looks(true).size, looks(false).size], [1, 1]);
+  assert.notDeepEqual(looks(true), looks(false));
+  const solid = h.nodes(byTestId(h, "formation-refit-bar")).filter(n => n.type === "Pressable" && look(n).startsWith(h.load("src/constants/theme.ts").STUDIO_COLORS.accentFill));
+  assert.deepEqual(solid.map(n => n.props.accessibilityLabel), ["完成"]);
+});
+
+// 盲审第十轮图 25：加完人点「完成」，新来的还选着；再点一个人去掉，两个都没了，只写「已去掉 2 人」。
+test("自动加一人之后点别人是重新选；去掉的是谁，提示和条上都写出来", () => {
+  const notices = [];
+  const h = harness({ workspace: true, dancers: threeTwo(), onNotice: (text) => notices.push(text) });
+  const ids = () => h.state.choreography.formations[0].dancers.map(d => d.id);
+  const chosen = () => h.nodes().filter(n => n.type === "DancerMarker" && n.props.isSelected).map(n => n.props.dancer.id).sort();
+  const tapDancer = id => { const d = h.state.choreography.formations[0].dancers.find(item => item.id === id); tap(h, d.x, d.y); };
+  press(h, "舞者"); press(h, "自动加一人"); pressId(h, "formation-refit-done");
+  assert.deepEqual(chosen(), [6], "新来的先选着，可以接着改名、换色");
+  tapDancer(2);
+  assert.deepEqual(chosen(), [2]);
+  press(h, "去掉选中");
+  assert.deepEqual(ids(), [1, 3, 4, 5, 6], "刚加的人还在");
+  assert.match(notices.at(-1), /^已去掉 2 号/);
+  assert.equal(flatText(byTestId(h, "formation-refit-title").props.children), "去掉 2 号");
+  pressId(h, "formation-refit-done");
+  assert.equal(byTestId(h, "formation-refit-title"), undefined);
+
+  h.dispatch({ type: "RENAME_DANCER", payload: { dancerId: 1, name: "小雨" } }); h.render();
+  tapDancer(4); tapDancer(1);
+  press(h, "去掉选中");
+  assert.match(notices.at(-1), /^已去掉 1 号 小雨、4 号，/, "两个人都写，按编号排，不看点的先后");
+
+  const many = harness({ workspace: true, dancers: [...threeTwo(), { id: 6, name: "6", x: 50, y: 85 }], onNotice: (text) => notices.push(text) });
+  press(many, "舞者"); press(many, "全选"); tap(many, 50, 85);
+  press(many, "去掉选中");
+  assert.match(notices.at(-1), /^已去掉 1 号、2 号等 5 人/);
+});
+
+// 盲审第十轮 2.13：头两个人每加一个，「舞者」面板就收起，要重新点开。
+test("空舞台上连着自动加人：没有摆法可换时面板留着；换摆法条出来时，「再加一人」就在原来那个位置", () => {
+  const h = harness({ workspace: true, dancers: [] });
+  press(h, "舞者");
+  for (const count of [1, 2]) {
+    press(h, "自动加一人");
+    assert.equal(h.state.choreography.formations[0].dancers.length, count);
+    assert.ok(byTestId(h, "formation-tool-panel"), `加了 ${count} 个，面板还开着`);
+    assert.equal(byTestId(h, "formation-refit-bar"), undefined);
+  }
+  press(h, "自动加一人");
+  assert.equal(byTestId(h, "formation-tool-panel"), undefined, "换摆法条要用这块地方");
+  const buttons = h.nodes(byTestId(h, "formation-refit-bar")).filter(n => n.type === "Pressable").map(n => n.props.testID);
+  assert.deepEqual(buttons.slice(0, 2), ["formation-refit-add-another", "formation-refit-done"], "第一行，不排在摆法和范围下面");
+  pressId(h, "formation-refit-add-another");
+  assert.equal(h.state.choreography.formations[0].dancers.length, 4);
+
+  // 横着的 iPad：条排在队形条上面，不挡面板，面板一直开着；面板上有「自动加一人」，条上不再放一个。
+  const wide = harness({ workspace: true, dancers: threeTwo(), windowSize: { width: 1194, height: 834 } });
+  press(wide, "舞者"); press(wide, "自动加一人"); press(wide, "自动加一人");
+  assert.equal(wide.state.choreography.formations[0].dancers.length, 7);
+  assert.ok(byTestId(wide, "formation-tool-panel") && byTestId(wide, "formation-refit-bar"));
+  assert.equal(wide.nodes(byTestId(wide, "formation-tool-dock")).some(n => n.props.testID === "formation-refit-bar"), false, "面板贴着这一块的上沿：条不在里面，才不会被面板盖住");
+  assert.equal(byTestId(wide, "formation-refit-add-another"), undefined);
+  press(wide, "关闭工具面板");
+  assert.ok(byTestId(wide, "formation-refit-add-another"));
 });
 
 // 2026-12-24 盲审第二轮（3 位都报了）：换摆法条一出现，舞台当场缩小三分之一，缩放还写着 100%。
@@ -1518,7 +1601,7 @@ test("认不出标准队形的站位加人：还有别的队形时照出范围�
 
   const alone = harness({ workspace: true, dancers: scattered() });
   press(alone, "舞者"); press(alone, "自动加一人");
-  const single = alone.nodes().filter(n => String(n.props.testID ?? "").startsWith("formation-refit-option-")).length < 2;
+  const single = refitOptions(alone).length < 2;
   assert.equal(Boolean(byTestId(alone, "formation-refit-bar")), !single, "只有这一个队形、又只有一种摆法：没什么可选，不出条");
 });
 
@@ -1658,11 +1741,21 @@ test("换摆法条上再换一种、改范围：提示仍然带撤销（撤的�
   editorNode(page).props.onNotice("站位不太像常见队形，没有整理。", false); page.render();
   assert.equal(byLabel(page, "撤销这次修改"), undefined, "没有可撤销的事就没有按钮");
   // 盲审第八轮 3.22 / 4.25：没整理成，前面却打着绿勾。
-  const icon = () => page.nodes(editorNode(page).props.stageNotices).find(n => n.type === "Feather")?.props.name;
-  assert.equal(icon(), "info", "没做成的事不打勾");
+  assert.equal(noticeIcon(page), "info", "没做成的事不打勾");
   editorNode(page).props.onNotice("已换回原来的摆法。", "done"); page.render();
-  assert.equal(icon(), "check-circle");
+  assert.equal(noticeIcon(page), "check-circle");
   assert.equal(byLabel(page, "撤销这次修改"), undefined);
+  // 盲审第十轮 2.5：做了，但说的是要留神的事（两个人叠在一起了），也不打勾；撤销照样有。
+  page.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: page.state.selectedFormationId, dancers: [{ id: 1, name: "1", x: 20, y: 20 }] } }); page.render();
+  editorNode(page).props.onNotice("只挪了 1 号。", "same-step", "info"); page.render();
+  assert.equal(noticeIcon(page), "info");
+  assert.ok(byLabel(page, "撤销这次修改"));
+});
+
+test("从别的页带进来的那句说明用中性的图标，不打绿勾", () => {
+  const h = harness({ screen: true, before: ({ load }) => load("src/screens/editorEntryNotice.ts").queueEditorEntryNotice("打开的是离得最近的队形 1。") });
+  assert.ok(texts(h).includes("打开的是离得最近的队形 1。"));
+  assert.equal(noticeIcon(h), "info");
 });
 
 // 2026-12-24 盲审第四轮 1.6：「换一种摆法」一点就换了，候选里没有原来那种，想回去只能去找撤销。

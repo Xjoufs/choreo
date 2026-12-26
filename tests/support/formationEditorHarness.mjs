@@ -32,6 +32,8 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   const routes = []; const editorActions = []; const editorState = { currentTime: 0, isPlaying: false };
   let routeId = "f1";
   let focusCallback = null;
+  /** 页面这会儿拦着离开时的回调（usePreventRemove）；没拦就是 null。 */
+  let leaveGuard = null;
   let lateRouteId = null;
   const timers = new Map();
   /** 每次 setTimeout 要等多久。 */
@@ -99,6 +101,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
     "@expo/vector-icons": { Feather: "Feather", MaterialCommunityIcons: "MaterialCommunityIcons" },
     "expo-haptics": { async selectionAsync() { haptics.push("selection"); if (hapticError) throw hapticError; }, async impactAsync() { haptics.push("impact"); }, ImpactFeedbackStyle: { Light: "light" } },
     "expo-router": { useLocalSearchParams: () => ({ formationId: routeId, ...(entry ? { entry } : {}) }),
+      usePreventRemove(prevent, callback) { leaveGuard = prevent ? callback : null; return () => { leaveGuard = null; }; },
       // 回到这一页时做的事：测试里挂载算一次，再要就调 focus()。
       useFocusEffect: (callback) => { focusCallback = callback; react.useEffect(() => callback(), [callback]); }, router: { push(value) { routes.push({ push: value }); }, ...(extendedRouter ? { dismissTo(value) { routes.push({ dismissTo: value }); }, back() { routes.push({ back: true }); }, canGoBack: () => true } : {}), replace(value) { routes.push(value); if (value.params) routeId = value.params.formationId; },
       // 换队形是原地换（只改这一页的参数）。记成和以前一样的样子，断言不用分两种写。
@@ -192,6 +195,8 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
     flushLongPress() { const callbacks = [...timers.values()]; timers.clear(); callbacks.forEach((callback) => callback()); },
     /** 盖在上面的页收掉、回到这一页。 */
     focus() { focusCallback?.(); },
+    /** 安卓返回键、右滑返回：不经过页面上的返回按钮；页面没拦就走了。 */
+    systemBack() { const go = () => routes.push({ back: true }); if (leaveGuard) leaveGuard({ repeat: go }); else go(); },
     unmount() { slots.forEach((slot) => slot?.cleanup?.()); },
     /** 离开这一页再进来：清理跑一遍，页面自己的状态从头来；模块里记的东西（编辑会话）和作品数据都还在。 */
     remount() { slots.forEach((slot) => slot?.cleanup?.()); slots.length = 0; timers.clear(); return render(); },

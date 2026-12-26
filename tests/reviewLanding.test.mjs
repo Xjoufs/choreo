@@ -146,6 +146,37 @@ test("a formation switched in the editor, which lies over this page, is still fo
   assert.equal(selected(), "new4");
 });
 
+// 盲审第十轮 1.3 / 4.9：在改队形页点「添加」再撤销，压在下面的这一页把视频拨到了下一个队形，再点「添加」就加错地方。
+test("undoing 添加 in the editor lying over this page: the video is left to the editor, and this page shows the one open there", () => {
+  const { h, render, selected } = page();
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: h.state.analysisPreview, replaceExisting: true });
+  assert.equal(selected(), "new2");
+  h.setFocused(false); render();
+  h.editor.currentTime = 11.4;
+  const added = formations("added", [[12, 13, 12.2, false]])[0];
+  h.dispatch({ type: "ADD_FORMATION", payload: added });
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "added1" });
+  h.editor.currentTime = 12.2;
+  render();
+  assert.equal(selected(), "added1", "follows the editor");
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "new2" });
+  h.editor.currentTime = 11.4;
+  render();
+  assert.deepEqual([selected(), h.editor.currentTime], ["new2", 11.4], "used to move the video to formation 3");
+  // 在那边删掉开着的队形、再撤销，也一样只跟着显示。
+  h.dispatch({ type: "DELETE_FORMATION", payload: "new2" });
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "new3" });
+  h.editor.currentTime = 15; render();
+  assert.deepEqual([selected(), h.editor.currentTime], ["new3", 15]);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "new2" });
+  h.editor.currentTime = 11.4; render();
+  assert.deepEqual([selected(), h.editor.currentTime], ["new2", 11.4]);
+  h.setFocused(true);
+  assert.deepEqual([selected(), h.editor.currentTime], ["new2", 11.4], "back on this page: the same formation, the same moment");
+});
+
 test("检查编号 tapped in the watch page, first visit: opens the formation at that moment; at the very start, or uncovered another way, the first to confirm", () => {
   const from = (time, asked = true) => {
     const { h, render, selected } = page({ props: { inBackground: true } });
