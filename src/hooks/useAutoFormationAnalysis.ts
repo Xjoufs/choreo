@@ -533,7 +533,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         // 只有逐帧找人 / 准备点名画面 / 推断编号进行中才标记可能被打断；点名等用户时不动。
         if (stageRef.current !== null) {
           wentBackgroundRef.current = true;
-          report("paused");
+          report("paused", stageRef.current === "detecting" ? lockProgress.current : -1);
         }
       } else if (next === "active") {
         if (lockActive.current && stageRef.current !== null) {
@@ -763,6 +763,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           if (percent <= lockProgress.current) return;
           lockProgress.current = percent;
           if (appStateRef.current === "active") report("detecting", percent);
+          else if (appStateRef.current === "background") report("paused", percent);
         }, 500);
         try {
           detection = normalizeVideoDetectionResponse(

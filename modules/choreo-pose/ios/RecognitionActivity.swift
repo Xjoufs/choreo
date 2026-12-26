@@ -27,7 +27,8 @@ final class RecognitionActivity {
       }
     }
     let terminal = ["finished", "interrupted", "failed", "cancelled"].contains(phase)
-    let percent = phase == "detecting" && (0...100).contains(percentage) ? percentage : nil
+    let showProgress = phase == "detecting" || phase == "paused"
+    let percent = showProgress && (0...100).contains(percentage) ? percentage : nil
     let state = RecognitionAttributes.ContentState(phase: phase, percentage: percent)
     let content = ActivityContent(state: state, staleDate: terminal ? nil : Date().addingTimeInterval(75))
     if terminal {

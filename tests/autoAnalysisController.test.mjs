@@ -677,12 +677,16 @@ test("锁屏活动只汇报检测进度，后台挂起、取消或中断后旧�
       assert.deepEqual(events.at(-1), ["detecting", -1]);
       await until(() => events.at(-1)[1] === 50, "50 percent");
       h.setAppState("background");
-      assert.deepEqual(events.at(-1), ["paused", -1]);
+      assert.deepEqual(events.at(-1), ["paused", 50], "锁屏后保留最后一次实测进度");
+      // 系统挂起前若还能读到一次新进度，保持锁屏文案，不宣称会继续在后台运行。
+      native.getDetectionProgress = () => ({ processed: 6, expected: 10, running: true });
+      await until(() => events.at(-1)[1] === 60, "锁屏后最后一次实测");
+      assert.deepEqual(events.at(-1), ["paused", 60]);
       if (interrupt) {
         native.fail(new Error("interrupted"));
       } else {
         h.setAppState("active");
-        assert.deepEqual(events.at(-1), ["detecting", 50]);
+        assert.deepEqual(events.at(-1), ["detecting", 60]);
         h.render(hook).cancel();
         native.release();
       }

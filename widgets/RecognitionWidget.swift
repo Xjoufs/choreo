@@ -13,7 +13,7 @@ private struct Status {
   init(_ context: ScanContext) {
     let zh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
     let phase = context.isStale ? "stale" : context.state.phase
-    percent = phase == "detecting" ? context.state.percentage : nil
+    percent = context.state.percentage
     switch phase {
     case "detecting":
       title = zh ? "正在检测舞者" : "Finding dancers"
@@ -34,7 +34,11 @@ private struct Status {
       title = zh ? "等待确认，点按继续" : "Tap to continue"
       symbol = "hand.tap"
     case "paused", "stale":
-      title = zh ? "回到应用查看进度" : "Open the app for progress"
+      if context.state.percentage != nil {
+        title = zh ? "上次检测进度，点按返回" : "Last scan progress. Tap to return"
+      } else {
+        title = zh ? "回到应用查看进度" : "Open the app for progress"
+      }
       symbol = "pause.circle"
     case "failed":
       title = zh ? "识别未完成，点按查看" : "Analysis failed. Tap for details"
