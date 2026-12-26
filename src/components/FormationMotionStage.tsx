@@ -464,6 +464,8 @@ export interface FormationTrackProps {
   pendingMoves?: ReadonlySet<string>;
   /** 量到宽度之前先按这么宽画，第一帧就有色块和编号。以前编号那一行晚一帧才撑开，下面的卡片跟着往下挪（盲审第十轮 1.18）。 */
   initialWidth?: number;
+  /** 开始拖、拖完各通知一次：放在能上下滚的页面里时，拖着的这段时间那一页先别滚。 */
+  onDragChange?: (dragging: boolean) => void;
 }
 
 /** 队形块在屏幕上至少这么宽，再短的站定也看得见。 */
@@ -482,10 +484,11 @@ const LABEL_LANES = 3;
  * 深色空白是没有识别到站定队形的空档；竖线是当前时刻。
  * 点一下跳到那里（点在块旁边会落到那个队形上；点在换位线上就停在那里），也可以按住拖动。
  */
-export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条"), trajectories, fullPaths = false, pendingMoves, initialWidth = 0 }: FormationTrackProps) {
+export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条"), trajectories, fullPaths = false, pendingMoves, initialWidth = 0, onDragChange }: FormationTrackProps) {
   const [width, setWidth] = useState(initialWidth);
+  const [held, setHeld] = useState(false);
   const trackRef = useRef<ViewInstance | null>(null);
-  const drag = useRef({ startX: 0, moved: false });
+  const drag = useRef({ startX: 0, startY: 0, moved: false });
   const segments = useMemo(() => timelineSegments(timeline, duration, trajectories, { fullPaths }), [timeline, duration, trajectories, fullPaths]);
   const px = (value: number) => (duration > 0 ? Math.max(0, Math.min(1, value / duration)) * width : 0);
   const lanes = useMemo(() => (tall && width > 0
@@ -499,17 +502,31 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
     const node = trackRef.current as unknown as { getBoundingClientRect?: () => { left: number } } | null;
     return trackPointerX(event.nativeEvent as { locationX?: number; clientX?: number }, node?.getBoundingClientRect?.().left);
   };
-  const handleGrant = (event: GestureResponderEvent) => { drag.current = { startX: pointerX(event), moved: false }; };
+  const handleGrant = (event: GestureResponderEvent) => {
+    drag.current = { startX: pointerX(event), startY: event.nativeEvent.pageY, moved: false };
+    setHeld(true);
+  };
   const handleMove = (event: GestureResponderEvent) => {
     const x = pointerX(event);
-    if (Math.abs(x - drag.current.startX) > DRAG_PX) drag.current.moved = true;
+    const across = Math.abs(x - drag.current.startX);
+    const upDown = Math.abs(event.nativeEvent.pageY - drag.current.startY);
+    // 从时间条上起手往上划是要滚页面，不算拖。
+    if (!drag.current.moved && across > DRAG_PX && !(upDown > across)) {
+      drag.current.moved = true;
+      onDragChange?.(true);
+    }
     const target = drag.current.moved ? trackTimeAt(x, width, duration) : null;
     if (target !== null) onSeek?.(target);
   };
+  /** 手指离开了，或者页面滚起来把这一下拿走了（那就不跳）。 */
+  const letGo = () => {
+    setHeld(false);
+    if (drag.current.moved) onDragChange?.(false);
+  };
   const handleRelease = (event: GestureResponderEvent) => {
     const target = trackTimeAt(pointerX(event), width, duration);
-    if (target === null) return;
-    onSeek?.(drag.current.moved ? target : snapTimeToBlock(timeline, target, (SNAP_PX / width) * duration, segments));
+    if (target !== null) onSeek?.(drag.current.moved ? target : snapTimeToBlock(timeline, target, (SNAP_PX / width) * duration, segments));
+    letGo();
   };
   const handleAccessibilityAction = (event: AccessibilityActionEvent) => {
     if (event.nativeEvent.actionName === "increment") onStep?.(1);
@@ -538,7 +555,7 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
         onAccessibilityAction={handleAccessibilityAction}
         hitSlop={{ top: 12, bottom: 12 }}
         onStartShouldSetResponder={() => Boolean(onSeek)} onMoveShouldSetResponder={() => Boolean(onSeek)}
-        onResponderTerminationRequest={() => false}
+        onResponderTerminationRequest={() => !drag.current.moved} onResponderTerminate={letGo}
         onResponderGrant={handleGrant} onResponderMove={handleMove} onResponderRelease={handleRelease}>
         {width > 0 ? segments.map((segment) => {
           // 拆开时视频自己的时间条只到视频结尾：排在视频之后的队形不在这一条上。
@@ -559,11 +576,12 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
             { left: Math.min(px(block.start), Math.max(0, width - blockWidth)), width: blockWidth }]} />;
         }) : null}
         <View pointerEvents="none" style={[styles.cursor, { left: px(time) }]} />
+        {/* 按下去就描一圈：跳过去要等松手，不描的话按着没有反应（盲审第十轮 2.17）。 */}
+        {held ? <View testID="track-held" pointerEvents="none" style={styles.trackHeld} /> : null}
       </View>
-      <View style={styles.trackLabels}>
-        <Text style={styles.trackLabel}>{formatTime(time)}</Text>
-        <Text style={styles.trackLabel}>{formatTime(duration)}</Text>
-      </View>
+      {/* 现在几分几秒 / 一共多长，写在一起。以前当前时刻单独写在左端、总长在右端，停在 0:44 时看着像这一条从 0:44 开始、
+          只有 4 秒（盲审第十轮 1.21、4.23）。不跟着竖线走：拖的时候手指正好盖住竖线下面，读不到。 */}
+      <Text style={styles.trackLabel}><Text style={styles.trackNow}>{formatTime(time)}</Text>{` / ${formatTime(duration)}`}</Text>
     </View>
   );
 }
@@ -628,6 +646,7 @@ const styles = StyleSheet.create({
   legendDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: STUDIO_COLORS.accent },
   legendText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   cursor: { position: "absolute", top: 0, bottom: 0, width: 2, marginLeft: -1, backgroundColor: STUDIO_COLORS.text },
-  trackLabels: { flexDirection: "row", justifyContent: "space-between", marginTop: 2 },
-  trackLabel: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
+  trackHeld: { ...StyleSheet.absoluteFill, borderRadius: 6, borderWidth: 2, borderColor: STUDIO_COLORS.text },
+  trackLabel: { marginTop: 2, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  trackNow: { color: STUDIO_COLORS.text },
 });

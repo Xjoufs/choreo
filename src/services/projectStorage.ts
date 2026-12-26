@@ -10,6 +10,7 @@ import type { DanceProjectFile, ProjectDraft, UnfinishedNaming } from "../types/
 import type { EditorState, MirrorExclusion } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
+import { pendingReviewWork } from "../utils/reviewPending";
 import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons, normalizeStoredCorrections, normalizeStoredMergeEvents } from "./storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun, FormationTransition, NativePoseEngine, NativePoseFrameDetection } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
@@ -94,6 +95,12 @@ function projectDuration(
   return timelineDuration(timeline, video?.duration) || undefined;
 }
 
+/** 还有几个队形、几段过渡等着点「正确」，和一览标题下面数的是同一份。只看现在这一份，还没换上的新结果不算。 */
+function pendingCounts(formations: Formation[], transitions: FormationTransition[]): NonNullable<SavedProjectListEntry["summary"]["pending"]> {
+  const { formations: count, transitionsAlone } = pendingReviewWork(formations, transitions);
+  return { formations: count, transitionsAlone };
+}
+
 function buildIndexEntryFromFile(
   id: string,
   file: DanceProjectFile | null,
@@ -143,6 +150,7 @@ function buildIndexEntryFromFile(
       hasPreview: preview.length > 0 && (current.length === 0 || file.reviewSource !== "current"),
       unreadable: false,
       recognized: Boolean(file.autoAnalysis || file.analysisPreview),
+      ...(current.length > 0 ? { pending: pendingCounts(current, file.formationTransitions ?? []) } : {}),
       ...(duration === undefined ? {} : { duration }),
       ...(file.unfinishedNaming ? { naming: { rounds: file.unfinishedNaming.clicks.length, people: file.unfinishedNaming.expectedPeople } } : {}),
     },
@@ -191,6 +199,7 @@ function toPublicListEntry(entry: PersistedV2IndexEntry): SavedProjectListEntry 
       ...(entry.summary.naming ? { naming: entry.summary.naming } : {}),
       ...(entry.summary.duration === undefined ? {} : { duration: entry.summary.duration }),
       ...(entry.summary.recognized === undefined ? {} : { recognized: entry.summary.recognized }),
+      ...(entry.summary.pending ? { pending: entry.summary.pending } : {}),
     },
   };
 }
@@ -980,6 +989,8 @@ export interface SavedProjectListEntry extends SavedProjectEntry {
     /** 多长（秒）、有没有识别结果。2026-12-25 起记；更早存的、之后没再存过的作品没有，也不为了它们去读整份存档。 */
     duration?: number;
     recognized?: boolean;
+    /** 有队形的作品还有几个队形、几段过渡待确认。2026-12-26 起记；更早存的由 fillPendingCounts 补。 */
+    pending?: { formations: number; transitionsAlone: number };
   };
 }
 
@@ -1062,6 +1073,41 @@ export async function loadProject(id: string): Promise<DanceProjectFile | null> 
 export async function getProjectList(): Promise<SavedProjectListEntry[]> {
   await hydrateStore();
   return projectIndex.map(toPublicListEntry);
+}
+
+/** 这次打开 App 已经试过、读不出来的存档：不每回到一次首页就再读一遍。 */
+const unreadablePending = new Set<string>();
+
+/**
+ * 给旧摘要补上「还有几个待确认」。它不像长度那样可以不写：不补的话，还没检查完的旧作品照旧亮着绿点写「可继续编辑」。
+ * 一份存档有几兆，所以列表先出来，再一份一份读；补上就写回摘要，每支作品只读这一次。
+ * 只看队形和过渡两样，不把逐帧数据也整理一遍。读不出来的不写，照旧说法。返回有没有补上什么。
+ */
+export async function fillPendingCounts(): Promise<boolean> {
+  await hydrateStore();
+  if (activeMode === "v1") return false;
+  const missing = (entry: PersistedV2IndexEntry) => entry.summary.hasFormations && !entry.summary.pending && !unreadablePending.has(entry.id);
+  const found = new Map<string, NonNullable<SavedProjectListEntry["summary"]["pending"]>>();
+  for (const { id } of projectIndex.filter(missing)) {
+    try {
+      const file = JSON.parse(await AsyncStorage.getItem(projectRecordKey(id)) ?? "null") as Partial<DanceProjectFile> | null;
+      const formations = storedFormations(file?.formations);
+      if (formations.length > 0) found.set(id, pendingCounts(formations, storedTransitions(file?.formationTransitions)));
+      else unreadablePending.add(id);
+    } catch { unreadablePending.add(id); }
+  }
+  if (found.size === 0) return false;
+  return enqueueWrite(async () => {
+    // 读的这一会儿里又存过的，摘要已经是新的，不拿旧的盖上去。
+    const nextEntries = projectIndex.map((entry) => {
+      const pending = missing(entry) ? found.get(entry.id) : undefined;
+      return pending ? { ...entry, summary: { ...entry.summary, pending } } : entry;
+    });
+    projectIndex.splice(0, projectIndex.length, ...nextEntries);
+    // 写不进去也不要紧：这次先照补好的显示，下次再补。
+    await AsyncStorage.setItem(PROJECT_INDEX_KEY, serializeV2Index(nextEntries)).catch(() => undefined);
+    return true;
+  });
 }
 
 export async function deleteProject(id: string): Promise<void> {

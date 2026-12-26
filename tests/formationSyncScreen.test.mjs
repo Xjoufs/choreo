@@ -158,6 +158,7 @@ const find = (node, predicate) => all(node, predicate)[0] ?? null;
 const button = (tree, label) => find(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === label);
 const labels = (tree) => all(tree, (node) => node.type === "Pressable").map((node) => node.props.accessibilityLabel);
 const text = (node) => all(node, (child) => child.type === "Text").map((child) => [child.props.children].flat(Infinity).join("")).join(" | ");
+const flat = (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
 const tracks = (tree) => all(tree, (node) => node.type === "FormationTrack");
 const stageTrack = (tree) => tracks(tree).at(-1);
 
@@ -871,11 +872,11 @@ test("score: the menu leads to editing, checking numbers and recognising again",
   const lost = harness(project({ autoAnalysis: { segments: [] } }));
   button(lost.render(), "更多").props.onPress();
   assert.ok(button(find(lost.render(), (node) => node.props?.testID === "score-menu"), "检查编号"));
-  // 同一条：点了就做事的项用正文色，不和关着的开关一样是灰字（看着像不能点）。
-  const colourOf = (row) => Object.assign({}, ...[find(row, (node) => node.type === "Text").props.style].flat().filter(Boolean)).color;
+  // 同一条：点了就做事的项和关着的开关一眼分得开。以前靠灰字分，关着的开关看着像不能用（盲审第十轮 1.23）；现在靠右边画的那个开关分。
   const toggleRow = find(manualMenu, (node) => node.props?.accessibilityRole === "switch");
   assert.ok(toggleRow, "the phone menu also holds the view switches");
-  assert.notEqual(colourOf(button(manualMenu, "改队形")), colourOf(toggleRow), "an action does not look like a switch that is off");
+  assert.ok(drawnSwitch(toggleRow), "a switch has one drawn at its right end");
+  assert.equal(drawnSwitch(button(manualMenu, "改队形")), null, "an action has none");
 
   // 新识别的结果还没换上（先看再换）：这里只看不改。
   const preview = { processedAt: "p", expectedPeople: 2, applicationStatus: "preview", formations: [formation("n", 1, 30)], segments: [], frames: [] };
@@ -883,6 +884,44 @@ test("score: the menu leads to editing, checking numbers and recognising again",
   button(pending.render(), "更多").props.onPress();
   assert.equal(button(pending.render(), "改队形"), null);
   assert.equal(button(pending.render(), "改这个队形"), null);
+});
+
+const drawnSwitch = (row) => find(row, (node) => /^menu-switch-/.test(node.props?.testID ?? ""));
+
+// 盲审第十轮 1.23：关着的「镜像」「原始站位」整行是暗灰的，看着像不能用。
+test("score: a view switch that is off is written as brightly as one that is on; only the switch itself changes", () => {
+  const colours = (row) => all(row, (node) => node.type === "Text" || node.type === "Feather").map((node) => node.props.color ?? flat(node.props.style).color);
+  const phone = harness(project());
+  const row = () => {
+    if (!find(phone.render(), (node) => node.props?.testID === "score-menu")) button(phone.render(), "更多").props.onPress();
+    return find(find(phone.render(), (node) => node.props?.testID === "score-menu"), (node) => node.props?.accessibilityRole === "switch");
+  };
+  const { STUDIO_COLORS } = phone.load("src/constants/theme.ts");
+  const off = row();
+  assert.equal(off.props.accessibilityState.checked, false);
+  assert.deepEqual(new Set(colours(off)), new Set([STUDIO_COLORS.text]), "the icon and the words, both in the ordinary text colour");
+  const offLook = flat(drawnSwitch(off).props.style);
+  off.props.onPress();
+  const on = row();
+  assert.equal(on.props.accessibilityState.checked, true);
+  assert.deepEqual(colours(on), colours(off));
+  const onLook = flat(drawnSwitch(on).props.style);
+  assert.notEqual(onLook.backgroundColor, offLook.backgroundColor);
+  assert.notEqual(onLook.alignItems, offLook.alignItems, "the knob moves over, so it does not depend on telling colours apart");
+
+  // 平板上这几个直接放在顶栏里，道理一样。
+  const pad = harness(project(), {}, IPAD_LANDSCAPE);
+  const toggle = () => find(pad.render(), (node) => node.props?.accessibilityRole === "switch" && /^镜像/.test(node.props.accessibilityLabel));
+  const padOff = toggle();
+  assert.deepEqual(new Set(colours(padOff)), new Set([STUDIO_COLORS.text]));
+  padOff.props.onPress();
+  assert.deepEqual(colours(toggle()), colours(padOff));
+  assert.notEqual(flat(toggle().props.style).backgroundColor, flat(padOff.props.style).backgroundColor);
+  // iPad mini 竖着：顶栏排不下，和手机一样收在「更多」里。
+  const mini = harness(project(), {}, { width: 744, height: 1133, regular: true, sideBySide: false });
+  assert.equal(find(mini.render(), (node) => node.props?.accessibilityRole === "switch" && /^镜像/.test(node.props.accessibilityLabel)), null);
+  button(mini.render(), "更多").props.onPress();
+  assert.ok(find(find(mini.render(), (node) => node.props?.testID === "score-menu"), (node) => node.props?.accessibilityRole === "switch"));
 });
 
 // 盲审第十轮 4.16：换成新识别的队形以后，两处弹窗都说「点右上角『···』能换回来」，一览和跟视频看的「···」里却没有这一项
@@ -928,7 +967,6 @@ test("score: a one-line hint explains the overview until it is dismissed, and wa
 test("score: the overview appears in one piece: nothing until the stored choices are read and the cards are measured", () => {
   const options = { flagsLoading: true };
   const h = harness(project(), options);
-  const flat = (node) => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean));
   const page = (tree) => find(tree, (node) => node.props?.testID === "score-overview");
   button(h.render(), "一览").props.onPress();
   assert.equal(page(h.render()), null, "no half page while the stored choices are on their way");
@@ -936,13 +974,63 @@ test("score: the overview appears in one piece: nothing until the stored choices
   assert.ok(button(h.render(), "更多"), "the bar at the top is there");
   options.flagsLoading = false;
   let tree = h.render();
-  assert.equal(flat(page(tree)).opacity, 0, "laid out but not shown: how many cards fit in a row is not known yet");
+  assert.equal(flat(page(tree).props.style).opacity, 0, "laid out but not shown: how many cards fit in a row is not known yet");
   assert.ok(find(tree, (node) => node.props?.testID === "score-hint"), "the hint line is already in its place");
   // 时间条第一帧就按窗口的宽画（不然编号那一行晚一帧才撑开），量到以后按量到的。
   assert.equal(stageTrack(tree).props.initialWidth, PHONE.width - 32);
-  find(tree, (node) => node.type === "ScrollView" && node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 358, height: 400 } } });
+  // 卡片排几列要知道两样：这一页有多大，标题到图例占了多少。只来了一样还不出。
+  page(tree).props.onLayout({ nativeEvent: { layout: { width: 390, height: 700 } } });
+  assert.equal(flat(page(h.render()).props.style).opacity, 0);
+  find(h.render(), (node) => node.props?.testID === "score-grid").props.onLayout({ nativeEvent: { layout: { x: 16, y: 300, width: 358, height: 0 } } });
   tree = h.render();
-  assert.notEqual(flat(page(tree)).opacity, 0);
+  assert.notEqual(flat(page(tree).props.style).opacity, 0);
+  assert.equal(flat(find(tree, (node) => node.type === "Pressable" && find(node, (child) => child.props?.testID === "score-card-note-1")).props.style).width, 115, "three to a row");
+});
+
+// 盲审第十轮 1.17：iPhone SE 上标题、提示、编号、时间条、图例一直占着上半屏，卡片只在下半屏里滚。
+test("score: scrolling the overview takes the title, the hint and the legend away and keeps the numbers and the time bar", () => {
+  const h = harness(project());
+  const page = () => find(openOverview(h), (node) => node.props?.testID === "score-overview");
+  const children = [page().props.children].flat().filter(Boolean);
+  const pinned = page().props.stickyHeaderIndices;
+  assert.equal(pinned.length, 1);
+  const has = (testID) => (node) => Boolean(find(node, (child) => child.props?.testID === testID));
+  assert.ok(has("score-cast-1")(children[pinned[0]]), "the numbers stay in reach");
+  assert.ok(find(children[pinned[0]], (node) => node.type === "FormationTrack"), "so does the time bar");
+  const scrolling = children.filter((_, index) => index !== pinned[0]);
+  for (const testID of ["score-summary", "score-hint", "score-grid"]) assert.ok(scrolling.some(has(testID)), `${testID} scrolls`);
+  assert.ok(scrolling.some((node) => find(node, (child) => child.type === "FormationLegend")), "the legend scrolls");
+  assert.ok(flat(find(children[pinned[0]], has("score-cast-1")).props.style).backgroundColor, "cards passing underneath do not show through");
+
+  // 停在顶上的时间条还能左右拖：拖着的时候这一页不跟着上下滚。
+  assert.equal(page().props.scrollEnabled, true);
+  stageTrack(h.render()).props.onDragChange(true);
+  assert.equal(page().props.scrollEnabled, false);
+  stageTrack(h.render()).props.onDragChange(false);
+  assert.equal(page().props.scrollEnabled, true);
+});
+
+// 盲审第十轮 2.25：英文版卡片上的换位说明切在「No. 5, 6 forward, No. 1…」，谁往后、谁上场正好没了。
+test("score: the note under a card is written out in full, one clause to a line", () => {
+  const cast = (rows) => rows.map(([id, x, y]) => ({ id, name: String(id), x, y }));
+  const work = () => harness(project({ choreography: { title: "A", formations: [
+    { ...formation("a", 2, 20), dancers: cast([[1, 20, 30], [2, 40, 30], [3, 60, 70], [4, 80, 70]]) },
+    { ...formation("b", 6, 60), dancers: cast([[1, 20, 70], [2, 40, 70], [3, 60, 30], [4, 80, 30], [5, 50, 90]]) },
+  ] } }));
+  const card = (tree) => find(tree, (node) => node.type === "Pressable" && find(node, (child) => child.props?.testID === "score-card-note-2"));
+  const lines = (tree) => all(find(tree, (node) => node.props?.testID === "score-card-note-2"), (node) => node.type === "Text");
+  const zh = openOverview(work());
+  // 折行时从编号后面断开，「往前」两个字之间不折（中间夹着一个看不见的连接符）。
+  assert.deepEqual(lines(zh).map(text), ["1、2 号往\u2060前", "3、4 号往\u2060后", "5 号上\u2060场"]);
+  assert.ok(lines(zh).every((line) => line.props.numberOfLines === undefined), "nothing is cut off");
+  assert.match(card(zh).props.accessibilityLabel, /，1、2 号往前，3、4 号往后 · 5 号上场$/, "read out as one line, without the joiner");
+
+  const h = work();
+  h.load("src/i18n/tx.ts").setTxLocale("en");
+  button(h.render(), "Formation overview").props.onPress();
+  const en = h.render();
+  assert.deepEqual(lines(en).map(text), ["No. 1, 2 forward", "No. 3, 4 back", "No. 5 enter"]);
+  assert.match(card(en).props.accessibilityLabel, /No\. 1, 2 forward, No\. 3, 4 back · No\. 5 enter$/);
 });
 
 // 同一条：转完圈直接换了页，不知道是成功了还是跳错了。写在标题下面本来就有的那一行里，不多占一行。
@@ -1010,14 +1098,20 @@ test("score: the transition waiting to be confirmed is marked on the bar, in the
   const three = (transitions, review = []) => project({ formationTransitions: transitions,
     choreography: { formations: [formation("a", 2, 20), formation("b", 6, 60), formation("c", 10, 20)].map((item) => ({ ...item, needsReview: review.includes(item.formationId) })) } });
   const card = (tree, index) => find(tree, (node) => node.type === "Pressable" && find(node, (child) => child.props?.testID === `score-card-note-${index}`));
-  const mark = (tree, index) => find(tree, (node) => node.props?.testID === `score-card-move-review-${index}`);
+  const notes = (tree, index) => all(find(tree, (node) => node.props?.testID === `score-card-note-${index}`), (node) => node.type === "Text");
+  const marked = (tree, index) => notes(tree, index).some((line) => /\u00a0\?$/.test(text(line)));
   const h = harness(three([transition("a", "b", false), transition("b", "c", true)]));
   assert.deepEqual([...stageTrack(h.render()).props.pendingMoves], ["c"], "the watch tab's bar too");
   let tree = openOverview(h);
   assert.deepEqual([...stageTrack(tree).props.pendingMoves], ["c"]);
   assert.deepEqual([...find(tree, (node) => node.type === "FormationLegend").props.pendingMoves], ["c"]);
-  assert.equal(text(mark(tree, 3)), " ?", "the question mark is its own text, so a long line never hides it");
-  assert.equal(mark(tree, 2), null);
+  const { STUDIO_COLORS } = h.load("src/constants/theme.ts");
+  assert.ok(marked(tree, 3));
+  assert.match(text(notes(tree, 3).at(-1)), /\u00a0\?$/, "at the very end of the note, never on a line by itself");
+  assert.ok(notes(tree, 3).every((line) => line.props.numberOfLines === undefined), "a long note wraps, so the mark is never cut off");
+  assert.ok(notes(tree, 3).every((line) => flat(line.props.style).color === STUDIO_COLORS.warning), "yellow like the stretch on the bar");
+  assert.equal(marked(tree, 2), false);
+  assert.ok(notes(tree, 2).every((line) => flat(line.props.style).color === STUDIO_COLORS.accent));
   assert.match(card(tree, 3).props.accessibilityLabel, /，过渡待确认$/);
   assert.doesNotMatch(card(tree, 2).props.accessibilityLabel, /待确认/);
   button(tree, "更多").props.onPress();
@@ -1031,13 +1125,13 @@ test("score: the transition waiting to be confirmed is marked on the bar, in the
   tree = openOverview(mixed);
   assert.ok(button(tree, "1 个队形、1 段过渡待确认，去检查"));
   assert.deepEqual([...stageTrack(tree).props.pendingMoves], ["c"]);
-  assert.equal(mark(tree, 2), null);
+  assert.equal(marked(tree, 2), false);
 
   // 都确认了：哪里都不标，说明里也不讲。
   const done = harness(three([transition("a", "b", false), transition("b", "c", false)]));
   tree = openOverview(done);
   assert.equal(stageTrack(tree).props.pendingMoves.size, 0);
-  assert.equal(mark(tree, 3), null);
+  assert.equal(marked(tree, 3), false);
   button(tree, "更多").props.onPress();
   button(done.render(), "看说明").props.onPress();
   assert.doesNotMatch(text(find(done.render(), (node) => node.type === "Modal")), /黄色细线|换位说明后面/);

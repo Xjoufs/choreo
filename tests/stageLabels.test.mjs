@@ -128,6 +128,57 @@ test("the time bar paints the transition waiting to be confirmed as a yellow lin
   assert.doesNotMatch(text(h.render(FormationLegend, { timeline, pendingMoves: new Set() })), /过渡待确认/);
 });
 
+// 盲审第十轮 1.21、4.23：当前时刻写在左端、总长写在右端，停在 0:44 时看着像这一条从 0:44 开始。
+// 2.17：时间条按着没有反应。1.17：时间条放进能上下滚的一览里，从它上面起手往上划是滚页面。
+test("the time bar writes now and total together, shows it is held, and leaves an upward swipe to the page", () => {
+  const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG } });
+  const { FormationTrack } = h.load("src/components/FormationMotionStage.tsx");
+  const { buildFormationTimeline } = h.load("src/cv/formationTimeline.ts");
+  const at = (id, videoTime, x) => ({ formationId: id, name: id, videoTime, dancers: [{ id: 1, name: "1", x, y: 50 }, { id: 2, name: "2", x: 80, y: 50 }] });
+  const timeline = buildFormationTimeline([at("a", 0, 20), at("b", 24, 60)],
+    [{ linkedFormationId: "a", startTime: 0, endTime: 20 }, { linkedFormationId: "b", startTime: 24, endTime: 48 }]);
+  const seeks = [], drags = [];
+  const render = (time = 44) => h.render(FormationTrack, { timeline, duration: 48, time, initialWidth: 480, onStep() {},
+    onSeek: (value) => seeks.push(value), onDragChange: (dragging) => drags.push(dragging) });
+  const readout = (tree) => find(tree, (n) => n.type === "Text" && /\//.test(text(n)));
+  assert.equal(text(readout(render())), "0:44 / 0:48");
+  assert.equal(text(readout(render(0))), "0:00 / 0:48");
+  assert.deepEqual(flat(readout(render()).props.style).fontVariant, ["tabular-nums"], "running digits do not push the rest about");
+
+  const bar = () => find(render(), (n) => n.props?.onResponderGrant).props;
+  const held = () => Boolean(find(render(), (n) => n.props?.testID === "track-held"));
+  const touch = (x, y) => ({ nativeEvent: { locationX: x, pageX: x, pageY: y } });
+  // 点一下：按下描一圈，松手跳过去、不描了。
+  assert.equal(held(), false);
+  bar().onResponderGrant(touch(100, 200));
+  assert.equal(held(), true);
+  assert.deepEqual(seeks, []);
+  bar().onResponderRelease(touch(100, 200));
+  assert.equal(held(), false);
+  assert.deepEqual(seeks.splice(0), [10]);
+  assert.deepEqual(drags, [], "a tap is not a drag");
+
+  // 起手往上划：不跳，页面要滚就让给它；让出去以后不描了。
+  bar().onResponderGrant(touch(100, 200));
+  bar().onResponderMove(touch(108, 160));
+  assert.equal(bar().onResponderTerminationRequest(), true, "the page may take over");
+  bar().onResponderTerminate();
+  assert.equal(held(), false);
+  assert.deepEqual([seeks, drags], [[], []]);
+
+  // 横着拖：时刻跟手；拖开了以后上下歪一点也还是拖，页面抢不走。
+  bar().onResponderGrant(touch(100, 200));
+  bar().onResponderMove(touch(200, 205));
+  assert.deepEqual(seeks.splice(0), [20]);
+  assert.deepEqual(drags, [true]);
+  assert.equal(bar().onResponderTerminationRequest(), false);
+  bar().onResponderMove(touch(210, 400));
+  assert.deepEqual(seeks.splice(0), [21]);
+  bar().onResponderRelease(touch(300, 400));
+  assert.deepEqual(seeks, [30]);
+  assert.deepEqual(drags, [true, false], "told once at each end");
+});
+
 // 盲审第十轮 2.11：说明写「没有尾巴就是没动」，刚上场的人也没有尾巴，看着像一直站在这里。
 test("overview: someone who has just come on gets a ring around the dot, and the notes say what it is", () => {
   const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG } });
