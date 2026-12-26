@@ -82,9 +82,13 @@ test("small cards have no words and an unbroken front line", () => {
   assert.equal(s.label(), null);
   const node = find(s.render(), (n) => n.props?.plain === true);
   assert.equal(node.props.frontGap, 0);
-  const narrow = viewer({ dancers: DANCERS, side: 160 });
-  assert.equal(narrow.label(), null, "under 200 points the words would cover the dancers");
+  const narrow = viewer({ dancers: DANCERS, side: 159 });
+  assert.equal(narrow.label(), null, "below the front label threshold, keep only the line");
   assert.equal(narrow.frontLine(), "M18 98 L18 95 L82 95 L82 98");
+  const phone = viewer({ dancers: DANCERS, side: 160 });
+  assert.equal(text(phone.label()), "观众");
+  assert.equal(phone.frontLine(), "M18 98 L18 95 L38.75 95 M61.25 95 L82 95 L82 98");
+  assert.doesNotMatch(text(phone.render()), /舞台后方/);
 });
 
 // 盲审第六轮 1.23 / 2.10 / 3.22 / 4.18：首页「最近项目」的小图没用上小图的画法，58 点宽里写着「舞台后方 / 舞台前方」，后一句被裁掉半截。
@@ -139,6 +143,20 @@ test("the time bar paints the transition waiting to be confirmed as a yellow lin
   assert.deepEqual(waiting(track({ pendingMoves: undefined })), []);
   assert.match(text(h.render(FormationLegend, { timeline, pendingMoves })), /过渡待确认/);
   assert.doesNotMatch(text(h.render(FormationLegend, { timeline, pendingMoves: new Set() })), /过渡待确认/);
+});
+
+// 第十轮复查 4.6：第 20 个队形在时间条上写成「2..」。字宽是在浏览器里量的：12 号粗体两位数最宽 16.2（「30」「48」）。
+test("twenty formations: every number above the bar has room for two digits, and on the smallest phone they still share one row", () => {
+  const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG } });
+  const { FormationTrack } = h.load("src/components/FormationMotionStage.tsx");
+  const { buildFormationTimeline } = h.load("src/cv/formationTimeline.ts");
+  const timeline = buildFormationTimeline(Array.from({ length: 20 }, (_, index) => ({ formationId: `f${index}`, name: "", videoTime: index * 2.4, dancers: [{ id: 1, name: "1", x: 50, y: 50 }] })),
+    Array.from({ length: 20 }, (_, index) => ({ linkedFormationId: `f${index}`, startTime: index * 2.4, endTime: index * 2.4 + 1.8 })));
+  const tree = h.render(FormationTrack, { timeline, duration: 48, time: 0, tall: true, initialWidth: 343 });
+  const numbers = all(tree, (n) => n.type === "Text" && /^\d+$/.test(text(n)));
+  assert.deepEqual(numbers.map(text), Array.from({ length: 20 }, (_, index) => String(index + 1)));
+  for (const node of numbers) assert.ok(flat(node.props.style).width >= 16.2, `${text(node)}: ${flat(node.props.style).width}`);
+  assert.equal(new Set(numbers.map((node) => flat(node.props.style).top)).size, 1);
 });
 
 // 盲审第十轮 1.21、4.23：当前时刻写在左端、总长写在右端，停在 0:44 时看着像这一条从 0:44 开始。

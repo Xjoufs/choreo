@@ -24,6 +24,7 @@ import Svg, { Circle, G, Line, Rect, Text as SvgText } from "react-native-svg";
 import type { FormationDancer } from "../types/formation";
 import { STAGE_COLORS, STUDIO_COLORS, STUDIO_TYPE } from "../constants/theme";
 import DancerMarker from "./DancerMarker";
+import { cornerIsClear, markerLayers, textWidth } from "./markerLayers";
 import { workspaceMarkAt } from "./stageMarks";
 import FormationStageBackdrop from "./FormationStageBackdrop";
 import { useMirroredFormationEditor } from "../hooks/useMirroredFormationEditor";
@@ -51,6 +52,7 @@ import {
 } from "./stagePen";
 import { tx, txList, txMark } from "../i18n/tx";
 import { displayShapeLabel } from "../text/displayNames";
+import { callDancers, NO_DANCER_NAMES } from "../text/dancerNames";
 import { describeRefit } from "../text/refitNoticeText";
 import { presetPlacement, type FormationPreset } from "../cv/formationPresets";
 import { tidiedAtOwnSize } from "../cv/recognisedSize";
@@ -105,6 +107,10 @@ interface FormationEditorProps {
   onVideoPress?: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
+  /** 换摆法条上「原来的」：撤的一定是换摆法那一步，外层还有没落定的东西也不先撤那个。不给就用 onUndo。 */
+  onUndoArrangement?: () => void;
+  /** 手指按着撤销、重做、「原来的」的这一会儿告诉外层：网页上时间框会先失去光标，框里的数不能抢在前面存下。 */
+  historyPress?: { onPressIn: () => void; onPressOut: () => void };
   /** 由外层决定撤销是否可用（编辑页不让撤销越过进入本页时的历史位置）；不传时按历史是否为空。 */
   undoEnabled?: boolean;
   redoEnabled?: boolean;
@@ -185,12 +191,13 @@ function stageSpotText(spot: { x: number; y: number }): { across: string; depth:
     depth: front === 0 ? tx("在前沿上") : tx("离前沿 {0} 格", front),
   };
 }
-/** 提示里怎么称呼一个人。"?"位的 id 只是占位，不能露出来（cards-snap 设计稿第六节）。 */
+/** 这一页怎么称呼一个人：和检查页、一览一样写「大伟（4 号）」（盲审第十轮复查 5.8）。"?"位的 id 只是占位，不能露出来（cards-snap 设计稿第六节）。 */
 function dancerLabel(d: Pick<FormationDancer, "id" | "name" | "unidentified">): string {
-  return d.unidentified ? tx("\"?\"") : d.name === String(d.id) ? tx("{0} 号", d.id) : tx("{0} 号 {1}", d.id, d.name);
+  const named = d.name.trim() && d.name.trim() !== String(d.id);
+  return d.unidentified ? tx("\"?\"") : callDancers([d.id], named ? new Map([[d.id, d.name.trim()]]) : NO_DANCER_NAMES);
 }
 /** 一次去掉的几个人怎么称呼：都写出来，超过三个写前两个和总数。以前只写「2 人」，多去掉了一个也看不出来（盲审第十轮图 25）。 */
-function dancerNames(people: readonly FormationDancer[]): string {
+function peopleLabel(people: readonly FormationDancer[]): string {
   const names = [...people].sort((a, b) => a.id - b.id).map(dancerLabel);
   return names.length > 3 ? tx("{0}等 {1} 人", txList(names.slice(0, 2)), names.length) : txList(names);
 }
@@ -205,6 +212,8 @@ export default function FormationEditor({
   onVideoPress,
   onUndo,
   onRedo,
+  onUndoArrangement = onUndo,
+  historyPress,
   undoEnabled,
   redoEnabled,
   onPreviousFormation,
@@ -217,7 +226,7 @@ export default function FormationEditor({
   stageNotices,
 }: FormationEditorProps) {
   const stageRef = useRef<ViewInstance | HTMLDivElement | null>(null);
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight, fontScale = 1 } = useWindowDimensions();
   const stageSize = getFormationStageSize(windowWidth, windowHeight);
   // iPad 等宽窗口：底部工具条放得下全部工具，居中排，不贴左边。
   // 又宽又横着的窗口（iPad 横屏、iPhone Duo 打开后横拿）高度最紧：工具栏改成右侧竖排，把高度让给舞台。
@@ -1125,7 +1134,7 @@ export default function FormationEditor({
       const started = refit.startRemove(selection.map(d => d.id));
       select([]); setTool(null);
       if (!started) return;
-      refitWhoRef.current = { who: dancerNames(selection), unknown: selectionHasUnknown };
+      refitWhoRef.current = { who: peopleLabel(selection), unknown: selectionHasUnknown };
       if (nothingToChoose(started)) refit.finish();
       onNotice?.(refitNotice(started), true);
     };
@@ -1151,14 +1160,14 @@ export default function FormationEditor({
       usedSelectionRef.current = [a.id, b.id];
       // 这两个人选来是为了换位置，换完就不是一组：接着拖其中一个，另一个不跟着走。
       groupedRef.current = false;
-      onNotice?.(scope === "formation" ? tx("{0} 号和 {1} 号已交换位置，可撤销。", a.id, b.id) : tx("从这个队形起，{0} 号和 {1} 号已对调，可撤销。", a.id, b.id), true);
+      onNotice?.(scope === "formation" ? tx("{0}和 {1}已交换位置，可撤销。", dancerLabel(a), dancerLabel(b)) : tx("从这个队形起，{0}和 {1}已对调，可撤销。", dancerLabel(a), dancerLabel(b)), true);
     };
     // 工具栏被换摆法条盖着的时候，连着加人不用先点「完成」再回工具里找。
     // 「换一种摆法」一点就换了，候选里没有原来那种，想回去只能找撤销（盲审第四轮 1.6）。条上第一个放「原来的」：撤销这一步、收起条。
-    const restoreArrangement = onUndo && undoEnabled !== false ? () => { refit.finish(); onUndo(); onNotice?.(tx("已换回原来的摆法。"), "done"); } : undefined;
+    const restoreArrangement = onUndoArrangement && undoEnabled !== false ? () => { refit.finish(); onUndoArrangement(); onNotice?.(tx("已换回原来的摆法。"), "done"); } : undefined;
     const refitBar = (session: RefitSession) => <RefitBar session={seenRefit(session)} onChoose={chooseRefit} onScope={scopeRefit} onDone={refit.finish}
       title={session.kind === "remove" ? tx("去掉 {0}", refitWhoRef.current.who) : session.kind === "add" ? tx("加上 {0}", refitWhoRef.current.who) : tx("换一种摆法")}
-      onRestore={session.kind === "rearrange" ? restoreArrangement : undefined}
+      onRestore={session.kind === "rearrange" ? restoreArrangement : undefined} restorePress={historyPress}
       // 「舞者」面板还开着（横着的 iPad）：面板上就有「自动加一人」，条上不再放一个。
       onAddAnother={session.kind === "add" && tool !== "dancers" && dancers.length < MAX_TEMPLATE_PEOPLE ? () => { refit.finish(); autoAddDancer(); } : undefined} />;
     const startAdding = () => { cancelGesture(); refit.finish(); setAdding(true); select([]); setTool(null); };
@@ -1170,7 +1179,7 @@ export default function FormationEditor({
     };
     const hoverSpot = hoverDancer && !adding && !selection.length && !selectionBox ? stageSpotText(hoverDancer) : null;
     const hoverLabel = hoverDancer && hoverSpot
-      ? `${hoverDancer.unidentified ? "?" : hoverDancer.name === String(hoverDancer.id) ? tx("{0} 号", hoverDancer.id) : tx("{0} 号 {1}", hoverDancer.id, hoverDancer.name)} · ${hoverSpot.across} · ${hoverSpot.depth}`
+      ? `${hoverDancer.unidentified ? "?" : dancerLabel(hoverDancer)} · ${hoverSpot.across} · ${hoverSpot.depth}`
       : null;
     // 「位置」面板上写的是眼前的位置：拖着、按着方向键的时候跟着变。
     const spotDancer = selection.length === 1 ? stageDancers.find(d => d.id === selection[0].id) ?? selection[0] : null;
@@ -1183,8 +1192,6 @@ export default function FormationEditor({
     const colorPanelTall = tool === "colors" && colorRows === 2;
     const swatchColumns = Math.ceil(swatches.length / colorRows);
     const swatchWidth = Math.max(SWATCH_CELL, Math.min(64, Math.floor((viewport.width - PANEL_CLOSE_WIDTH - 5) / swatchColumns)));
-    const next = editor.nextDancer;
-    const nextLabel = next.name === String(next.id) ? tx("{0} 号", next.id) : tx("{0} 号 {1}", next.id, next.name);
     // off：这个位置留着、按钮变暗、点了没反应。位置不让给别的按钮，手指记住的地方不会换成另一件事。
     // text：光看图标会认错的，图标旁边再写两个字。
     const selectionAction = (label: string, icon: string, onPress: () => void, { off, text }: { off?: string; text?: string } = {}) => (
@@ -1198,6 +1205,18 @@ export default function FormationEditor({
     // 左右是翻过来的：和「跟视频看」舞台角上那块牌子一个样。小手机上舞台只有一百多点宽、两边空着，
     // 牌子挂在左上角外面，不和「后」、虚线圈那句挤在一起（英文的会叠上）。
     const mirrorBadge = mirrored ? <View testID="formation-mirror-badge" style={workspaceStyles.mirrorBadge}><Text numberOfLines={1} style={workspaceStyles.mirrorBadgeText}>{tx("镜像")}</Text></View> : null;
+    // 台上的淡色圆点是谁：开关是记住的，过几天再进来没有一处说（盲审第十轮复查 1.7）。写在台面右下角，放得下、那一块没有人才写；
+    // 小手机的台太小、或者那儿站着人，台右边又空着，就挂到台外面去（和「镜像」牌子一样）。都放不下就不写。
+    const fadedPeople = rawGhost && rawDancers ? rawDancers : ghosts && previousFormation ? previousFormation.dancers : [];
+    const fadedNote = fadedPeople.length === 0 ? "" : rawGhost ? tx("淡色＝原始站位") : tx("淡色＝上一队形");
+    const stageWidth = workspaceWidth * zoom;
+    const captionWidth = (text: string) => textWidth(text) * STUDIO_TYPE.caption * fontScale;
+    const fadedNoteInside = stageWidth >= 240 * fontScale && cornerIsClear([...dancers, ...(groupPreview ?? []), ...fadedPeople], markerScale, {
+      left: 100 * (1 - (STAGE_NOTE_INSET + captionWidth(fadedNote)) / stageWidth), top: 100 * (1 - (STAGE_NOTE_INSET + STUDIO_TYPE.caption * fontScale) / stageWidth),
+    });
+    const besideStage = (viewport.width - stageWidth) / 2 - STAGE_NOTE_GAP;
+    const fadedNotePlace = !fadedNote ? null : fadedNoteInside ? workspaceStyles.fadedLegend
+      : besideStage >= captionWidth(fadedNote) + 2 ? [workspaceStyles.fadedLegend, { right: -STAGE_NOTE_GAP - besideStage, width: besideStage }] : null;
     const mirrorBadgeOutside = mirrored && workspaceWidth * zoom < 240 && viewport.width - workspaceWidth * zoom >= 128;
     const toolbar = <ScrollView testID="formation-main-toolbar" horizontal={!toolRail} style={toolRail ? workspaceStyles.toolsRail : workspaceStyles.tools} contentContainerStyle={toolRail ? workspaceStyles.toolsRailContent : [workspaceStyles.toolbarContent, regular && workspaceStyles.toolsCentered]} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
         {tools.map(item => {
@@ -1247,7 +1266,7 @@ export default function FormationEditor({
           </View>
           : <>
         <Text numberOfLines={1} style={workspaceStyles.selectionNote}>
-          {adding ? tx("点舞台放下 {0}", nextLabel) : selectionBox ? tx("拖动框选舞者") : hoverLabel}
+          {adding ? tx("点舞台放下 {0}", dancerLabel(editor.nextDancer)) : selectionBox ? tx("拖动框选舞者") : hoverLabel}
         </Text>
         {/* 「结束添加」放在舞台上方这一行（高度固定）：以前加在舞台下面，一进添加模式舞台就被挤着上移。 */}
         {adding && <PressableScale accessibilityRole="button" accessibilityLabel={tx("结束添加")} onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>{tx("结束添加")}</Text></PressableScale>}
@@ -1280,7 +1299,7 @@ export default function FormationEditor({
                 })}
                 {previousFormation.dancers.map(d => <DancerMarker key={`ghost-${d.id}`} dancer={d} isSelected={false} workspace reference scale={markerScale} />)}
               </G>}
-              {backToFront(stageDancers, onTop).map(d => <DancerMarker key={d.id} dancer={d} isSelected={selectedIds.includes(d.id)} workspace scale={markerScale} />)}
+              {markerLayers(stageDancers, onTop, markerScale).map(({ dancer: d, part }) => <DancerMarker key={part && part !== "dot" ? `${d.id}-${part}` : d.id} dancer={d} part={part} isSelected={selectedIds.includes(d.id)} workspace scale={markerScale} />)}
               {hoverDancer && !adding && <G testID="formation-hover-ring" pointerEvents="none"
                 transform={`translate(${hoverDancer.x} ${hoverDancer.y}) scale(${markerScale}) translate(${-hoverDancer.x} ${-hoverDancer.y})`}>
                 <Circle cx={hoverDancer.x} cy={hoverDancer.y} r={4.2} fill="none" stroke="#FFFFFF" strokeWidth={0.35} strokeDasharray="1 0.8" />
@@ -1295,6 +1314,7 @@ export default function FormationEditor({
               onPointerCancel={stagePointer("cancel")} onPointerLeave={stagePointer("leave")} />
           </View>
           <Text pointerEvents="none" numberOfLines={1} style={workspaceStyles.frontLabel}>{tx("观众")}</Text>
+          {fadedNotePlace ? <Text testID="formation-faded-legend" pointerEvents="none" numberOfLines={1} style={fadedNotePlace}>{fadedNote}</Text> : null}
         </View>
         {!dancers.length && !adding && <View testID="formation-empty-stage" pointerEvents="box-none" style={workspaceStyles.emptyStage}>
           <Text style={workspaceStyles.emptyTitle}>{tx("这个队形还没有舞者")}</Text>
@@ -1318,7 +1338,7 @@ export default function FormationEditor({
         style={workspaceStyles.stageNotices}>{stageNotices}</View> : null}
       <View style={workspaceStyles.transport}>
         <View style={workspaceStyles.undoGroup}>
-          {[[tx("撤销"), "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], [tx("重做"), "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <PressableScale key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} onPress={() => { if (enabled) (callback as () => void)(); }} pressedScale={0.92} style={workspaceStyles.iconButton}><Feather name={icon as any} size={22} color={enabled ? "white" : "rgba(247,245,240,0.28)"} /></PressableScale>)}
+          {[[tx("撤销"), "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], [tx("重做"), "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <PressableScale key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} {...historyPress} onPress={() => { if (enabled) (callback as () => void)(); }} pressedScale={0.92} style={workspaceStyles.iconButton}><Feather name={icon as any} size={22} color={enabled ? "white" : "rgba(247,245,240,0.28)"} /></PressableScale>)}
         </View>
         {/* 左边两个、右边三个按钮和缩放的数字宽度都是定的，中间剩多少就写多长：放不下全名写短的，再窄只留图标（开着是蓝底）。
             以前照写全名，SE 上最右边的「适合屏幕」被屏幕边切掉，英文的整个在屏幕外面（盲审第九轮 1.25）。 */}
@@ -1868,6 +1888,10 @@ const SNAP_FULL_LABEL_MIN_WIDTH = 430;
 /** 窄到连短的也写不下（放大显示的小手机，320 点宽）：只留图标。 */
 const SNAP_LABEL_MIN_WIDTH = 350;
 
+/** 淡色圆点的说明：写在台里时离台边多远，挂在台外面时离台多远。 */
+const STAGE_NOTE_INSET = 10;
+const STAGE_NOTE_GAP = 8;
+
 /** 颜色面板里每个颜色至少占多大（触区）；地方够就排开一些。 */
 const SWATCH_CELL = 44;
 /** 工具面板左边的「×」连着边线有多宽。 */
@@ -1908,6 +1932,7 @@ const workspaceStyles = StyleSheet.create({
   mirrorBadgeText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "800" },
   backLabel: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },
   frontLabel: { position: "absolute", bottom: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },
+  fadedLegend: { position: "absolute", bottom: 5, right: STAGE_NOTE_INSET, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },
   hint: { flexShrink: 1, textAlign: "center", color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16, paddingHorizontal: 16 },
   dock: { flexShrink: 0 },
   refitCover: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, zIndex: 11, backgroundColor: STUDIO_COLORS.background, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: STUDIO_COLORS.hairline },

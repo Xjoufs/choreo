@@ -81,6 +81,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
       }
     },
   };
+  react.useLayoutEffect = react.useEffect;
   const element = (type, props, key) => {
     if (props?.ref) props.ref.current = stage;
     return { type, props: props ?? {}, key };

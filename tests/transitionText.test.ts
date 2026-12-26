@@ -217,3 +217,40 @@ test("五个人以内全写出来", () => {
   const six = [d(1, 50, 60), d(2, 20, 40), d(3, 35, 40), d(4, 50, 40), d(5, 65, 40)];
   assert.equal(transitionLine(six, [d(1, 50, 50)]), "1 号往后 · 2、3、4、5 号下场");
 });
+
+// 盲审第十轮 4.2、5.3：名字只有一两个字母的人（JK），圆点里写的就是 JK，说明里写「6 号」对不上是谁。
+test("圆点里写的是名字的人，说明里也写那个；圆点里还是编号的照旧写编号", () => {
+  const cast = (names: Record<number, string>, rows: Array<[number, number, number]>) => rows.map(([id, x, y]): FormationDancer => ({ id, name: names[id] ?? String(id), x, y }));
+  const names = { 2: "JK", 3: "大伟", 6: "V" };
+  const line = (rows: Array<[number, number]>, y: number) => rows.map(([id, dy]): [number, number, number] => [id, id * 14, y + dy]);
+  // 1、2 往后，3、4 往前。
+  const before = line([[1, 0], [2, 0], [3, 0], [4, 0]], 50);
+  const crossed = line([[1, -20], [2, -20], [3, 20], [4, 20]], 50);
+  assert.deepEqual(transitionLines(cast({}, before), cast({}, crossed)), ["3、4 号往前", "1、2 号往后"]);
+  assert.deepEqual(transitionLines(cast(names, before), cast(names, crossed)), ["3、4 号往前", "1 号、JK 往后"], "大伟的圆点里写的是 3");
+  assert.equal(transitionLine(cast(names, before), cast(names, crossed)), "3、4 号往前，1 号、JK 往后", "读屏名也一样");
+  // 次序照编号排，和别人挨着时各写各的。
+  assert.deepEqual(transitionLines(cast(names, before), cast(names, line([[1, 0], [2, -20], [3, -20], [4, 20]], 50))), ["4 号往前", "JK、3 号往后"]);
+  // 上场、下场；人已经不在这个队形里，照上一个队形里的名字写。
+  assert.deepEqual(transitionLines(cast(names, [[1, 20, 50], [2, 50, 50], [4, 80, 50]]), cast(names, [[1, 20, 50], [4, 80, 50], [6, 50, 80]])), ["V 上场", "JK 下场"]);
+  // 互换、换到一侧。
+  assert.equal(transitionLine(cast(names, [[2, 30, 50], [4, 70, 50], [5, 50, 80]]), cast(names, [[2, 70, 50], [4, 30, 50], [5, 50, 80]])), "JK 和 4 号互换");
+  assert.equal(transitionLine(cast(names, [[1, 30, 50], [2, 70, 50], [5, 50, 80]]), cast(names, [[1, 70, 50], [2, 30, 50], [5, 50, 80]])), "1 号和 JK 互换");
+  assert.equal(transitionLine(cast(names, [[2, 70, 50], [4, 50, 20], [5, 50, 80]]), cast(names, [[2, 30, 50], [4, 50, 20], [5, 50, 80]])), "JK 换到左边");
+  // 六个人以上：先说到的两个里有他就写他。
+  const seven = (from: number) => cast(names, [1, 2, 3, 4, 5, 6, 7].filter((id) => id >= from).map((id) => [id, id * 12, 50]));
+  assert.equal(transitionLine(seven(7), seven(1)), "1 号、JK 等 6 人上场");
+  assert.equal(transitionLine([], seven(2)), "JK、3 号等 6 人上场");
+  // 「?」位不是一个人，不拿它的字。
+  assert.doesNotMatch(transitionLine(cast(names, before), [...cast(names, crossed), { id: 9, name: "", x: 50, y: 90, unidentified: true }]), /\?/);
+  // 编号起成数字名字的，也写圆点上看得到的那个；名字就是自己的编号，等于没起。
+  assert.deepEqual(transitionLines(cast({ 1: "1", 2: "7" }, before), cast({ 1: "1", 2: "7" }, crossed)), ["3、4 号往前", "1 号、7 往后"]);
+
+  setTxLocale("en");
+  try {
+    assert.deepEqual(transitionLines(cast(names, before), cast(names, crossed)), ["No. 3, 4 forward", "No. 1, JK back"]);
+    assert.equal(transitionLine(cast(names, [[2, 30, 50], [4, 70, 50], [5, 50, 80]]), cast(names, [[2, 70, 50], [4, 30, 50], [5, 50, 80]])), "JK and No. 4 swap");
+    assert.equal(transitionLine(seven(7), seven(1)), "6 dancers (1, JK…) enter");
+    assert.equal(transitionLine([], seven(2)), "6 dancers (JK, 3…) enter");
+  } finally { setTxLocale("zh"); }
+});

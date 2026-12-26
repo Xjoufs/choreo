@@ -93,6 +93,17 @@ function harness(panelProps = {}, start = {}) {
   };
   return h;
 }
+
+test('watch from start gets readiness from this player even when the project was already loaded', () => {
+  const events = [];
+  const h = harness({ onPlayerReadyChange: (ready) => events.push(ready) });
+  const notify = h.player().props.onPlaybackStateChange;
+  assert.deepEqual(events, []);
+  notify({ status: 'loading' });
+  notify({ status: 'ready', hasVideoTrack: true });
+  notify({ status: 'loading' });
+  assert.deepEqual(events, [false, true, false]);
+});
 const timers = (t) => t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
 
 test('with formations after the video, the end of the video does not stop playback: the clock goes on to the last formation and stops there', (t) => {

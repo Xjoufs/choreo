@@ -585,7 +585,7 @@ test("three namings drive the offline identity stage into a preview that can be 
   assert.equal(h.render(hook).swapDancersFrom(10, 1, 2), true);
   await until(() => !h.render(hook).repairing, "the swap to be worked out");
   const corrected = h.state.analysisPreview;
-  assert.deepEqual(corrected.identity.corrections, [{ time: 10, a: 1, b: 2 }]);
+  assert.deepEqual(corrected.identity.corrections, [{ time: 10, a: 1, b: 2, placed: false }]);
   const at = (run, time) => Object.fromEntries(run.frames.find((frame) => frame.timestamp === time)
     .persons.map((person) => [person.targetDancerId, person.footPoint.x]));
   assert.deepEqual(at(corrected, 9), { 1: 300, 2: 700, 3: 1100, 4: 1500 });
@@ -1865,7 +1865,7 @@ test("when everything is confirmed the title says so and the main button leads t
   const step = h.load("src/components/workflow/ReviewStep.tsx").default;
   const opened = [];
   const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {}, onRejectFormation() {},
-    onOpenSync: (tab, options) => { options.beforeOpen(); opened.push([tab, h.editor.currentTime]); },
+    onOpenSync: (tab, options) => { options.beforeOpen(); opened.push([tab, h.editor.currentTime, options.play]); },
     onConfirmFormationReview: (id) => h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target: { source: "saved" }, payload: id }),
     onConfirmTransitionReview() {} };
   const render = () => { h.render(step, props); return h.render(step, props); };
@@ -1891,8 +1891,12 @@ test("when everything is confirmed the title says so and the main button leads t
   watch().props.onPress();
   assert.deepEqual(opened, [], "a double tap does not carry the user away before the result is seen");
   t.mock.timers.tick(500);
+  h.editor.currentTime = 23;
   watch().props.onPress();
-  assert.deepEqual(opened, [["sync", 0]], "opens the score on the play-along tab with the video at the start");
+  assert.deepEqual(opened, [["sync", 0, true]], "explicitly requests playback at the start");
+  h.editor.currentTime = 12;
+  find(render(), (n) => n.props?.accessibilityLabel === "跟视频看" && n.props.accessibilityRole === "button").props.onPress();
+  assert.deepEqual(opened.at(-1), ["sync", 12, undefined], "the ordinary shortcut stays at the current time and does not request play");
 });
 
 // 本来就没有待确认的作品：不说「待确认的都看完了」（没有待确认过什么），但出口一样在。

@@ -613,7 +613,7 @@ test("formation stage scales to the viewport within its margins", () => {
   const source = read("src/components/FormationEditor.tsx");
 
   assert.match(source, /import \{ getFormationStageSize[^}]*\} from "\.\/formationStageSizing";/);
-  assert.match(source, /const \{ width: windowWidth, height: windowHeight \} = useWindowDimensions\(\)/);
+  assert.match(source, /const \{ width: windowWidth, height: windowHeight, fontScale = 1 \} = useWindowDimensions\(\)/);
   assert.match(source, /const stageSize = getFormationStageSize\(windowWidth, windowHeight\);/);
   assert.match(source, /style=\{\[\s*styles\.stageWrapper,\s*\{ width: stageSize, height: stageSize \}\s*\]\}/);
   assert.doesNotMatch(source, /maxWidth:\s*400/);
@@ -720,8 +720,9 @@ test("formation screen gates both history availability and dispatch by route own
   // 撤销 / 重做后停在哪由 formationHistoryStep 定：撤销回到做那一步时所在的队形，重做不看快照里记的选中（2026-12-23 盲审 3.3）。
   assert.match(screen, /formationHistoryStep\(direction, formations, snapshot, formationId\)/);
   assert.match(read("src/state/formationEditHistory.ts"), /direction === "undo"\s+\? find\(after, snapshot\.selectedFormationId\)\s+: restored\.length === 1/);
-  assert.match(screen, /onUndo=\{\(\) => restoreHistory\("undo"\)\}/);
-  assert.match(editor, /disabled=\{!enabled\} onPress=\{\(\) => \{ if \(enabled\)/);
+  assert.match(screen, /onUndo=\{\(\) => stepHistory\("undo"\)\} onRedo=\{\(\) => stepHistory\("redo"\)\}/);
+  assert.match(screen, /if \(timeTyped && !named\) \{ setProblem\(null\); return; \}\s+restoreHistory\(direction\);/);
+  assert.match(editor, /disabled=\{!enabled\} \{\.\.\.historyPress\} onPress=\{\(\) => \{ if \(enabled\)/);
 });
 
 test("collapsing or leaving the formation route stops shared playback first", () => {

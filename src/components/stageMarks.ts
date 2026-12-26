@@ -14,6 +14,9 @@ const MIN_DOT_RADIUS_PT = 10;
 export const WORKSPACE_DOT_RADIUS = 2.3;
 /** 编辑页圆点外面那圈光晕的半径。 */
 export const WORKSPACE_HALO_RADIUS = 3;
+/** 编辑页圆点下面名字的字号，和它的基线在圆点中心往下多远。 */
+export const WORKSPACE_NAME_SIZE = 1.8;
+export const WORKSPACE_NAME_BASELINE = WORKSPACE_DOT_RADIUS + WORKSPACE_NAME_SIZE * 1.05;
 /**
  * 编辑页：站在舞台最边上的人，圆点只在画的时候往里收到整个露出来，位置数据不变。以前圆点有一半画在舞台框外面被切掉。
  * value 是舞台坐标，scale 是圆点放大的倍数。

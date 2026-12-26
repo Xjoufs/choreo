@@ -1480,7 +1480,7 @@ test("自动加一人之后点别人是重新选；去掉的是谁，提示和�
   h.dispatch({ type: "RENAME_DANCER", payload: { dancerId: 1, name: "小雨" } }); h.render();
   tapDancer(4); tapDancer(1);
   press(h, "去掉选中");
-  assert.match(notices.at(-1), /^已去掉 1 号 小雨、4 号，/, "两个人都写，按编号排，不看点的先后");
+  assert.match(notices.at(-1), /^已去掉 小雨（1 号）、4 号，/, "两个人都写，按编号排，不看点的先后");
 
   const many = harness({ workspace: true, dancers: [...threeTwo(), { id: 6, name: "6", x: 50, y: 85 }], onNotice: (text) => notices.push(text) });
   press(many, "舞者"); press(many, "全选"); tap(many, 50, 85);

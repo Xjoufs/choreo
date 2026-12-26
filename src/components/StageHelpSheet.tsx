@@ -15,7 +15,7 @@ import { summarizeCastChange } from "../cv/transitionSummary";
 import { tx } from "../i18n/tx";
 import { UNIDENTIFIED_DANCER_COLOR } from "../utils/dancerAppearance";
 import BottomSheet from "./BottomSheet";
-import { DEPTH_RING_COLOR, ENTER_RING_RATIO, LOST_OPACITY, TRACK_SWATCH } from "./FormationMotionStage";
+import { AHEAD_STRENGTH, DEPTH_RING_COLOR, ENTER_RING_RATIO, LOST_OPACITY, TRACK_SWATCH } from "./FormationMotionStage";
 import Button from "./ui/Button";
 
 const BLUE = STUDIO_COLORS.accentFill;
@@ -45,6 +45,8 @@ interface StageHelpProps {
   tidied: boolean;
   /** 走位线画的是视频里实际走的路；不是就是两个位置之间的直线。 */
   realPaths: boolean;
+  /** 「完整路线」开着：下一段的线和圈先淡淡画出来，换位途中同一个编号会有两个圈。 */
+  fullPaths?: boolean;
   trajectories?: TrajectoryMap;
   /** 正在只看几号；看全部是 null。小图上只画他的来路，别人的不画，也就不讲。 */
   focusId?: number | null;
@@ -53,7 +55,7 @@ interface StageHelpProps {
 }
 
 /** 这一页要讲的几条。 */
-function stageHelp({ page, timeline, mirrored, tidied, realPaths, trajectories, focusId = null, pendingMoves }: StageHelpProps) {
+function stageHelp({ page, timeline, mirrored, tidied, realPaths, fullPaths = false, trajectories, focusId = null, pendingMoves }: StageHelpProps) {
   const sync = page === "sync";
   const some = (test: (dancer: TimelineBlock["dancers"][number]) => boolean) => timeline.some((block) => block.dancers.some(test));
   const drawn = (id: number) => sync || focusId === null || id === focusId;
@@ -92,6 +94,11 @@ function stageHelp({ page, timeline, mirrored, tidied, realPaths, trajectories, 
           <Circle cx="27" cy="8" r="5" fill={STUDIO_COLORS.background} stroke={ROUTE} strokeWidth="1" />
           <SvgText x="27" y="10.8" fontSize="7.5" fontWeight="700" fill={STUDIO_COLORS.text} textAnchor="middle">3</SvgText>
         </Sample>, tx("空心圈：这个编号的人要走到这里。线和圈同一个颜色的是同一个人，和衣服颜色没关系。")]);
+      if (fullPaths) stage.push(["ahead",
+        <Sample key="s"><G opacity={AHEAD_STRENGTH}>
+          <Line x1="3" x2="19" y1="14" y2="14" stroke={ROUTE} strokeWidth="2.4" strokeLinecap="round" />
+          <Circle cx="28" cy="14" r="8" fill="none" stroke={ROUTE} strokeWidth="1.8" />
+        </G></Sample>, tx("淡的线和圈：还没开始走，是接下来那一段要走的路。")]);
     }
     stage.push(["focus", <Sample key="s"><Dot x={11} mark="1" opacity={LOST_OPACITY} /><Dot x={29} mark="2" /></Sample>,
       tx("点台上的人，只看他：站着时写他几点走、去哪。点空白处恢复。")]);
@@ -141,7 +148,7 @@ function stageHelp({ page, timeline, mirrored, tidied, realPaths, trajectories, 
 export default function StageHelpSheet({ visible, onClose, ...props }: StageHelpProps & { visible: boolean; onClose: () => void }) {
   const { height } = useWindowDimensions();
   const { stage, track } = useMemo(() => (visible ? stageHelp(props) : { stage: [], track: [] }),
-    [visible, props.page, props.timeline, props.mirrored, props.tidied, props.realPaths, props.trajectories, props.focusId, props.pendingMoves]);
+    [visible, props.page, props.timeline, props.mirrored, props.tidied, props.realPaths, props.fullPaths, props.trajectories, props.focusId, props.pendingMoves]);
   // 小手机上正好露出整五条、下面就是「知道了」，看着像只有五条（盲审第九轮合并后复查）：没滑到底时，底边写一句下面还有。
   const box = useRef({ view: 0, content: 0, y: 0 });
   const [more, setMore] = useState(false);

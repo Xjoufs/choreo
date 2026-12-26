@@ -59,6 +59,8 @@ interface VideoPanelProps {
   fillHeight?: number;
   /** 同步播放页自己画播放控制：不显示这里的控制栏。默认显示。 */
   hideControls?: boolean;
+  /** 当前播放器是否已出画面。上一页的播放器可能已把作品标为 loaded。 */
+  onPlayerReadyChange?: (ready: boolean) => void;
   /**
    * 镜像看：翻转视频画面，画面上的编号、标好的地面四角和「对准舞者」放大的那一块都跟着换到翻过来的位置（字不翻）。
    * 标地面（calibrationMode）时一律不翻：点到哪就记哪。默认不翻。
@@ -110,6 +112,7 @@ export default function VideoPanel({
   reviewFrames,
   fillHeight,
   hideControls = false,
+  onPlayerReadyChange,
   mirrored = false,
   dancerFocus,
   compactTrailing,
@@ -238,6 +241,7 @@ export default function VideoPanel({
 
   const handlePlaybackStateChange = useCallback(
     (playbackState: VideoPlaybackState) => {
+      onPlayerReadyChange?.(playbackState.status === "ready");
       if (playbackState.status === "loading") {
         choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loading" });
         return;
@@ -259,7 +263,7 @@ export default function VideoPanel({
       choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "error" });
       choreoDispatch({ type: "SET_VIDEO_ERROR", payload: error });
     },
-    [choreoDispatch, editorDispatch],
+    [choreoDispatch, editorDispatch, onPlayerReadyChange],
   );
 
   const handleDurationChange = useCallback(

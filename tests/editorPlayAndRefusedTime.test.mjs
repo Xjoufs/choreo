@@ -96,7 +96,7 @@ test("the warning belongs to what was typed: another number is judged again, and
   assert.deepEqual([second.startTime, second.endTime], [9, 12]);
 });
 
-test("undoing the range under a warned-about time takes the warning with it: the boxes show the real time again", () => {
+test("undo discards the warned-about draft first, then restores the previous saved range", () => {
   const h = three();
   typeRange(h, "9", "12"); press(h, "确定队形时间"); h.render();
   typeRange(h, "4", "20");
@@ -104,6 +104,12 @@ test("undoing the range under a warned-about time takes the warning with it: the
   assert.match(alertsShown(h).join(), /再点一次就不改了。$/);
   h.nodes().find((n) => n.type === "FormationEditor").props.onUndo(); h.render();
   assert.deepEqual(alertsShown(h), []);
+  assert.equal(byLabel(h, START), undefined);
+  const saved = () => h.state.choreography.formations.find(f => f.formationId === "f2");
+  assert.deepEqual([saved().startTime, saved().endTime], [9, 12]);
+  h.nodes().find((n) => n.type === "FormationEditor").props.onUndo(); h.render();
+  assert.deepEqual([saved().startTime, saved().endTime], [10, 11]);
+  if (!byLabel(h, START)) press(h, "修改队形时间");
   assert.deepEqual([byLabel(h, START).props.value, byLabel(h, END).props.value], ["0:10", "0:11"]);
 });
 

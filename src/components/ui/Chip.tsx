@@ -7,6 +7,8 @@ interface ChipProps {
   label: string;
   selected?: boolean;
   onPress: () => void;
+  onPressIn?: () => void;
+  onPressOut?: () => void;
   /** 一排里只能选一个的用 radio；只是长得像一排里的一块、点了就办事的用 button。 */
   accessibilityRole: "radio" | "button";
   /** 读屏念的文字，默认同 label。 */
@@ -21,11 +23,11 @@ const SLOP = (STUDIO_TOUCH.min - HEIGHT) / 2;
  * 一排里选一个的小块（摆法、改哪些队形）。选中 = 浅蓝底加蓝描边，和选视频、检查编号那几页的分段选择一个样；
  * 不用实心蓝：那是这一屏的主按钮，一屏只有一个。
  */
-export default function Chip({ label, selected = false, onPress, accessibilityRole, accessibilityLabel = label, testID }: ChipProps) {
+export default function Chip({ label, selected = false, onPress, onPressIn, onPressOut, accessibilityRole, accessibilityLabel = label, testID }: ChipProps) {
   return (
     <PressableScale testID={testID} accessibilityRole={accessibilityRole} accessibilityLabel={accessibilityLabel}
       accessibilityState={accessibilityRole === "radio" ? { selected, checked: selected } : undefined}
-      hitSlop={{ top: SLOP, bottom: SLOP }} onPress={onPress} style={[styles.base, selected && styles.selected]}>
+      hitSlop={{ top: SLOP, bottom: SLOP }} onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} style={[styles.base, selected && styles.selected]}>
       <Text numberOfLines={1} style={[styles.label, selected && styles.labelSelected]}>{label}</Text>
     </PressableScale>
   );

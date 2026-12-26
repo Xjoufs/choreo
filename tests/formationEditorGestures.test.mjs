@@ -209,7 +209,9 @@ test("dragging a dancer that is not selected leaves the selected ones where they
 
 // 2026-12-24 盲审第四轮 2.5：给 5 号改完名点 6 号，成了「2 人已选」，铅笔原来的位置换成「交换位置」，一点两人就对调了。
 const fourDancers = () => [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 60, y: 60 }, { id: 3, name: "3", x: 70, y: 20 }, { id: 4, name: "4", x: 20, y: 80 }];
-const selectedIds = (h) => h.nodes().filter((n) => n.type === "DancerMarker" && n.props.isSelected).map((n) => n.props.dancer.id).sort();
+// 名字和编号可以单独绘制。只统计真正的圆点，重复画圆仍会失败。
+const selectedIds = (h) => h.nodes().filter((n) => n.type === "DancerMarker" && n.props.isSelected &&
+  (!n.props.part || n.props.part === "dot")).map((n) => n.props.dancer.id).sort();
 
 test("two plain taps select both dancers; after renaming, recolouring or swapping, a tap on someone else starts a new selection", () => {
   const h = harness({ workspace: true, dancers: fourDancers() });

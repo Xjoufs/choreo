@@ -111,6 +111,26 @@ test("people who start a few tenths apart are given different times; someone who
   assert.ok(plain && !/约/.test(nextStepText(plain, "3 号")), plain ? nextStepText(plain, "3 号") : "nothing");
 });
 
+// 第十轮复查 2.1：视频作品打开「直线走位」，六个人又全写「0:12.2 走」，会当成各人真的起步的时刻。
+test("in a piece recognised from a video, a start nobody measured is 'about', also when moves are shown as straight lines", () => {
+  const recognised = (id: string, start: number, end: number, list: Spot[]): Formation => ({ ...formation(id, start, end, list), startTime: undefined, endTime: undefined, isManuallyEdited: false });
+  const hold = (id: string, startTime: number, endTime: number) => ({ linkedFormationId: id, startTime, endTime });
+  const here: Spot[] = [[1, 20, 50], [2, 40, 50], [4, 80, 50]], there: Spot[] = [[1, 20, 80], [2, 40, 50], [5, 90, 90]], after: Spot[] = [[1, 20, 80], [2, 40, 20], [5, 90, 90]];
+  const says = (blocks: ReturnType<typeof buildFormationTimeline>, time: number, fromVideo: boolean) => [1, 2, 4, 5].map((id) => {
+    const step = nextStepFor(blocks, stageAtTime(blocks, time), time, id, undefined, fromVideo);
+    return step && nextStepText(step, `${id} 号`);
+  });
+  const holds = [hold("a", 0, 5.2), hold("b", 8, 12.4), hold("c", 15, 19)];
+  const seen = buildFormationTimeline([recognised("a", 0, 5, here), recognised("b", 8, 12, there), recognised("c", 15, 19, after)], holds);
+  assert.deepEqual(says(seen, 2, true), ["约 0:05 走", "先不动，约 0:12 走", "约 0:05 下场", "5 号 约 0:05 上场"]);
+  assert.deepEqual(says(seen, 2, false), ["0:05.2 走", "先不动，0:12.4 走", "0:05.2 下场", "5 号 0:05.2 上场"], "arranged by hand: everybody really does set off together");
+  // 上一个队形的结束是人定的：那一刻就是大家走的时刻，照写。改过识别出来的队形、自己加的队形都一样。
+  const ended = buildFormationTimeline([formation("a", 0, 4.3, here), recognised("b", 8, 12, there)], holds);
+  assert.deepEqual(says(ended, 2, true), ["0:04.3 走", "后面都不动了", "0:04.3 下场", "5 号 0:04.3 上场"]);
+  const added = buildFormationTimeline([formation("mine", 0, 4.3, here), recognised("b", 8, 12, there)], holds);
+  assert.equal(says(added, 2, true)[0], "0:04.3 走");
+});
+
 test("the time is written to a tenth, also on the whole second, and rounds over the minute", () => {
   assert.deepEqual([12.4, 12.55, 5, 59.96, 0].map(formatTenths), ["0:12.4", "0:12.6", "0:05.0", "1:00.0", "0:00.0"]);
 });
