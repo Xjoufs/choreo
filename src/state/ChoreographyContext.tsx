@@ -19,7 +19,8 @@ import { withShapeOfDancers } from "../cv/formationShape";
 import { confirmedFormation, formationWithSwap, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, transitionsFromNeighbours, withoutFormation } from "../cv/runCorrections";
 import { ADDED_FORMATION_NAME, FORMATION_MIN_GAP } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
-import { planFormationRange, withFormationAdded, withFormationRemoved } from "../cv/planFormationRange";
+import { buildFormationTimeline } from "../cv/formationTimeline";
+import { planFormationRange, planOrderSwap, withFormationAdded } from "../cv/planFormationRange";
 
 export interface AnalysisTicket {
   sourceRevision: number;
@@ -129,8 +130,7 @@ type ChoreographyAction =
   | { type: "APPLY_EDIT_PATCH"; payload: EditablePatch }
   | { type: "ADD_FORMATION"; payload: Formation }
   /** 按时间插入一个队形；离已有队形不到 FORMATION_MIN_GAP 秒时不插入。 */
-  /** shorten：前面那个队形同时改成从 start 到 end，给新来的让出时间（planAddedFormation 定的）。 */
-  | { type: "INSERT_FORMATION"; payload: Formation; shorten?: { formationId: string; start: number; end: number } }
+  | { type: "INSERT_FORMATION"; payload: Formation }
   | { type: "RENAME_FORMATION"; payload: { formationId: string; name: string } }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
   /**
@@ -147,7 +147,8 @@ type ChoreographyAction =
   /** 采用后改号（对调 / 补点名）：换掉采用的分析（逐帧编号已改），作品里的队形和过渡按给定的来；可撤销。 */
   | { type: "APPLY_IDENTITY_CORRECTION"; payload: { analysis: AutoFormationAnalysisRun; formations: Formation[]; transitions: FormationTransition[] } }
   /** 改一个队形从几秒到几秒（能不能改先用 formationRangeProblem 查，查不过的这里不收）。 */
-  | { type: "SET_FORMATION_RANGE"; payload: { formationId: string; startTime: number; endTime: number } }
+  /** swapOrder：那一段正被紧挨着的手工队形占着，两个对调先后（页面先问过人，见 planOrderSwap）。 */
+  | { type: "SET_FORMATION_RANGE"; payload: { formationId: string; startTime: number; endTime: number }; swapOrder?: boolean }
   | { type: "RENAME_DANCER"; payload: { dancerId: number; name: string } }
   | { type: "SET_DANCER_COLOR"; payload: { dancerId: number; color: string } }
   | { type: "SET_DANCER_COLORS"; payload: { dancerIds: number[]; color: string } }
@@ -371,8 +372,8 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       // 站位是照旁边那个队形复制的，认得出形状的当场就把形状记上：不然一模一样的两个，一个叫「圆形」，一个叫「新加」（盲审第八轮复查）。
       const added = action.payload.shape === undefined && ADDED_FORMATION_NAME.test(action.payload.name)
         ? withShapeOfDancers(action.payload, action.payload.dancers) : action.payload;
-      // 前一个队形让出一点时间，和加队形是同一步：撤销一次，两件一起回去。
-      const formations = withFormationAdded(existing, added, action.shorten);
+      const formations = withFormationAdded(existing, added,
+        buildFormationTimeline(existing, state.autoAnalysis?.segments, state.videoInfo?.duration ?? state.videoMetadata?.duration));
       return withFormationEditHistory(state, {
         choreography: { ...state.choreography, formations },
         formationTransitions: transitionsFromNeighbours(state.formationTransitions, formations),
@@ -391,7 +392,7 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       });
     }
     case "SET_FORMATION_RANGE": {
-      const plan = planFormationRange(state.choreography.formations, state.autoAnalysis?.segments,
+      const plan = (action.swapOrder ? planOrderSwap : planFormationRange)(state.choreography.formations, state.autoAnalysis?.segments,
         state.videoInfo?.duration ?? state.videoMetadata?.duration, action.payload);
       if (!plan) return state;
       const { formationId } = action.payload;
@@ -538,7 +539,7 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       });
     }
     case "DELETE_FORMATION": {
-      const filtered = withFormationRemoved(state.choreography.formations, action.payload);
+      const filtered = state.choreography.formations.filter((formation) => formation.formationId !== action.payload);
       const nextSelected =
         state.selectedFormationId === action.payload
           ? filtered.length > 0
