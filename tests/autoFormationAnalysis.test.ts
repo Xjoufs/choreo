@@ -2,7 +2,8 @@ import {
   buildAutoFormationAnalysisRun,
   type BuildAutoFormationAnalysisOptions,
 } from "../src/cv/autoFormationAnalysis";
-import type { NativePoseFrameDetection } from "../src/types/nativePose";
+import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_SLOT_THRESHOLD } from "../src/cv/identityFrames";
+import { MAX_EXPECTED_PEOPLE, type NativePoseFrameDetection, type NativePosePerson } from "../src/types/nativePose";
 
 // 队形生成器只服务离线身份路径：每个检测已带编号（targetDancerId），分段由站定段（frameMotion.hold）决定。
 
@@ -105,11 +106,44 @@ assertEqual(missing.targetCoverage?.usableFrameCount, 3, "coverage counts the th
 const gap = run([frame(0, LINE), frame(1, LINE), frame(4, LINE), frame(5, LINE)], { 0: 0, 1: 0, 4: 0, 5: 0 }, { minStableSeconds: 1 });
 assertEqual(gap.formations.length, 2, "a missing stretch of samples breaks the hold");
 
-// 身份置信度低于槽位门槛的人这一帧不放；补号（0.6）照样放。
-const guessed = run([0, 1, 2].map((t) => frame(t, LINE, [1, 0.6, 1])), { 0: 0, 1: 0, 2: 0 });
+// 身份置信度低于门槛的人这一帧不放；补号（0.6）照样放。
+assert(GUESSED_IDENTITY_CONFIDENCE >= IDENTITY_SLOT_THRESHOLD, "a dancer numbered by elimination clears the identity gate");
+const guessed = run([0, 1, 2].map((t) => frame(t, LINE, [1, GUESSED_IDENTITY_CONFIDENCE, 1])), { 0: 0, 1: 0, 2: 0 });
 assertEqual(guessed.formations.length, 1, "a guessed dancer (0.6) still fills the slot");
 const doubtful = run([0, 1, 2].map((t) => frame(t, LINE, [1, 0.5, 1])), { 0: 0, 1: 0, 2: 0 });
 assertEqual(doubtful.formations.length, 0, "a dancer below the slot gate leaves the frames unusable");
+
+// 一个编号恰好一个可靠的人才算；重复的、分数低的、差一点到门槛的、丢了的、标了需复核的都当这一帧没有他。
+// 但丢了的（lost）或框坏掉的那一份不算重复，不影响另一份。
+const HOLD = { 0: 0, 1: 0, 2: 0 };
+/** 2 号换成 overrides 之后的几份，其余两人照常；返回 2 号可用的帧数（3 帧都一样，所以是 0 或 3）。 */
+function usableWithSecond(overrides: Array<Partial<NativePosePerson>>, extra: Partial<BuildAutoFormationAnalysisOptions> = {}) {
+  return run([0, 1, 2].map((t) => {
+    const base = frame(t, LINE);
+    const [first, second, third] = base.persons;
+    return { ...base, persons: [third, ...overrides.map((item) => ({ ...second, ...item })), first] };
+  }), HOLD, extra).targetCoverage?.usableFrameCount;
+}
+assertEqual(usableWithSecond([{}]), 3, "persons in any order each fill their own number");
+assertEqual(usableWithSecond([{}, { trackId: "other" }]), 0, "a duplicated number is not guessed");
+assertEqual(usableWithSecond([{ confidence: 0.4 }]), 0, "a weak detection leaves the number empty");
+assertEqual(usableWithSecond([{ confidence: 0.4 }], { targetMinimumConfidence: 0.3 }), 3, "the score floor is configurable");
+assertEqual(usableWithSecond([{ identityConfidence: IDENTITY_SLOT_THRESHOLD - 0.01 }]), 0, "just below the identity gate");
+assertEqual(usableWithSecond([{ trackingState: "lost" }]), 0, "a lost dancer leaves the number empty");
+assertEqual(usableWithSecond([{ needsReview: true }]), 0, "a dancer flagged for review leaves the number empty");
+assertEqual(usableWithSecond([{}, { trackingState: "lost" }]), 3, "a lost duplicate does not empty the number");
+assertEqual(usableWithSecond([{}, { bbox: { x1: NaN, y1: 0, x2: 1, y2: 1 } }]), 3, "a duplicate without a usable box does not empty the number");
+
+// 落点：脚点可用就用脚点；没有就用框底中点并标成前后不确定，分数低于 0.5 的也标。
+const secondOf = (overrides: Partial<NativePosePerson>) => run([0, 1, 2].map((t) => {
+  const base = frame(t, LINE);
+  return { ...base, persons: base.persons.map((person) => person.targetDancerId === 2 ? { ...person, ...overrides } : person) };
+}), HOLD, { targetMinimumConfidence: 0.3 }).formations[0].dancers[1];
+assertEqual(secondOf({}).depthUncertain, false, "a confident foot point is certain");
+assertEqual(secondOf({ confidence: 0.4 }).depthUncertain, true, "a weak detection is uncertain");
+const fromBox = secondOf({ footPoint: { x: NaN, y: NaN } });
+assertEqual(fromBox.depthUncertain, true, "a position taken from the box bottom is uncertain");
+assertEqual(`${fromBox.x},${fromBox.y}`, `${secondOf({}).x},${secondOf({}).y}`, "the box bottom centre stands in for the foot point");
 
 // 允许缺几个人时，缺的人停在上一次的位置并标成不确定。
 const held = run(
@@ -122,10 +156,15 @@ assertEqual(held.targetCoverage?.heldFrameCount, 1, "one frame relied on a held 
 assert(held.formations[0].dancers.every((dancer) => Number.isFinite(dancer.x)), "held dancer still has a position");
 
 // 人数范围：1–15。
-for (const people of [0, 16]) {
+assertEqual(MAX_EXPECTED_PEOPLE, 15, "people limit");
+for (const people of [0, 1.5, MAX_EXPECTED_PEOPLE + 1]) {
   let threw = false;
   try { run([frame(0, LINE)], { 0: 0 }, { expectedPeople: people }); } catch { threw = true; }
   assert(threw, `expectedPeople ${people} is rejected`);
 }
+
+const crowd = Array.from({ length: MAX_EXPECTED_PEOPLE }, (_, index): [number, number] => [(index + 1) / 16, 0.8]);
+const full = run([0, 1, 2].map((t) => frame(t, crowd)), HOLD, { expectedPeople: MAX_EXPECTED_PEOPLE });
+assertEqual(full.formations[0].dancers[14].trackId, "dancer-15", "the highest number gets its own detection");
 
 console.log("autoFormationAnalysis tests passed");

@@ -1,6 +1,6 @@
 # 第 4 步 · 切队形
 
-代码：`src/cv/identityFrames.ts` → `src/cv/holdSegmentation.ts`、`src/cv/unidentifiedHolds.ts`。找出大家都站定不动的时段（hold），每帧给出所属时段、来源 `standing / loose / stack` 和稳度 `calmness`。
+代码：`src/cv/identityFrames.ts` → `src/cv/holdSegmentation.ts`、`src/cv/unidentifiedHolds.ts`。找出大家都站定不动的时段（hold），每帧给出所属时段、来源 `standing / loose / stack` 和稳度 `calmness`。 两个时刻的画面站位怎么比（中位脚点、去掉整体平移后的差、换左右）在 `src/cv/groupLayout.ts`；一段站定里每个人的前后深度怎么量在 `src/cv/segmentDepth.ts`。
 
 所有门限按「人高 + 秒」归一，换视频、换远近都一样。切段只用脚点；左右站位第 5 步再换成髋中点。
 

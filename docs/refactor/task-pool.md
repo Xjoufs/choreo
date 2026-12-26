@@ -76,7 +76,7 @@
 
 这些都在主线要改的文件里，现在动只会制造冲突：
 
-- 已经做完、放在另一个 PR 里的识别算法文件重排（分支 `claude/project-thread-er3hhr-cv-reorg`）：主线做完后决定合不合。主线如果大改了这些文件，那个 PR 要照着重做，不要硬合。
+- 这个分支（`claude/project-thread-er3hhr-cv-reorg`）上的识别算法文件重排：主线做完后决定合不合。主线如果大改了这些文件，那个 PR 要照着重做，不要硬合。
 - `holdSegmentation.ts` 按通道拆开（hold-channels-split）。
 - 时间线和路线里重复的规则（timeline-move-duplication、timeline-trajectory-shared-rules）。
 - 舞台坐标的取整、限幅、单应矩阵准备（stage-coordinate-primitives）。

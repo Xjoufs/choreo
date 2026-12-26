@@ -1,59 +1,35 @@
-import type { StageCalibration } from "../types";
+import type { StageCalibration, StagePoint } from "../types";
 import type {
   Formation,
   FormationDancer,
   FormationReviewReason,
 } from "../types/formation";
-import type {
-  AutoFormationAnalysisRun,
-  AutoFormationHoldSource,
-  AutoFormationSegment,
-  FormationTransition,
-  IdentityRunMeta,
-  NativePoseFrameDetection,
-  NativePoseAnalysisDiagnostics,
-  NativePosePerson,
-  NativePosePoint,
+import {
+  MAX_EXPECTED_PEOPLE,
+  type AutoFormationAnalysisRun,
+  type AutoFormationHoldSource,
+  type AutoFormationSegment,
+  type FormationTransition,
+  type IdentityRunMeta,
+  type NativePoseFrameDetection,
+  type NativePoseAnalysisDiagnostics,
+  type NativePosePerson,
+  type NativePosePoint,
 } from "../types/nativePose";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { KEYPOINT_MIN_SCORE, estimatedHeightOf } from "./bodyPoints";
-import { calibratedStageProjection, videoToStagePoint } from "../utils/stageCoords";
-import { estimateGroundPlane, groundDepths, groundPosition, groundToStage, type GroundPlane } from "./groundPlane";
-import { RELATIVE_ROW_GAP, ROW_ERROR_K, rowStructureOf, type RegularizeRowOptions } from "./formationShape";
-import {
-  CROUCH_RATIO,
-  crouchedStandingHeight,
-  DEPTH_WEIGHT,
-  FRESH_HELD_SECONDS,
-  HEIGHT_DEPTH_DISAGREE_LIMIT,
-  crouchedDancers,
-  depthNormHeightOf,
-  estimateFootDepthError,
-  frameMotionOf,
-  hasOrderSwap,
-  maxFreshHeldDancersFor,
-  referenceHeights,
-  relativeDepths,
-  segmentDancerDepthErrors,
-  smoothFootPoints,
-  stableBoxHeightDepths,
-  type FrameMotion,
-  type ReferenceHeights,
-} from "./holdSegmentation";
-import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, OVERLAP_FOOT_THRESHOLD, foregroundOverlapOf, occludedDancers, overlappedDancers } from "./identityFrames";
-import {
-  buildStableDancerFrames,
-  MAX_EXPECTED_PEOPLE,
-  type StableDancerDetection,
-  type StableDancerInputFrame,
-} from "./stableDancerSlots";
+import { FRESH_HELD_SECONDS, maxFreshHeldDancersFor, type FrameMotion } from "./holdSegmentation";
+import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, IDENTITY_SLOT_THRESHOLD, foregroundOverlapOf, occludedDancers, overlappedDancers } from "./identityFrames";
+import { alignToAnchors, enoughCleanSamples, pickRepairSamples } from "./overlapRepair";
+import { stageProjectorOf, type StageProjector } from "./stageProjector";
 import { median, round2, round3 } from "../utils/collections";
+import { crouchedDancers, referenceHeights, type ReferenceHeights } from "./groupLayout";
+import { cleanDepthFramesForSegment, POSITION_FALLBACK_MAX_FRAMES, REP_EDGE_MARGIN_SECONDS } from "./segmentDepth";
 
 /** 算站位时围绕代表时刻前后取干净帧的窗口半径（秒，设计稿第三节）。 */
 const POSITION_WINDOW_SECONDS = 0.5;
 /** 站位子窗口内至少这么多帧才直接用窗口，不足时按稳度分取至多 POSITION_FALLBACK_MAX_FRAMES 帧。 */
 const POSITION_MIN_WINDOW_FRAMES = 3;
-const POSITION_FALLBACK_MAX_FRAMES = 5;
 
 /**
  * 代表帧候选的 ±0.5 秒框高变化率上限（人高 / 秒，派活单 D2）。
@@ -61,8 +37,6 @@ const POSITION_FALLBACK_MAX_FRAMES = 5;
  * 而 f20（152.0–154.6s）起身途中帧为 0.245–0.638（站直后回落到 0.045–0.126）。
  */
 export const REP_HEIGHT_CHANGE_RATE_LIMIT = 0.20;
-/** 代表帧离段首尾的最小距离（秒，派活单 D2）：避免踩在刚到位或即将离开的边缘帧。 */
-export const REP_EDGE_MARGIN_SECONDS = 0.3;
 /**
  * 排法站定段（整组来回摆，见 holdSegmentation.ts addSwayHolds）的代表帧离边规则（设计稿 20-design.md，2026-12-01）：
  * 离段首尾 ≥ max(SWAY_REP_EDGE_MIN_SECONDS, 段长 × SWAY_REP_EDGE_SHARE)，在这个范围里挑站直（全员中位姿态比 ≥ SWAY_REP_UPRIGHT_RATIO）、稳的帧。
@@ -71,81 +45,6 @@ export const REP_EDGE_MARGIN_SECONDS = 0.3;
 export const SWAY_REP_EDGE_MIN_SECONDS = 0.5;
 export const SWAY_REP_EDGE_SHARE = 0.15;
 const SWAY_REP_UPRIGHT_RATIO = 0.85;
-
-/**
- * 合并相邻几乎相同队形的五道锁门限（设计稿第四节 + R-04 / R-11 + 派活单 E）。
- * 标定（contemporary-piece.dance）：
- * - 站位残差门限：去掉两段间整体平移（各舞者位移中位数）后，真重复邻段（如 f14/f15）舞台残差均距 3.70 ≤ 6.5、
- *   单人最大 8.79 ≤ 10，画面去平移残差 layout = 0.133 ≤ 0.25、worst = 0.371 ≤ 0.50；
- *   真正换了队形的紧邻段去平移后残差均距仍 ≥ 6.16 且单人最大 ≥ 11.68（或触发 order / rows 锁）。
- * - 整体平移上限：只放过“全体往前或往旁边挪了一点”——f14/f15（[91.9–94.5s] → [95.4–97.5s]）全体前移约 19–25 px，
- *   舞台中位平移 10.80 单位（< 15）、画面加权中位平移 0.349 人高（< 0.50）；
- *   按样本透视比例，15 舞台单位前后平移约合 0.485 加权人高，且 0.50 人高约等于横向半个身位（而整排走开 0.75 人高的
- *   真实换位仍会被拦下）；超过上限按不同队形处理。
- */
-export const MERGE_NEIGHBOUR_MAX_GAP_SECONDS = 3;
-export const MERGE_NEIGHBOUR_STAGE_MEAN_LIMIT = 6.5;
-export const MERGE_NEIGHBOUR_STAGE_MAX_LIMIT = 10;
-export const MERGE_NEIGHBOUR_STAGE_SHIFT_LIMIT = 15;
-export const MERGE_NEIGHBOUR_IMAGE_LAYOUT_LIMIT = 0.25;
-export const MERGE_NEIGHBOUR_IMAGE_WORST_LIMIT = 0.5;
-export const MERGE_NEIGHBOUR_IMAGE_SHIFT_LIMIT = 0.5;
-
-/**
- * 排法不变就合并（2026-12-01，ITZY 问题 2，主人拍板「站位一样、中间左右顺序一直没变，隔得久也合并」）：
- * 两段代表时刻 ±0.5 秒的左右顺序相同、两段之间每 0.5 秒取的 1 秒中位左右顺序都和它一样时，放宽 gap 锁、stage 锁里「去平移后残差大」的部分（整体平移仍限 15）和多排之间差 1 排的 rows 锁。
- * order / stack / image 锁和一排 ↔ 多排的 rows 锁不放宽（test2-b 的 V ↔ 跪姿前 3 后 2、前 3 后 2 ↔ 一排靠 image / rows 锁拦住）。
- * - ARRANGEMENT_ORDER_WINDOW_SECONDS：算左右顺序时每人脚点 x 取中位数的窗口（秒），与副方案诊断口径一致；
- * - ARRANGEMENT_ORDER_STEP_SECONDS：两段之间检查左右顺序的步长（秒）；
- * - ARRANGEMENT_MIN_SAMPLES：窗口里每人至少这么多个样本才算进顺序（每秒 1 帧时凑不够，不放宽，低采样率维持原样）。
- * 数据（itzy.dance）：19.9/24.3 秒两段只差 rows 锁（1 号前后差约 6 像素就从 2-1-2 翻成前 2 后 3）；168.9/177.7 秒两段被
- * gap（6.6 秒）与 stage 锁拦住，中间 169.5–176 秒 1 秒中位顺序一直是 13254。
- */
-const ARRANGEMENT_ORDER_WINDOW_SECONDS = 1;
-const ARRANGEMENT_ORDER_STEP_SECONDS = 0.5;
-const ARRANGEMENT_MIN_SAMPLES = 3;
-/**
- * 第 2 轮收尾 F6：排法不变就合并（sameArrangementThrough）时，中间有几个窗口里一个人认不出来（没编号、排除法也没补上），
- * 那几个窗口的左右顺序串少了他。只要缺的始终是同一个人、其余人的顺序和两头一样、连着不超过这么多个窗口（步长 0.5 秒，
- * 约 1.5 秒的认人空档），就当排法没变。只是不因短的认人空档拆段，不补号（排除法的防误补门槛不动）。
- * 例：未命名编舞(1)（Ditto）72.4–84.8 前 3 后 2：1 号 76.0–77.2 秒站在 5 号身后、只露出一半，框分数 0.67–0.85（门槛 0.8）、
- * 76.5–76.7 秒连框都没有，排除法不补；原来中间两个窗口少了 1 号，拆成 72.4–75.3、79.9–84.8 两张一样的前 3 后 2。
- */
-const ARRANGEMENT_IDENTITY_GAP_MAX_WINDOWS = 3;
-/** 放宽 rows 锁时两段排数最多差几排（2-1-2 ↔ 2-3 可以，一排 ↔ 多排永远不行）。 */
-const ARRANGEMENT_MAX_ROW_COUNT_DIFF = 1;
-/**
- * A2 + A3（派活单 A）：相邻同站位段直接合并。两段间隔 ≤ ADJACENT_MERGE_MAX_GAP_SECONDS、中间左右顺序一路不变（sameArrangementThrough）、
- * 没人换前后排（每人两段的相对深度差，各段先减去全员中位数，≤ min(ADJACENT_MERGE_MAX_DEPTH_DIFF, ROW_ERROR_K × 两段测量误差的合成)）时，
- * rows 锁（含一排 ↔ 多排）和 stage 锁里「去平移后残差大」的部分都不拦（整组平移超过 MERGE_NEIGHBOUR_STAGE_SHIFT_LIMIT 仍拦）。
- */
-const ADJACENT_MERGE_MAX_GAP_SECONDS = 0.3;
-/**
- * 每人相对深度差的硬上限。派活单写的是 0.035（静态分排底限 RELATIVE_ROW_GAP.min），实测 0.035 并不上主人要并的两处，所以放到 0.045：
- * - 要并（未命名编舞(5)）：卡 9 → 10（92.3–93.8 → 93.9–99.0）最大 0.0395（5 号），卡 15 → 16 前半（146.6–151.5 → 151.6–153.8）最大 0.0365（5 号）；
- * - 不该并、靠这条上限拦住的（噪声上限都更大）：studio-10 50.4–52.5 倒 V → 52.6–55.3 前 1 中 2 后 2 为 0.0551（5 号，噪声上限 0.131）、
- *   23.3–27.0 → 27.1–29.3 为 0.0694（3 号）；本文件单测「5 号后撤 0.056 人高」。
- * 余量小（0.0395 / 0.0551），以后有新视频先看这一项。
- */
-const ADJACENT_MERGE_MAX_DEPTH_DIFF = 0.045;
-/**
- * 返工 1（审查 M1）：放宽只放宽左右方向。两段去整体平移后，每人画面前后残差（按人高、乘 DEPTH_WEIGHT）仍要 ≤ 0.3
- * （单人前后约 0.06 人高），否则就是有人进出了一排（合成例「3 号从后排走到两排中间」0.375、「中间的人再往前 0.08 人高变箭头」0.40）。
- * 返工 2（审查第 2 轮建议 3）改用两段代表时刻 ±0.5 秒的中位脚点（windowDepthResidual），看不到的人用舞台 y 残差兜底。
- * 实测要合并的：itzy 19.9/24.3 为 0.15、itzy 167.0/174.6 为 0.24、test2-b 174.21/176.83 为 0.19、
- * 未命名编舞(1) 73.82/80.33 为 0.26（Fable 按数据确认同一站法；0.25 时被拆开，84.13 秒丢了「前 3 后 2」）；
- * 不该合并的：上面两个合成例，studio-10 175.7/178.5（收拢进结尾造型）0.35。
- * 没用舞台格做主判据：舞台 y 在远处放大很多，要合并的 test2-b 25/26 舞台前后残差就有 10.3 格，比要拦的合成例（11 格）只小一点。
- */
-const ARRANGEMENT_MAX_IMAGE_DEPTH_RESIDUAL = 0.3;
-/**
- * 注意（审查第 3 轮 B2）：0.3 是按现有样本凑出来的，两边余量都小（要合并的最大 0.26，不该合并的最小 0.35）；
- * 机位高、镜头远时半排在画面里可能只有约 0.06 人高。以后有新视频，先把这一项拿出来看。
- *
- * 代表时刻 ±0.5 秒里看不到的人，用舞台 y 残差兜底的上限（格）。返工 3（审查第 3 轮 B3）从单人上限 10 收到分排深度口径 6.5：
- * M1 合成例里 3 号走进中间排的舞台前后残差是 11 格，比 10 只大一点；test2-b 25/26 被挡的 1 号兜底值只有 1.9 格。
- */
-const ARRANGEMENT_MAX_MISSING_STAGE_DEPTH = 6.5;
 
 export interface BuildAutoFormationAnalysisOptions {
   frames: NativePoseFrameDetection[];
@@ -181,7 +80,7 @@ export interface BuildAutoFormationAnalysisOptions {
    * 每个抽样帧的动静（按时间戳查）：hold 是它所属的站定段编号，同一个编号的连续帧算一个队形；
    * null（或查不到）表示在换位，不进任何队形；calmness 越小越稳，队形的代表画面取段内最稳的一帧。
    */
-  frameMotion: (timestamp: number) => { hold: number | null; calmness: number; loose?: boolean; stack?: boolean; sway?: boolean; standing?: boolean; heightChangeRate?: number } | undefined;
+  frameMotion: (timestamp: number) => FrameMotion | undefined;
   /**
    * 派活单 B2：逐帧舞台坐标的左右取哪个点。"body"（缺省）：两髋中点，髋不可信用两踝中点，都不可信用脚点（stagePositionX）；
    * "foot"：脚点（支撑脚，派活单 A 及以前的口径）。切段不看这个；合并相邻段（站位锁、挑代表段认形状）用 "foot" 那一份，
@@ -242,18 +141,12 @@ interface TrackedFrame {
   needsReview: boolean;
 }
 
-interface Candidate {
-  point: NativePosePoint;
-  confidence: number;
-  source: "foot" | "bbox" | "keypoint";
-  trackId: string;
-  trackingState: NativePosePerson["trackingState"];
-  identityConfidence: number;
-  needsReview: boolean;
-}
-
-interface StableCandidate extends StableDancerDetection {
-  source: Candidate["source"];
+/** 一帧里的一个人和他的落点。 */
+interface PlacedPerson {
+  person: NativePosePerson;
+  stage: StagePoint;
+  /** 落点来自脚点；否则是框底中点，前后只是估计。 */
+  fromFoot: boolean;
 }
 
 export function buildAutoFormationAnalysisRun(
@@ -263,13 +156,10 @@ export function buildAutoFormationAnalysisRun(
     throw new Error(`Native auto-formation analysis supports an integer dancer count from 1 to ${MAX_EXPECTED_PEOPLE}.`);
   }
   const expectedPeople = options.expectedPeople;
-  // 手动校准优先；没有校准就从舞者自己估计地面透视；估计不出来（样本太少）才退回按画面比例。
-  const ground = options.calibration?.calibrated ? null : estimateGroundPlane(options.groundFrames ?? options.frames);
   const trackedFrames = buildTrackedFrames({
     frames: options.frames,
     expectedPeople,
-    calibration: options.calibration,
-    ground,
+    projector: stageProjectorOf(options.calibration, options.groundFrames ?? options.frames),
     targetMinimumConfidence: options.targetMinimumConfidence,
     maxHeldDancers: options.maxHeldDancers,
     clampToStage: options.clampToStage,
@@ -291,19 +181,6 @@ export function buildAutoFormationAnalysisRun(
   rejectedTimes.push(...(options.nativeDiagnostics?.frameExtractionFailures.map((failure) => failure.requestedTimestamp) ?? []));
   const missingSampleCount = trackedFrames.reduce((count, frame, index) => count + (index === 0 ? 0 :
     Math.max(0, Math.round((frame.timestamp - trackedFrames[index - 1].timestamp) * options.sampleFps) - 1)), 0);
-
-  const formations = segments.map((segment, index): Formation => ({
-    formationId: segment.linkedFormationId,
-    name: `Formation ${index + 1}`,
-    videoTime: segment.representativeTime,
-    dancers: segment.dancers,
-    isAIGenerated: true,
-    isManuallyEdited: false,
-    needsReview: segment.needsReview,
-    ...(segment.reviewReasons && segment.reviewReasons.length > 0
-      ? { reviewReasons: segment.reviewReasons }
-      : {}),
-  }));
 
   return {
     engine: options.engine,
@@ -335,362 +212,11 @@ export function buildAutoFormationAnalysisRun(
       : {}),
     frames: [...options.frames].sort((a, b) => a.timestamp - b.timestamp),
     segments,
-    formations,
+    formations: formationsOfSegments(segments),
     formationTransitions: buildFormationTransitions(segments).filter((transition) =>
       trackedFrames.filter((frame) => frame.timestamp >= transition.startTime && frame.timestamp <= transition.endTime)
         .every((frame, index, frames) => !frame.needsReview &&
           (index === 0 || frame.timestamp - frames[index - 1].timestamp <= 1.5 / options.sampleFps))),
-  };
-}
-
-export type NeighbourMergeLock = "stack" | "gap" | "stage" | "image" | "order" | "rows";
-
-export interface MergeSimilarNeighboursOptions {
-  /** 合并后再按此上限截断队形数量（R-11）。不传则不截断。 */
-  maxFormations?: number;
-  /** 可选复用已算好的 frameMotionOf 结果，避免重复计算。 */
-  motion?: Map<number, FrameMotion>;
-  /** 可选舞台校准信息；有手动校准时第 5 道锁不走地面透视估算。 */
-  calibration?: StageCalibration | null;
-  /**
-   * 可选：这一段单独认形状的结果（标准队形模板编号，认不出为 "free"）。给了就用于合并选胜者：
-   * 能认出确定形状的段优先于认不出的（返工 1，看图：studio-08 22.2 秒合并后从「菱形」变成「自由」）。
-   */
-  shapeOf?: (segment: AutoFormationSegment) => string | undefined;
-}
-
-interface NeighbourMergeContext {
-  sortedFrames: NativePoseFrameDetection[];
-  tall: ReferenceHeights;
-  smoothed: Map<NativePoseFrameDetection, Map<number, NativePosePoint>>;
-  ground: GroundPlane | null;
-  videoDepthError: number;
-}
-
-function nearestPoseFrame(
-  sortedFrames: NativePoseFrameDetection[],
-  timestamp: number,
-): NativePoseFrameDetection | undefined {
-  let best: NativePoseFrameDetection | undefined;
-  let bestDiff = Infinity;
-  for (const frame of sortedFrames) {
-    const diff = Math.abs(frame.timestamp - timestamp);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      best = frame;
-    }
-  }
-  return best && bestDiff <= 0.05 + 1e-6 ? best : undefined;
-}
-
-/**
- * 算分排深度（relativeDepths / groundDepths）用的帧筛选（C-07）：
- * 1. 在 positionFrameTimestamps（回退 sourceFrameTimestamps）内按舞者剔除被挡 / 蹲下 / lost 的样本；
- * 2. 若某舞者在窗口内全部样本被剔除，先尝试用同段 sourceFrameTimestamps 里离代表时刻最近的干净帧补位，
- *    全段仍无干净帧则回退保留该舞者在窗口内的原始检测样本。
- */
-export function cleanDepthFramesForSegment(
-  sortedFrames: NativePoseFrameDetection[],
-  segment: Pick<AutoFormationSegment, "positionFrameTimestamps" | "sourceFrameTimestamps" | "representativeTime"> & {
-    dancers?: ReadonlyArray<Pick<FormationDancer, "id">>;
-  },
-  tall: ReferenceHeights,
-): { frames: NativePoseFrameDetection[]; timestamps: number[] } {
-  const primaryTs = Array.isArray(segment.positionFrameTimestamps) && segment.positionFrameTimestamps.length > 0
-    ? segment.positionFrameTimestamps
-    : segment.sourceFrameTimestamps;
-  const matches = (tsList: number[], timestamp: number) =>
-    tsList.some((time) => Math.abs(time - timestamp) < 0.02);
-  const windowFrames = sortedFrames.filter((frame) => matches(primaryTs, frame.timestamp));
-  if (windowFrames.length === 0) return { frames: [], timestamps: primaryTs };
-
-  const windowMeta = windowFrames.map((frame) => ({
-    frame,
-    occluded: occludedDancers(frame),
-    crouched: crouchedDancers(frame, tall.get(frame)),
-  }));
-
-  // D-04：先把 segment.dancers 的全部编号加入 allIds，避免子窗口内完全缺框的舞者漏走同段补帧。
-  const allIds = new Set<number>();
-  for (const dancer of segment.dancers ?? []) {
-    allIds.add(dancer.id);
-  }
-  const cleanIdsInWindow = new Set<number>();
-  const nonLostIdsInWindow = new Set<number>();
-  for (const { frame, occluded, crouched } of windowMeta) {
-    for (const person of frame.persons) {
-      const id = person.targetDancerId;
-      if (id === undefined) continue;
-      allIds.add(id);
-      if (person.trackingState !== "lost") {
-        nonLostIdsInWindow.add(id);
-        if (!occluded.has(id) && !crouched.has(id)) cleanIdsInWindow.add(id);
-      }
-    }
-  }
-
-  const missingCleanIds = [...allIds].filter((id) => !cleanIdsInWindow.has(id));
-  const fallbackPersonByFrame = new Map<NativePoseFrameDetection, Set<number>>();
-  const repairedFromSegment = new Set<number>();
-  if (missingCleanIds.length > 0 && Array.isArray(segment.sourceFrameTimestamps) && segment.sourceFrameTimestamps.length > 0) {
-    const sourceFrames = sortedFrames.filter(
-      (frame) => matches(segment.sourceFrameTimestamps, frame.timestamp) && !windowFrames.includes(frame),
-    );
-    if (sourceFrames.length > 0) {
-      const sourceMeta = sourceFrames.map((frame) => ({
-        frame,
-        occluded: occludedDancers(frame),
-        crouched: crouchedDancers(frame, tall.get(frame)),
-      }));
-      for (const id of missingCleanIds) {
-        const cleanElsewhere = sourceMeta
-          .filter(({ frame, occluded, crouched }) =>
-            !occluded.has(id) && !crouched.has(id) &&
-            frame.persons.some((person) => person.targetDancerId === id && person.trackingState !== "lost"))
-          .sort((a, b) =>
-            Math.abs(a.frame.timestamp - segment.representativeTime) -
-            Math.abs(b.frame.timestamp - segment.representativeTime))
-          .slice(0, POSITION_FALLBACK_MAX_FRAMES);
-        if (cleanElsewhere.length > 0) {
-          repairedFromSegment.add(id);
-          for (const { frame } of cleanElsewhere) {
-            const set = fallbackPersonByFrame.get(frame) ?? new Set<number>();
-            set.add(id);
-            fallbackPersonByFrame.set(frame, set);
-          }
-        }
-      }
-    }
-  }
-
-  const outFrames: NativePoseFrameDetection[] = [];
-  const outTimestamps: number[] = [];
-  for (const { frame, occluded, crouched } of windowMeta) {
-    const persons = frame.persons.filter((person) => {
-      const id = person.targetDancerId;
-      if (id === undefined) return false;
-      if (cleanIdsInWindow.has(id)) {
-        return person.trackingState !== "lost" && !occluded.has(id) && !crouched.has(id);
-      }
-      if (repairedFromSegment.has(id)) return false;
-      return nonLostIdsInWindow.has(id) ? person.trackingState !== "lost" : true;
-    });
-    if (persons.length > 0) {
-      outFrames.push({ ...frame, persons });
-      outTimestamps.push(frame.timestamp);
-    }
-  }
-  for (const [frame, ids] of fallbackPersonByFrame) {
-    const persons = frame.persons.filter(
-      (person) => person.targetDancerId !== undefined && ids.has(person.targetDancerId) && person.trackingState !== "lost",
-    );
-    if (persons.length > 0) {
-      outFrames.push({ ...frame, persons });
-      outTimestamps.push(frame.timestamp);
-    }
-  }
-  return { frames: outFrames, timestamps: outTimestamps };
-}
-
-export interface SegmentDepthAnalysis {
-  relDepths: Map<number, number>;
-  groundDepths: Map<number, number>;
-  boxHeights: Map<number, number>;
-  dancerErrors: Map<number, number>;
-  overlappedIds: Set<number>;
-  heightDisagreeIds: Set<number>;
-  rowOptions: RegularizeRowOptions;
-}
-
-/**
- * 派活单 D1.1–D1.3 统一的段级前后深度分析（供 withRegularShapes 与 mergeSimilarNeighbours 第 5 道锁共用）：
- * 1. 先按 cleanDepthFramesForSegment 清洗强遮挡 / 蹲下 / 缺框；
- * 2. 对站位窗口内前景交叠 > OVERLAP_FOOT_THRESHOLD (0.25) 的舞者，优先用同段内部（距段首尾 ≥ 0.3s）
- *    低交叠站直帧做“相对清洁锚点对齐”的脚点修补，并记入 overlappedIds（分排降权）；
- * 3. 提取稳态 25% 分位框高（stableBoxHeightDepths），与脚点深度比对：不一致者标入 heightDisagreeIds（depthUncertain），
- *    框高仅作辅助不单独分排；
- * 4. 计算每位舞者的站定脚点测量误差 dancerErrors，构造 RegularizeRowOptions。
- */
-export function analyzeSegmentDepths(
-  sortedFrames: NativePoseFrameDetection[],
-  segment: Pick<
-    AutoFormationSegment,
-    "startTime" | "endTime" | "representativeTime" | "positionFrameTimestamps" | "sourceFrameTimestamps" | "dancers"
-  >,
-  tall: ReferenceHeights,
-  ground: GroundPlane | null,
-  videoDepthError = 0,
-): SegmentDepthAnalysis {
-  const { frames: cleanFrames, timestamps: cleanTs } = cleanDepthFramesForSegment(sortedFrames, segment, tall);
-  // 派活单 C 第 1 条：全员蹲地时分母用站立身高（crouchedStandingHeight），段内补位的 medH 同一把尺。
-  const relDepths = relativeDepths(cleanFrames, cleanTs, tall);
-  const gDepths = ground ? groundDepths(ground, cleanFrames, cleanTs) : new Map<number, number>();
-
-  const primaryTs = Array.isArray(segment.positionFrameTimestamps) && segment.positionFrameTimestamps.length > 0
-    ? segment.positionFrameTimestamps
-    : segment.sourceFrameTimestamps;
-  const posFrames = sortedFrames.filter((frame) =>
-    primaryTs.some((time) => Math.abs(time - frame.timestamp) < 0.02),
-  );
-  const segFrames = sortedFrames.filter(
-    (frame) => frame.timestamp >= segment.startTime - 0.02 && frame.timestamp <= segment.endTime + 0.02,
-  );
-  // B1：和 relativeDepths 同一个「人高」口径（髋到踝 × 2.1，没有关键点时框高），补位算出来的深度才和其余人同一把尺。
-  const medH = (() => {
-    const standing = crouchedStandingHeight(cleanFrames, cleanTs, tall);
-    if (standing !== undefined) return standing;
-    const hs = (cleanFrames.length > 0 ? cleanFrames : posFrames).flatMap((frame) =>
-      frame.persons
-        .filter((p) => p.trackingState !== "lost" && p.bbox)
-        .map((p) => depthNormHeightOf(p))
-        .filter((h) => h > 0),
-    );
-    return hs.length > 0 ? median(hs) : 0;
-  })();
-
-  const overlappedIds = new Set<number>();
-  if (medH > 0 && posFrames.length > 0) {
-    // 先找出站位窗口内干净、低交叠的锚点舞者，用于把同段其他时刻补来的 y2 对齐到当前窗口（避免混入整组前后微移）。
-    const cleanAnchorY2 = new Map<number, number>();
-    const cleanAnchorGd = new Map<number, number>();
-    for (const dancer of segment.dancers) {
-      const id = dancer.id;
-      const obs = posFrames.flatMap((frame) => {
-        const person = frame.persons.find((p) => p.targetDancerId === id && p.trackingState !== "lost" && p.bbox);
-        if (!person) return [];
-        const h = person.bbox.y2 - person.bbox.y1;
-        const refH = tall.get(frame)?.get(id) ?? h;
-        const ov = foregroundOverlapOf(person, frame);
-        return h > 0 && refH > 0 ? [{ frame, person, ov, ratio: h / refH }] : [];
-      });
-      const clean = obs.filter((o) => o.ov <= OVERLAP_FOOT_THRESHOLD && o.ratio >= CROUCH_RATIO);
-      if (clean.length >= 2 || (clean.length > 0 && obs.length <= 2)) {
-        cleanAnchorY2.set(id, median(clean.map((o) => o.person.bbox.y2)));
-        if (ground) {
-          cleanAnchorGd.set(
-            id,
-            median(
-              clean.map((o) => {
-                const y = Math.max(o.person.footPoint?.y ?? o.person.bbox.y2, o.person.bbox.y2);
-                const x = o.person.footPoint?.x ?? (o.person.bbox.x1 + o.person.bbox.x2) / 2;
-                return -groundPosition(ground, x, y, o.frame.imageSize.height).z;
-              }),
-            ),
-          );
-        }
-      }
-    }
-
-    for (const dancer of segment.dancers) {
-      const id = dancer.id;
-      if (cleanAnchorY2.has(id)) continue;
-      const posObs = posFrames.flatMap((frame) => {
-        const person = frame.persons.find((p) => p.targetDancerId === id && p.trackingState !== "lost" && p.bbox);
-        if (!person) return [];
-        const h = person.bbox.y2 - person.bbox.y1;
-        const refH = tall.get(frame)?.get(id) ?? h;
-        const ov = foregroundOverlapOf(person, frame);
-        return h > 0 && refH > 0 ? [{ frame, person, ov, ratio: h / refH }] : [];
-      });
-      if (!posObs.some((o) => o.ov > OVERLAP_FOOT_THRESHOLD)) continue;
-      overlappedIds.add(id);
-
-      const interiorClean = segFrames.flatMap((frame) => {
-        if (
-          frame.timestamp < segment.startTime + REP_EDGE_MARGIN_SECONDS - 1e-6 ||
-          frame.timestamp > segment.endTime - REP_EDGE_MARGIN_SECONDS + 1e-6
-        ) {
-          return [];
-        }
-        const person = frame.persons.find((p) => p.targetDancerId === id && p.trackingState !== "lost" && p.bbox);
-        if (!person) return [];
-        const h = person.bbox.y2 - person.bbox.y1;
-        const refH = tall.get(frame)?.get(id) ?? h;
-        const ov = foregroundOverlapOf(person, frame);
-        return h > 0 && refH > 0 && ov <= OVERLAP_FOOT_THRESHOLD && h / refH >= CROUCH_RATIO
-          ? [{ frame, person, ov, ratio: h / refH }]
-          : [];
-      });
-
-      if (interiorClean.length >= 3) {
-        const upright = interiorClean.filter((o) => o.ratio >= 0.85);
-        const pool = upright.length >= 3 ? upright : interiorClean;
-        const picked = [...pool]
-          .sort(
-            (a, b) =>
-              a.ov - b.ov ||
-              Math.abs(a.frame.timestamp - segment.representativeTime) -
-                Math.abs(b.frame.timestamp - segment.representativeTime),
-          )
-          .slice(0, POSITION_FALLBACK_MAX_FRAMES);
-        const anchoredY2 = picked.map((o) => {
-          const shifts: number[] = [];
-          for (const [aid, anchorY] of cleanAnchorY2) {
-            const ap = o.frame.persons.find((p) => p.targetDancerId === aid && p.trackingState !== "lost" && p.bbox);
-            if (ap) shifts.push(anchorY - ap.bbox.y2);
-          }
-          return o.person.bbox.y2 + (shifts.length > 0 ? median(shifts) : 0);
-        });
-        relDepths.set(id, median(anchoredY2) / medH);
-        if (ground) {
-          const anchoredGd = picked.map((o) => {
-            const y = Math.max(o.person.footPoint?.y ?? o.person.bbox.y2, o.person.bbox.y2);
-            const x = o.person.footPoint?.x ?? (o.person.bbox.x1 + o.person.bbox.x2) / 2;
-            const gVal = -groundPosition(ground, x, y, o.frame.imageSize.height).z;
-            const shifts: number[] = [];
-            for (const [aid, anchorG] of cleanAnchorGd) {
-              const ap = o.frame.persons.find((p) => p.targetDancerId === aid && p.trackingState !== "lost" && p.bbox);
-              if (!ap) continue;
-              const ay = Math.max(ap.footPoint?.y ?? ap.bbox.y2, ap.bbox.y2);
-              const ax = ap.footPoint?.x ?? (ap.bbox.x1 + ap.bbox.x2) / 2;
-              shifts.push(anchorG - -groundPosition(ground, ax, ay, o.frame.imageSize.height).z);
-            }
-            return gVal + (shifts.length > 0 ? median(shifts) : 0);
-          });
-          gDepths.set(id, median(anchoredGd));
-        }
-      }
-    }
-  }
-
-  const boxHeights = stableBoxHeightDepths(sortedFrames, primaryTs, tall);
-  const heightDisagreeIds = new Set<number>();
-  // 只在同时具备稳态框高与脚点深度的公共舞者子集上取中位数，避免把「仅前排两人有稳态框高」与「全员 5 人脚点中位数」错配比较；
-  // 且只在稳态框高与脚点深度方向确实矛盾（df * dh <= 0）时标为框高矛盾，防止手臂/头发或地面坡度误差误伤同向站位。
-  const commonHeightIds = [...boxHeights.keys()].filter((id) => relDepths.has(id));
-  if (commonHeightIds.length >= 2) {
-    const medRel = median(commonHeightIds.map((id) => relDepths.get(id)!));
-    const medBoxH = median(commonHeightIds.map((id) => boxHeights.get(id)!));
-    const slope = ground && ground.slope > 0 ? ground.slope : 1;
-    if (medBoxH > 0) {
-      for (const id of commonHeightIds) {
-        const rd = relDepths.get(id)!;
-        const hQ25 = boxHeights.get(id)!;
-        const df = rd - medRel;
-        const dh = (hQ25 - medBoxH) / (slope * medBoxH);
-        if (Math.abs(df - dh) > HEIGHT_DEPTH_DISAGREE_LIMIT && df * dh <= 0) {
-          heightDisagreeIds.add(id);
-        }
-      }
-    }
-  }
-
-  const dancerErrors = segmentDancerDepthErrors(sortedFrames, segment, tall, videoDepthError);
-  const rowOptions: RegularizeRowOptions = {
-    depthError: (point) => dancerErrors.get(point.id),
-    videoDepthError,
-    boxHeight: (point) => boxHeights.get(point.id),
-    isOverlapped: (point) => overlappedIds.has(point.id),
-  };
-
-  return {
-    relDepths,
-    groundDepths: gDepths,
-    boxHeights,
-    dancerErrors,
-    overlappedIds,
-    heightDisagreeIds,
-    rowOptions,
   };
 }
 
@@ -702,8 +228,7 @@ export const UNCLAMPED_STAGE_RANGE: readonly [number, number] = [-50, 150];
  * 让站在标定区外（例如 y < 0 或 x 超出 0–100）的人保持真实投影位置、不被夹成贴边一条线；
  * 存储与显示的原始站位仍由 buildAutoFormationAnalysisRun 夹在 0–100，不改界面。
  *
- * 只还原贴边的那根轴，而且必须和原始站位同一个来源：有手动标定用标定投影，没有才用地面估计
- * （传 calibration = null）。还原值限制在 UNCLAMPED_STAGE_RANGE 内；脚点落在标定地面消失线上
+ * 只还原贴边的那根轴，而且必须和原始站位同一个来源（同一份 calibration 和地面做出来的 projector）。还原值限制在 UNCLAMPED_STAGE_RANGE 内；脚点落在标定地面消失线上
  * 或另一侧的帧不用（审查 45 必须改 2）；还原出来的值如果没有落在贴的那条边外侧，保留原值。
  */
 export function unclampedStagePositionsForSegment(
@@ -712,8 +237,7 @@ export function unclampedStagePositionsForSegment(
     AutoFormationSegment,
     "representativeTime" | "positionFrameTimestamps" | "sourceFrameTimestamps" | "dancers"
   >,
-  calibration: StageCalibration | null,
-  ground: GroundPlane | null,
+  projector: StageProjector,
   rawDancers: ReadonlyArray<Pick<FormationDancer, "id" | "x" | "y">>,
   tall: ReferenceHeights,
   /** B2：左右取哪个点，要和 rawDancers 的来源一致（缺省 "body"）。 */
@@ -725,7 +249,6 @@ export function unclampedStagePositionsForSegment(
   const { frames: cleanFrames } = cleanDepthFramesForSegment(sortedFrames, segment, tall);
   const xsById = new Map<number, number[]>();
   const ysById = new Map<number, number[]>();
-  const useCalibration = Boolean(calibration?.calibrated);
   for (const frame of cleanFrames) {
     if (!(frame.imageSize.width > 0) || !(frame.imageSize.height > 0)) continue;
     for (const person of frame.persons) {
@@ -736,26 +259,12 @@ export function unclampedStagePositionsForSegment(
         person.footPoint?.x ?? (person.bbox.x1 + person.bbox.x2) / 2;
       const fy = person.footPoint?.y ?? person.bbox.y2;
       if (!Number.isFinite(fx) || !Number.isFinite(fy)) continue;
-      let sx: number;
-      let sy: number;
-      if (useCalibration) {
-        const pt = calibratedStageProjection(fx, fy, calibration);
-        if (!pt) continue;
-        sx = pt.x;
-        sy = pt.y;
-      } else if (ground) {
-        const at = groundPosition(ground, fx, fy, frame.imageSize.height);
-        sx = 50 + at.x * ground.unitsPerBody;
-        sy = 50 - (at.z - ground.middleDepth) * ground.unitsPerBody;
-      } else {
-        sx = (fx / frame.imageSize.width) * 100;
-        sy = (fy / frame.imageSize.height) * 100;
-      }
-      if (!Number.isFinite(sx) || !Number.isFinite(sy)) continue;
+      const at = projector.toStageUnclamped(fx, fy, frame.imageSize);
+      if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) continue;
       const xs = xsById.get(id) ?? [];
       const ys = ysById.get(id) ?? [];
-      xs.push(sx);
-      ys.push(sy);
+      xs.push(at.x);
+      ys.push(at.y);
       xsById.set(id, xs);
       ysById.set(id, ys);
     }
@@ -774,730 +283,10 @@ export function unclampedStagePositionsForSegment(
   }));
 }
 
-interface StageShiftMetrics {
-  shift: number;
-  residualMean: number;
-  residualMax: number;
-  /** 去平移后单人前后（y）残差的最大值（舞台格）。 */
-  depthResidualMax: number;
-  /** 每人去平移后的前后（y）残差（舞台格）。 */
-  depthResiduals: Map<number, number>;
-}
-
-/** 派活单 E：先减去两段共同舞者舞台位移的中位数（整体平移），再算残差均值与单人最大残差。 */
-function stageMetricsWithoutTranslation(
-  a: ReadonlyArray<Pick<FormationDancer, "id" | "x" | "y">>,
-  b: ReadonlyArray<Pick<FormationDancer, "id" | "x" | "y">>,
-): StageShiftMetrics | null {
-  const moves: Array<{ id: number; dx: number; dy: number }> = [];
-  for (const da of a) {
-    const db = b.find((item) => item.id === da.id);
-    if (db) moves.push({ id: da.id, dx: db.x - da.x, dy: db.y - da.y });
-  }
-  if (moves.length === 0) return null;
-  const shiftX = moves.length >= 2 ? median(moves.map((m) => m.dx)) : 0;
-  const shiftY = moves.length >= 2 ? median(moves.map((m) => m.dy)) : 0;
-  const residuals = moves.map((m) => Math.hypot(m.dx - shiftX, m.dy - shiftY));
-  return {
-    shift: Math.hypot(shiftX, shiftY),
-    residualMean: residuals.reduce((sum, value) => sum + value, 0) / residuals.length,
-    residualMax: Math.max(...residuals),
-    depthResidualMax: Math.max(...moves.map((m) => Math.abs(m.dy - shiftY))),
-    depthResiduals: new Map(moves.map((m) => [m.id, Math.abs(m.dy - shiftY)])),
-  };
-}
-
-interface ImageShiftMetrics {
-  shift: number;
-  residualLayout: number;
-  residualWorst: number;
-  /** 去平移后单人前后残差的最大值（按人高，乘 DEPTH_WEIGHT）。 */
-  depthResidualWorst: number;
-}
-
-/** 派活单 E：在画面归一化脚点位移（按人高归一、前后乘 DEPTH_WEIGHT）上先减去全体中位平移，再算残差。 */
-function imageMetricsWithoutTranslation(
-  a: NativePoseFrameDetection,
-  b: NativePoseFrameDetection,
-  tall?: ReferenceHeights,
-  smoothed?: Map<NativePoseFrameDetection, Map<number, NativePosePoint>>,
-): ImageShiftMetrics | null {
-  const moves: Array<{ dx: number; dy: number }> = [];
-  for (const person of a.persons) {
-    if (person.targetDancerId === undefined) continue;
-    const other = b.persons.find((item) => item.targetDancerId === person.targetDancerId);
-    if (!other) continue;
-    const heightA = person.bbox.y2 - person.bbox.y1;
-    const heightB = other.bbox.y2 - other.bbox.y1;
-    const height =
-      ((tall?.get(a)?.get(person.targetDancerId) ?? heightA) +
-        (tall?.get(b)?.get(person.targetDancerId) ?? heightB)) / 2;
-    if (!(height > 0)) continue;
-    const footA = smoothed?.get(a)?.get(person.targetDancerId) ?? person.footPoint;
-    const footB = smoothed?.get(b)?.get(person.targetDancerId) ?? other.footPoint;
-    moves.push({ dx: (footB.x - footA.x) / height, dy: (footB.y - footA.y) / height });
-  }
-  if (moves.length === 0) return null;
-  const shiftDx = moves.length >= 2 ? median(moves.map((m) => m.dx)) : 0;
-  const shiftDy = moves.length >= 2 ? median(moves.map((m) => m.dy)) : 0;
-  const residuals = moves.map((m) => Math.hypot(m.dx - shiftDx, DEPTH_WEIGHT * (m.dy - shiftDy)));
-  return {
-    shift: Math.hypot(shiftDx, DEPTH_WEIGHT * shiftDy),
-    residualLayout: residuals.reduce((sum, value) => sum + value, 0) / residuals.length,
-    residualWorst: Math.max(...residuals),
-    depthResidualWorst: Math.max(...moves.map((m) => DEPTH_WEIGHT * Math.abs(m.dy - shiftDy))),
-  };
-}
-
-/**
- * 检查相邻两段是否触碰合并五道锁（加纵队锁），返回所有拦下合并的锁名；空数组表示可以合并（R-04 / R-11 / 派活单 E）。
- */
-export function neighbourMergeLocks(
-  a: AutoFormationSegment,
-  b: AutoFormationSegment,
-  frames: NativePoseFrameDetection[],
-  context?: NeighbourMergeContext,
-): NeighbourMergeLock[] {
-  return neighbourMergeAnalysis(a, b, frames, context).locks;
-}
-
-interface NeighbourMergeAnalysis {
-  locks: NeighbourMergeLock[];
-  /** 两段各自的分排结构（每排人数，前到后）。 */
-  rowsA: number[];
-  rowsB: number[];
-  /** A2 + A3：每人两段相对深度差是否都 ≤ min(ADJACENT_MERGE_MAX_DEPTH_DIFF, ROW_ERROR_K × 两段测量误差的合成)，即没人换前后排。 */
-  withinStrictDepthNoise: boolean;
-  /** stage 锁是否因整体平移超过 MERGE_NEIGHBOUR_STAGE_SHIFT_LIMIT 而触发（整组挪到舞台别处，不放宽）。 */
-  stageShiftExceeded: boolean;
-  /**
-   * 两段代表时刻 ±0.5 秒中位脚点去平移后，看得到的人里单人画面前后残差的最大值（按人高 × DEPTH_WEIGHT）。
-   * 返工 2（审查第 2 轮建议 3）：原来只比两个单帧，离门限只差约 4 像素，单帧一抖就并不上；也会漏掉代表帧里被挡住的人。
-   */
-  windowDepthResidualMax: number;
-  /** 上面没看到的人（两段代表时刻 ±0.5 秒里至少一段没有他）里，舞台上去平移后前后残差的最大值（格）；没人缺时为 0。 */
-  missingStageDepthResidualMax: number;
-}
-
-function neighbourMergeAnalysis(
-  a: AutoFormationSegment,
-  b: AutoFormationSegment,
-  frames: NativePoseFrameDetection[],
-  context?: NeighbourMergeContext,
-): NeighbourMergeAnalysis {
-  const ctx: NeighbourMergeContext = context ?? (() => {
-    const sortedFrames = [...frames].sort((x, y) => x.timestamp - y.timestamp);
-    const tall = referenceHeights(sortedFrames);
-    return {
-      sortedFrames,
-      tall,
-      smoothed: smoothFootPoints(sortedFrames),
-      ground: estimateGroundPlane(sortedFrames),
-      videoDepthError: estimateFootDepthError(sortedFrames, [a, b], tall),
-    };
-  })();
-
-  const locks: NeighbourMergeLock[] = [];
-  if (a.stacked || a.holdSource === "stack" || b.stacked || b.holdSource === "stack") {
-    locks.push("stack");
-  }
-  if (b.startTime - a.endTime > MERGE_NEIGHBOUR_MAX_GAP_SECONDS + 1e-6) {
-    locks.push("gap");
-  }
-
-  const stageMetrics = stageMetricsWithoutTranslation(a.dancers, b.dancers);
-  if (
-    !stageMetrics ||
-    stageMetrics.shift > MERGE_NEIGHBOUR_STAGE_SHIFT_LIMIT + 1e-9 ||
-    stageMetrics.residualMean > MERGE_NEIGHBOUR_STAGE_MEAN_LIMIT + 1e-9 ||
-    stageMetrics.residualMax > MERGE_NEIGHBOUR_STAGE_MAX_LIMIT + 1e-9
-  ) {
-    locks.push("stage");
-  }
-
-  const repA = nearestPoseFrame(ctx.sortedFrames, a.representativeTime);
-  const repB = nearestPoseFrame(ctx.sortedFrames, b.representativeTime);
-  const imageMetrics = repA && repB
-    ? imageMetricsWithoutTranslation(repA, repB, ctx.tall, ctx.smoothed)
-    : null;
-  if (
-    !imageMetrics ||
-    imageMetrics.shift > MERGE_NEIGHBOUR_IMAGE_SHIFT_LIMIT + 1e-9 ||
-    imageMetrics.residualLayout > MERGE_NEIGHBOUR_IMAGE_LAYOUT_LIMIT + 1e-9 ||
-    imageMetrics.residualWorst > MERGE_NEIGHBOUR_IMAGE_WORST_LIMIT + 1e-9
-  ) {
-    locks.push("image");
-  }
-
-  if (!repA || !repB || hasOrderSwap(repA, repB, ctx.tall)) {
-    locks.push("order");
-  }
-
-  const anA = analyzeSegmentDepths(ctx.sortedFrames, a, ctx.tall, ctx.ground, ctx.videoDepthError);
-  const anB = analyzeSegmentDepths(ctx.sortedFrames, b, ctx.tall, ctx.ground, ctx.videoDepthError);
-  const rowsA = rowStructureOf(
-    a.dancers,
-    (dancer) => anA.relDepths.get(dancer.id),
-    ctx.ground ? (dancer) => anA.groundDepths.get(dancer.id) : undefined,
-    anA.rowOptions,
-  );
-  const rowsB = rowStructureOf(
-    b.dancers,
-    (dancer) => anB.relDepths.get(dancer.id),
-    ctx.ground ? (dancer) => anB.groundDepths.get(dancer.id) : undefined,
-    anB.rowOptions,
-  );
-  let withinStrictDepthNoise = false;
-  if (anA.relDepths.size >= 2 && anB.relDepths.size >= 2) {
-    const commonIds = a.dancers
-      .map((d) => d.id)
-      .filter((id) => anA.relDepths.has(id) && anB.relDepths.has(id));
-    if (commonIds.length >= 2 && commonIds.length === a.dancers.length && commonIds.length === b.dancers.length) {
-      const medA = median(commonIds.map((id) => anA.relDepths.get(id)!));
-      const medB = median(commonIds.map((id) => anB.relDepths.get(id)!));
-      withinStrictDepthNoise = commonIds.every((id) => {
-        const diff = Math.abs((anA.relDepths.get(id)! - medA) - (anB.relDepths.get(id)! - medB));
-        const errA = anA.dancerErrors.get(id) ?? ctx.videoDepthError;
-        const errB = anB.dancerErrors.get(id) ?? ctx.videoDepthError;
-        const limit = Math.min(ADJACENT_MERGE_MAX_DEPTH_DIFF, ROW_ERROR_K * Math.hypot(errA, errB));
-        return diff <= limit + 1e-9;
-      });
-    }
-  }
-
-  const rowsMatch =
-    rowsA.length > 0 &&
-    rowsA.length === rowsB.length &&
-    rowsA.every((count, index) => count === rowsB[index]);
-  if (!rowsMatch) {
-    // 派活单 D3：只放宽因测量误差造成的多排结构微差（如 [2,1,2] ↔ [3,2]/[2,3]）；
-    // 一排（length === 1）↔ 多排（length ≥ 2）绝不放宽，确保“一排 → 前 2 后 3 不合并”。
-    let withinDepthError = false;
-    if (rowsA.length >= 2 && rowsB.length >= 2 && anA.relDepths.size >= 2 && anB.relDepths.size >= 2) {
-      const commonIds = a.dancers
-        .map((d) => d.id)
-        .filter((id) => anA.relDepths.has(id) && anB.relDepths.has(id));
-      if (commonIds.length === a.dancers.length && commonIds.length === b.dancers.length) {
-        const medA = median(commonIds.map((id) => anA.relDepths.get(id)!));
-        const medB = median(commonIds.map((id) => anB.relDepths.get(id)!));
-        withinDepthError = commonIds.every((id) => {
-          const diff = Math.abs((anA.relDepths.get(id)! - medA) - (anB.relDepths.get(id)! - medB));
-          const errA = anA.dancerErrors.get(id) ?? ctx.videoDepthError;
-          const errB = anB.dancerErrors.get(id) ?? ctx.videoDepthError;
-          const limit = Math.max(RELATIVE_ROW_GAP.min, ROW_ERROR_K * Math.hypot(errA, errB));
-          return diff <= limit + 1e-9;
-        });
-      }
-    }
-    if (!withinDepthError) {
-      locks.push("rows");
-    }
-  }
-
-  return {
-    locks,
-    rowsA,
-    rowsB,
-    withinStrictDepthNoise,
-    stageShiftExceeded: !stageMetrics || stageMetrics.shift > MERGE_NEIGHBOUR_STAGE_SHIFT_LIMIT + 1e-9,
-    ...(() => {
-      const window = windowDepthResidual(a, b, ctx);
-      const missingStage = window.missing.length === 0 ? 0 : stageMetrics
-        ? Math.max(...window.missing.map((id) => stageMetrics.depthResiduals.get(id) ?? Infinity))
-        : Infinity;
-      return { windowDepthResidualMax: window.max, missingStageDepthResidualMax: missingStage };
-    })(),
-  };
-}
-
-/** 代表时刻前后多少秒的脚点取中位数，用于「排法不变就合并」的前后残差。 */
-const ARRANGEMENT_DEPTH_WINDOW_SECONDS = 0.5;
-
-/** 见 NeighbourMergeAnalysis.windowDepthResidualMax。 */
-function windowDepthResidual(
-  a: AutoFormationSegment,
-  b: AutoFormationSegment,
-  ctx: NeighbourMergeContext,
-): { max: number; missing: number[] } {
-  const placeAt = (t: number) => {
-    const acc = new Map<number, { x: number[]; y: number[]; h: number[] }>();
-    for (const frame of ctx.sortedFrames) {
-      if (frame.timestamp < t - ARRANGEMENT_DEPTH_WINDOW_SECONDS - 1e-6) continue;
-      if (frame.timestamp > t + ARRANGEMENT_DEPTH_WINDOW_SECONDS + 1e-6) break;
-      for (const person of frame.persons) {
-        const id = person.targetDancerId;
-        if (id === undefined || person.trackingState === "lost") continue;
-        const h = ctx.tall.get(frame)?.get(id) ?? person.bbox.y2 - person.bbox.y1;
-        if (!(h > 0)) continue;
-        const item = acc.get(id) ?? { x: [], y: [], h: [] };
-        item.x.push(person.footPoint.x);
-        item.y.push(person.footPoint.y);
-        item.h.push(h);
-        acc.set(id, item);
-      }
-    }
-    return new Map([...acc].map(([id, item]) => [id, { x: median(item.x), y: median(item.y), h: median(item.h) }]));
-  };
-  const all = a.dancers.map((dancer) => dancer.id);
-  const pa = placeAt(a.representativeTime);
-  const pb = placeAt(b.representativeTime);
-  const ids = all.filter((id) => pa.has(id) && pb.has(id));
-  const missing = all.filter((id) => !ids.includes(id));
-  if (ids.length < 2) return { max: Infinity, missing };
-  const moves = ids.map((id) => {
-    const p = pa.get(id)!;
-    const q = pb.get(id)!;
-    return (q.y - p.y) / ((p.h + q.h) / 2);
-  });
-  const shift = median(moves);
-  return { max: Math.max(...moves.map((dy) => DEPTH_WEIGHT * Math.abs(dy - shift))), missing };
-}
-
-/**
- * 时间窗 [t0, t1] 里的左右顺序串（按每人脚点 x 中位数从左到右排的编号，用「,」隔开）；样本不足的人不算。
- * sortedFrames 须按时间排序（二分找起点）。
- */
-function leftToRightOrderIn(sortedFrames: NativePoseFrameDetection[], t0: number, t1: number): { key: string; count: number; width: number } {
-  let lo = 0;
-  let hi = sortedFrames.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (sortedFrames[mid].timestamp < t0 - 1e-6) lo = mid + 1;
-    else hi = mid;
-  }
-  const xs = new Map<number, number[]>();
-  for (let k = lo; k < sortedFrames.length && sortedFrames[k].timestamp <= t1 + 1e-6; k += 1) {
-    for (const person of sortedFrames[k].persons) {
-      if (person.targetDancerId === undefined) continue;
-      const list = xs.get(person.targetDancerId) ?? [];
-      list.push(person.footPoint.x);
-      xs.set(person.targetDancerId, list);
-    }
-  }
-  const placed = [...xs]
-    .filter(([, list]) => list.length >= ARRANGEMENT_MIN_SAMPLES)
-    .map(([id, list]) => ({ id, x: median(list) }))
-    .sort((p, q) => p.x - q.x || p.id - q.id);
-  return {
-    key: placed.map((p) => p.id).join(","),
-    count: placed.length,
-    width: placed.length >= 2 ? placed[placed.length - 1].x - placed[0].x : NaN,
-  };
-}
-
-/**
- * 返工 1（看图「段太长、中间样子变了」）：两段代表时刻的全组宽度（1 秒中位脚点左右跨度，像素）相差超过这个倍数，就算疏密变了，
- * 不按「排法不变」合并。返工 2 从 1.3 放到 1.4：未命名编舞(1) 73.82 / 80.33 秒左右顺序、前后排都一样（Fable 按数据确认），
- * 宽度 776 / 594 像素正好 1.31 倍，1.3 把它拆开后 84.13 秒那段丢了「前 3 后 2」的名字。段内切开仍用 holdSegmentation.ts 的 1.3。
- */
-const ARRANGEMENT_MAX_WIDTH_RATIO = 1.4;
-
-/**
- * 排法不变就合并的判据（见 ARRANGEMENT_* 常量）：a、b 代表时刻 ±0.5 秒的左右顺序相同且看得到的人够多，
- * 从 a 结尾到 b 开头每 0.5 秒取的 1 秒中位左右顺序都和它一样（中间没换过排法），且两段代表时刻的全组宽度相差不超过 ARRANGEMENT_MAX_WIDTH_RATIO 倍。
- * 收尾 F6：中间的窗口里只少了同一个人（认不出来）、其余人顺序不变、连着不超过 ARRANGEMENT_IDENTITY_GAP_MAX_WINDOWS 个窗口的，也算一样。
- */
-export function sameArrangementThrough(
-  a: Pick<AutoFormationSegment, "representativeTime" | "endTime">,
-  b: Pick<AutoFormationSegment, "representativeTime" | "startTime">,
-  sortedFrames: NativePoseFrameDetection[],
-  expectedPeople: number,
-): boolean {
-  const half = ARRANGEMENT_ORDER_WINDOW_SECONDS / 2;
-  const at = (t: number) => leftToRightOrderIn(sortedFrames, t - half, t + half);
-  const base = at(a.representativeTime);
-  if (base.count < Math.max(3, expectedPeople - 1)) return false;
-  const other = at(b.representativeTime);
-  if (other.key !== base.key) return false;
-  // 疏密只比两段的代表时刻：中途临时收拢又散开（itzy 168.9→173→177.7 秒宽度 684→482→555 像素，Fable 确认是同一队形）不算变了。
-  if (Number.isFinite(other.width) && Number.isFinite(base.width) && other.width > 0 && base.width > 0 &&
-      (other.width / base.width > ARRANGEMENT_MAX_WIDTH_RATIO || base.width / other.width > ARRANGEMENT_MAX_WIDTH_RATIO)) {
-    return false;
-  }
-  const baseIds = base.key.split(",");
-  let gapId: string | null = null;
-  let gapWindows = 0;
-  for (let t = a.endTime; t <= b.startTime + 1e-6; t += ARRANGEMENT_ORDER_STEP_SECONDS) {
-    const key = at(t).key;
-    if (key === base.key) {
-      gapId = null;
-      gapWindows = 0;
-      continue;
-    }
-    // 收尾 F6：只少了一个人、其余人顺序和两头一样，算认人空档；空档里缺的始终是同一个人，连着不超过上限。
-    const ids = key === "" ? [] : key.split(",");
-    const lacking = baseIds.filter((id) => !ids.includes(id));
-    const othersSame = lacking.length === 1 && ids.length === baseIds.length - 1 &&
-      ids.length >= Math.max(3, expectedPeople - 1) && baseIds.filter((id) => id !== lacking[0]).join(",") === key;
-    if (!othersSame || (gapId !== null && gapId !== lacking[0])) return false;
-    gapId = lacking[0];
-    gapWindows += 1;
-    if (gapWindows > ARRANGEMENT_IDENTITY_GAP_MAX_WINDOWS) return false;
-  }
-  return at(b.startTime).key === base.key;
-}
-
-/**
- * 审查第 2 轮 S8：把两段的待确认原因按 kind 合并——同一种原因的 dancerIds 取并集；whole / wholeDancerIds 一起合并
- * （任一边整段兜底就算，wholeDancerIds 取并集）；renumbered 的 time 取早的。顺序按 a 里出现的先后、a 没有的种类接在后面，
- * shape 始终排最后（describeReviewReason 只显示一条，shape 优先级最低）。都没有原因时返回空数组。
- */
-export function mergeReviewReasons(
-  a: FormationReviewReason[] | undefined,
-  b: FormationReviewReason[] | undefined,
-): FormationReviewReason[] {
-  const byKind = new Map<FormationReviewReason["kind"], FormationReviewReason>();
-  const wholeIdsOf = (reason: FormationReviewReason) =>
-    Array.isArray(reason.wholeDancerIds) ? reason.wholeDancerIds : reason.whole ? reason.dancerIds : [];
-  for (const reason of [...(a ?? []), ...(b ?? [])]) {
-    const seen = byKind.get(reason.kind);
-    if (!seen) {
-      byKind.set(reason.kind, { ...reason, dancerIds: [...new Set(reason.dancerIds)].sort((x, y) => x - y) });
-      continue;
-    }
-    const merged: FormationReviewReason = {
-      ...seen,
-      dancerIds: [...new Set([...seen.dancerIds, ...reason.dancerIds])].sort((x, y) => x - y),
-    };
-    const whole = [...new Set([...wholeIdsOf(seen), ...wholeIdsOf(reason)])].sort((x, y) => x - y);
-    if (seen.whole === true || reason.whole === true || whole.length > 0) {
-      merged.whole = true;
-      if (whole.length > 0) merged.wholeDancerIds = whole;
-    }
-    if (seen.time !== undefined || reason.time !== undefined) {
-      merged.time = Math.min(seen.time ?? Infinity, reason.time ?? Infinity);
-    }
-    byKind.set(reason.kind, merged);
-  }
-  const list = [...byKind.values()];
-  return [...list.filter((reason) => reason.kind !== "shape"), ...list.filter((reason) => reason.kind === "shape")];
-}
-
-/**
- * 第 2 轮收尾 F4：相邻几段合并后段上的原因。
- * - 胜者（代表时刻、站位取自它）自己的原因原样留着；配准降权只看 occluded / posture，所以降权只用胜者自己的原因（withRegularShapes）。
- * - 组里各段的 identity / shape / renumbered 照 mergeReviewReasons 合并（认人没把握说的是整段，不指某一刻）。
- * - 败者的 occluded / posture：这个人在胜者里也被挡 / 蹲下的，不另记（胜者自己的原因已经说了显示的这一刻）；
- *   胜者那一刻他没问题的，改记一条 nearby——复核页说「在前后几秒里被挡住或蹲下过，这里显示的是看得清的那一刻」，
- *   不说「当时在蹲下」，免得配着他站着那一刻的站位。nearby 不降权、不算异常人数。
- * members 是组里各段（含胜者）自己原因的并集（mergeReviewReasons）。都没有原因时返回空数组；nearby 排在 shape 前面。
- */
-export function mergedSegmentReasons(
-  winner: FormationReviewReason[] | undefined,
-  members: FormationReviewReason[] | undefined,
-): FormationReviewReason[] {
-  const atMoment = (reason: FormationReviewReason) => reason.kind === "occluded" || reason.kind === "posture";
-  const own = (winner ?? []).filter((reason) => reason.kind !== "nearby");
-  const flagged = new Set(own.filter(atMoment).flatMap((reason) => reason.dancerIds));
-  const nearbyIds = [...new Set((members ?? [])
-    .filter((reason) => atMoment(reason) || reason.kind === "nearby")
-    .flatMap((reason) => reason.dancerIds))]
-    .filter((id) => !flagged.has(id))
-    .sort((a, b) => a - b);
-  const merged = mergeReviewReasons(own, (members ?? []).filter((reason) => !atMoment(reason) && reason.kind !== "nearby"));
-  if (nearbyIds.length === 0) return merged;
-  const nearby: FormationReviewReason = { kind: "nearby", dancerIds: nearbyIds };
-  const shapeAt = merged.findIndex((reason) => reason.kind === "shape");
-  return shapeAt >= 0 ? [...merged.slice(0, shapeAt), nearby, ...merged.slice(shapeAt)] : [...merged, nearby];
-}
-
-function reviewAnomalyCounts(reasons: FormationReviewReason[] | undefined): { total: number; whole: number } {
-  const total = new Set<number>();
-  const whole = new Set<number>();
-  for (const reason of reasons ?? []) {
-    // identity（认人没把握）只是把原来就有的待确认写出原因，不算站位异常，不改合并挑胜者（审查第 2 轮 S8）。
-    // nearby（收尾 F4）说的是并进来的别的段，不是这一段自己的站位。
-    if (reason.kind === "identity" || reason.kind === "nearby") continue;
-    for (const id of reason.dancerIds) total.add(id);
-    if (Array.isArray(reason.wholeDancerIds)) {
-      for (const id of reason.wholeDancerIds) whole.add(id);
-    } else if (reason.whole) {
-      for (const id of reason.dancerIds) whole.add(id);
-    }
-  }
-  return { total: total.size, whole: whole.size };
-}
-
-/**
- * A4 + C-04：合并选胜者：
- * 1. 代表帧稳不稳（±0.5 秒框高变化率 ≤ REP_HEIGHT_CHANGE_RATE_LIMIT = 0.20）；
- * 2. 认不认得出标准形状（模板不是 free）；
- * 3. core 优先于 loose；
- * 4. 同级时，代表时刻离合并后段首尾不到 REP_EDGE_MARGIN_SECONDS 的让位（高采样率下），
- *    再先选无 reviewReasons 且不待确认（或异常人数更少）的段，最后比 calmness。
- */
-function prefersMergedCandidate(
-  prev: { segment: AutoFormationSegment; ownNeedsReview: boolean; calmness: number; heightChangeRate: number; shape?: string },
-  curr: { segment: AutoFormationSegment; ownNeedsReview: boolean; calmness: number; heightChangeRate: number; shape?: string },
-  merged?: { startTime: number; endTime: number },
-): boolean {
-  const prevUnstable = prev.heightChangeRate > REP_HEIGHT_CHANGE_RATE_LIMIT + 1e-9 ? 1 : 0;
-  const currUnstable = curr.heightChangeRate > REP_HEIGHT_CHANGE_RATE_LIMIT + 1e-9 ? 1 : 0;
-  if (currUnstable !== prevUnstable) return currUnstable < prevUnstable;
-  if (prev.shape !== undefined && curr.shape !== undefined) {
-    const prevFree = prev.shape === "free" ? 1 : 0;
-    const currFree = curr.shape === "free" ? 1 : 0;
-    if (currFree !== prevFree) return currFree < prevFree;
-  }
-  const prevSource = (prev.segment.holdSource ?? "core") === "core" ? 0 : 1;
-  const currSource = (curr.segment.holdSource ?? "core") === "core" ? 0 : 1;
-  if (currSource !== prevSource) return currSource < prevSource;
-  if (merged) {
-    const onEdge = (segment: AutoFormationSegment) =>
-      segment.representativeTime - merged.startTime < REP_EDGE_MARGIN_SECONDS - 1e-6 ||
-      merged.endTime - segment.representativeTime < REP_EDGE_MARGIN_SECONDS - 1e-6 ? 1 : 0;
-    const prevEdge = onEdge(prev.segment);
-    const currEdge = onEdge(curr.segment);
-    if (currEdge !== prevEdge) return currEdge < prevEdge;
-  }
-  const prevAnom = reviewAnomalyCounts(prev.segment.reviewReasons);
-  const currAnom = reviewAnomalyCounts(curr.segment.reviewReasons);
-  const prevTier = !prev.ownNeedsReview && prevAnom.total === 0 ? 0 : 1;
-  const currTier = !curr.ownNeedsReview && currAnom.total === 0 ? 0 : 1;
-  if (currTier !== prevTier) return currTier < prevTier;
-  if (currAnom.total !== prevAnom.total) return currAnom.total < prevAnom.total;
-  if (currAnom.whole !== prevAnom.whole) return currAnom.whole < prevAnom.whole;
-  return curr.calmness < prev.calmness;
-}
-
-/**
- * 独立纯函数：合并相邻几乎相同的站定段（R-04 / R-11），在 maxFormations 截断与生成过渡之前执行。
- * buildAutoFormationAnalysisRun 本身保持不变；统一装配函数在它之后紧接调用本函数。
- */
-export function mergeSimilarNeighbours(
-  run: AutoFormationAnalysisRun,
-  frames: NativePoseFrameDetection[] = run.frames,
-  options: MergeSimilarNeighboursOptions = {},
-): AutoFormationAnalysisRun {
-  if (run.segments.length === 0) return run;
-
-  const sortedFrames = [...frames].sort((a, b) => a.timestamp - b.timestamp);
-  const tall = referenceHeights(sortedFrames);
-  // C-06：与 neighbourMergeLocks、withRegularShapes 保持同一 groundDepth 启用条件（不因已校准关闭地面辅助分排）。
-  const context: NeighbourMergeContext = {
-    sortedFrames,
-    tall,
-    smoothed: smoothFootPoints(sortedFrames),
-    ground: estimateGroundPlane(sortedFrames),
-    videoDepthError: estimateFootDepthError(sortedFrames, run.segments, tall),
-  };
-
-  let motion = options.motion;
-  const calmnessAt = (timestamp: number): number => {
-    if (!motion) motion = frameMotionOf(sortedFrames, run.expectedPeople);
-    const frame = nearestPoseFrame(sortedFrames, timestamp);
-    return frame ? (motion.get(frame.timestamp)?.calmness ?? Infinity) : Infinity;
-  };
-  const heightChangeRateAt = (timestamp: number): number => {
-    if (!motion) motion = frameMotionOf(sortedFrames, run.expectedPeople);
-    const frame = nearestPoseFrame(sortedFrames, timestamp);
-    return frame ? (motion.get(frame.timestamp)?.heightChangeRate ?? 0) : 0;
-  };
-
-  const validTransitionKeys = new Set(
-    run.formationTransitions.map((transition) => `${transition.fromFormationId}->${transition.toFormationId}`),
-  );
-
-  interface MergedGroup {
-    firstSegment: AutoFormationSegment;
-    lastSegment: AutoFormationSegment;
-    segment: AutoFormationSegment;
-    firstOldFormationId: string;
-    lastOldFormationId: string;
-    representativeCalmness: number | undefined;
-    representativeHeightChangeRate: number | undefined;
-    winnerNeedsReview: boolean;
-    /** 胜者自己的 reviewReasons（挑下一个胜者用）；segment.reviewReasons 是按 mergedSegmentReasons 合并后的（显示用，收尾 F4）。 */
-    winnerReviewReasons: FormationReviewReason[] | undefined;
-    /** 组内各段自己的 reviewReasons 的并集（mergeReviewReasons，没区分胜败；mergedSegmentReasons 的输入）。 */
-    memberReviewReasons: FormationReviewReason[];
-  }
-
-  const mergedGroups: MergedGroup[] = [];
-  let didMerge = false;
-  // 合并后的段沿用胜者的 linkedFormationId，所以按编号缓存「这一段单独认形状」的结果就是胜者那一段本身的形状。
-  const shapeCache = new Map<string, string | undefined>();
-
-  // 排法不变就合并（ARRANGEMENT_* 常量）：没有锁直接可并；只有 gap / stage / 多排间差 1 排的 rows 锁时，左右顺序一路没变也可并。
-  const RELAXABLE: ReadonlySet<NeighbourMergeLock> = new Set<NeighbourMergeLock>(["gap", "stage", "rows"]);
-  const ADJACENT_RELAXABLE: ReadonlySet<NeighbourMergeLock> = new Set<NeighbourMergeLock>(["rows", "stage"]);
-  const mayMerge = (x: AutoFormationSegment, y: AutoFormationSegment, gapOnlyIsEnough = false): boolean => {
-    const analysis = neighbourMergeAnalysis(x, y, sortedFrames, context);
-    if (analysis.locks.length === 0) return true;
-    // 和组内首段比较时只有 gap 锁也可以（C-05 原规则）。
-    if (gapOnlyIsEnough && analysis.locks.every((lock) => lock === "gap")) return true;
-    // A2 + A3（ADJACENT_MERGE_* 常量）：相邻（≤ 0.3 秒）、中间左右顺序一路不变、没人换前后排时，
-    // 不受 rows 锁（含一排 ↔ 多排）和 stage 锁阻挡，直接合并；整组平移超过上限仍不并。和组内首段比较时不看间隔。
-    const adjacentGap = y.startTime - x.endTime <= ADJACENT_MERGE_MAX_GAP_SECONDS + 1e-6;
-    if (
-      (adjacentGap || gapOnlyIsEnough) &&
-      analysis.withinStrictDepthNoise &&
-      analysis.locks.every((lock) => ADJACENT_RELAXABLE.has(lock) || (gapOnlyIsEnough && lock === "gap")) &&
-      (!analysis.locks.includes("stage") || !analysis.stageShiftExceeded) &&
-      sameArrangementThrough(x, y, sortedFrames, run.expectedPeople)
-    ) {
-      return true;
-    }
-    if (!analysis.locks.every((lock) => RELAXABLE.has(lock))) return false;
-    // stage 锁只放宽「去平移后残差大」（如 itzy 168.9/177.7：1 号右移约 120 像素，单人残差 11.4 > 10，整体平移 13.6 < 15）；
-    // 整组挪到舞台别处（整体平移 > 15）仍算不同站位（formationAccuracyOrderD D-05 用例）。
-    if (analysis.locks.includes("stage") && analysis.stageShiftExceeded) return false;
-    // 前后残差：看得到的人用两段代表时刻 ±0.5 秒的画面中位脚点；看不到的人（被挡）用舞台 y 残差（≤ 单人上限 10 格）兜底。
-    if (analysis.windowDepthResidualMax > ARRANGEMENT_MAX_IMAGE_DEPTH_RESIDUAL + 1e-9 ||
-        analysis.missingStageDepthResidualMax > ARRANGEMENT_MAX_MISSING_STAGE_DEPTH + 1e-9) return false;
-    // 一排 ↔ 多排、差 2 排以上不放宽；但每人前后差都在噪声内（没人换前后排）时照 A2 + A3 放过。为的是连着并：
-    // 未命名编舞(5) 146.6–151.5 并上 151.6–153.8 后胜者仍是前一段（被误差压成一排），和 154.3–156.6 隔 0.5 秒，不放过就并不上。
-    // 8 个手机文件里只有这一处用到这条（去掉它只多拆出 154.3–156.6 这一段）。
-    if (analysis.locks.includes("rows") &&
-        !analysis.withinStrictDepthNoise &&
-        (analysis.rowsA.length < 2 || analysis.rowsB.length < 2 ||
-          Math.abs(analysis.rowsA.length - analysis.rowsB.length) > ARRANGEMENT_MAX_ROW_COUNT_DIFF)) {
-      return false;
-    }
-    return sameArrangementThrough(x, y, sortedFrames, run.expectedPeople);
-  };
-
-  for (const current of run.segments) {
-    const previous = mergedGroups[mergedGroups.length - 1];
-    // C-05 + D-05：连续合并 3 段以上时，除与当前胜者段比较外，还要同时与紧邻上一原始段 lastSegment
-    // 过五道锁，且与组内首段 firstSegment 比较 stage / image / order / rows。
-    const canMerge =
-      previous !== undefined &&
-      mayMerge(previous.segment, current) &&
-      (previous.lastSegment === previous.segment || mayMerge(previous.lastSegment, current)) &&
-      // 和组内首段之间：只有 gap 锁可以（C-05），也同样适用「排法不变就合并」（否则一串来回摆的段并到第三段时总被首段的
-      // stage / rows 锁拦住）；锁只算一遍（审查建议 5）。
-      (previous.firstSegment === previous.segment || mayMerge(previous.firstSegment, current, true));
-    if (canMerge) {
-      didMerge = true;
-      const prevCalm = previous.representativeCalmness ?? calmnessAt(previous.segment.representativeTime);
-      const currCalm = calmnessAt(current.representativeTime);
-      const prevHeightRate = previous.representativeHeightChangeRate ?? heightChangeRateAt(previous.segment.representativeTime);
-      const currHeightRate = heightChangeRateAt(current.representativeTime);
-      const shapeOf = (segment: AutoFormationSegment) => {
-        if (!options.shapeOf) return undefined;
-        if (!shapeCache.has(segment.linkedFormationId)) shapeCache.set(segment.linkedFormationId, options.shapeOf(segment));
-        return shapeCache.get(segment.linkedFormationId);
-      };
-      const pickCurrent = prefersMergedCandidate(
-        {
-          segment: { ...previous.segment, reviewReasons: previous.winnerReviewReasons },
-          ownNeedsReview: previous.winnerNeedsReview,
-          calmness: prevCalm,
-          heightChangeRate: prevHeightRate,
-          shape: shapeOf(previous.segment),
-        },
-        {
-          segment: current,
-          ownNeedsReview: current.needsReview,
-          calmness: currCalm,
-          heightChangeRate: currHeightRate,
-          shape: shapeOf(current),
-        },
-        run.sampleFps > 2 ? { startTime: previous.segment.startTime, endTime: current.endTime } : undefined,
-      );
-      const winner = pickCurrent ? current : previous.segment;
-      const winnerCalm = pickCurrent ? currCalm : prevCalm;
-      const winnerHeightRate = pickCurrent ? currHeightRate : prevHeightRate;
-      const winnerNeedsReview = pickCurrent ? current.needsReview : previous.winnerNeedsReview;
-      const winnerReviewReasons = pickCurrent ? current.reviewReasons : previous.winnerReviewReasons;
-      const needsReview = previous.segment.needsReview || current.needsReview;
-      // 胜者是站定核心（core）段时，并进来的宽松段（loose，含排法站定段）只延长起止，不把它的帧算进来源帧：
-      // 和 groupToSegment「段里有站定帧时，站位、画面只看站定帧」同一口径，也让 estimateFootDepthError 不被来回摆的帧放大（2026-12-01）。
-      const winnerIsCore = (winner.holdSource ?? "core") === "core";
-      const keepsSources = (segment: AutoFormationSegment) => !winnerIsCore || (segment.holdSource ?? "core") === "core";
-      const sourceFrameTimestamps = Array.from(
-        new Set([
-          ...(keepsSources(previous.segment) ? previous.segment.sourceFrameTimestamps : []),
-          ...(keepsSources(current) ? current.sourceFrameTimestamps : []),
-        ]),
-      ).sort((x, y) => x - y);
-
-      const combined: AutoFormationSegment = {
-        ...winner,
-        startTime: previous.segment.startTime,
-        endTime: current.endTime,
-        needsReview,
-        lowConfidence: winner.lowConfidence || needsReview,
-        detectedPeople: Math.max(previous.segment.detectedPeople, current.detectedPeople),
-        sourceFrameTimestamps,
-      };
-      // 审查第 2 轮 S8：待确认两段取或，原因也跟着合并（原来只留胜者的，会出现「需确认却没有原因」）。
-      // 收尾 F4：败者的被挡 / 蹲下不再原样并进来——配准只按胜者自己的降权，显示改成不指具体时刻的 nearby（mergedSegmentReasons）。
-      const memberReviewReasons = mergeReviewReasons(previous.memberReviewReasons, current.reviewReasons);
-      const reasons = mergedSegmentReasons(winnerReviewReasons, memberReviewReasons);
-      if (reasons.length > 0) {
-        combined.reviewReasons = reasons;
-      } else {
-        delete combined.reviewReasons;
-      }
-
-      previous.segment = combined;
-      previous.lastSegment = current;
-      previous.lastOldFormationId = current.linkedFormationId;
-      previous.representativeCalmness = winnerCalm;
-      previous.representativeHeightChangeRate = winnerHeightRate;
-      previous.winnerNeedsReview = winnerNeedsReview;
-      previous.winnerReviewReasons = winnerReviewReasons;
-      previous.memberReviewReasons = memberReviewReasons;
-    } else {
-      mergedGroups.push({
-        firstSegment: current,
-        lastSegment: current,
-        segment: current,
-        firstOldFormationId: current.linkedFormationId,
-        lastOldFormationId: current.linkedFormationId,
-        representativeCalmness: undefined,
-        representativeHeightChangeRate: undefined,
-        winnerNeedsReview: current.needsReview,
-        winnerReviewReasons: current.reviewReasons,
-        memberReviewReasons: mergeReviewReasons(current.reviewReasons, undefined),
-      });
-    }
-  }
-
-  const limited = options.maxFormations !== undefined
-    ? mergedGroups.slice(0, Math.max(1, options.maxFormations))
-    : mergedGroups;
-
-  if (!didMerge && limited.length === run.segments.length) return run;
-
-  const segments: AutoFormationSegment[] = limited.map((group, index) => ({
-    ...group.segment,
-    segmentId: `auto-segment-${index + 1}`,
-    linkedFormationId: `auto-form-${index + 1}`,
-  }));
-
-  const formations: Formation[] = segments.map((segment, index) => ({
-    formationId: segment.linkedFormationId,
-    name: `Formation ${index + 1}`,
-    videoTime: segment.representativeTime,
-    dancers: segment.dancers,
-    isAIGenerated: true,
-    isManuallyEdited: false,
-    needsReview: segment.needsReview,
-    ...(segment.reviewReasons && segment.reviewReasons.length > 0
-      ? { reviewReasons: segment.reviewReasons }
-      : {}),
-  }));
-
-  const formationTransitions = buildFormationTransitions(segments).filter((_transition, index) =>
-    validTransitionKeys.has(`${limited[index].lastOldFormationId}->${limited[index + 1].firstOldFormationId}`),
-  );
-
-  return {
-    ...run,
-    segments,
-    formations,
-    formationTransitions,
-  };
-}
-
 function buildTrackedFrames(options: {
   frames: NativePoseFrameDetection[];
   expectedPeople: number;
-  calibration: StageCalibration | null;
-  ground: GroundPlane | null;
+  projector: StageProjector;
   targetMinimumConfidence?: number;
   maxHeldDancers?: number;
   clampToStage?: boolean;
@@ -1506,40 +295,36 @@ function buildTrackedFrames(options: {
 }): TrackedFrame[] {
   const sortedFrames = [...options.frames].sort((a, b) => a.timestamp - b.timestamp);
   const tall = referenceHeights(sortedFrames);
-  const stableInputFrames: StableDancerInputFrame[] = sortedFrames.map((frame) => ({
-    timestamp: frame.timestamp,
-    detections: frame.persons
-      .map((person) => nativePersonToStableDetection(person, frame, options.calibration, options.ground, options.stageLateral))
-      .filter((item): item is StableCandidate => item !== null),
-  }));
-  const stableFrames = buildStableDancerFrames(
-    stableInputFrames,
-    options.expectedPeople,
-    options.targetMinimumConfidence,
-  );
+  const dancerIds = Array.from({ length: options.expectedPeople }, (_, index) => index + 1);
+  const minimumConfidence = options.targetMinimumConfidence ?? 0.5;
   let previous: FormationDancer[] = [];
   const seen = new Set<number>();
   const lastSeenAt = new Map<number, number>();
   const maxHeld = Math.max(0, options.maxHeldDancers ?? 0);
   // 基础修复派活单 B-5：大组缺的人都是刚被挡（FRESH_HELD_SECONDS 内露过面）时多容 1 人；没开缺人容忍（maxHeld = 0）时不放宽。
   const maxFreshHeld = maxHeld > 0 ? Math.max(maxHeld, maxFreshHeldDancersFor(options.expectedPeople)) : 0;
-  return stableFrames.map((stableFrame, frameIndex) => {
-    const frame = sortedFrames[frameIndex];
-    const motion = options.frameMotion(stableFrame.timestamp);
+  return sortedFrames.map((frame) => {
+    const placed = frame.persons
+      .map((person) => placePerson(person, frame, options.projector, options.stageLateral))
+      .filter((item): item is PlacedPerson => item !== null);
+    const motion = options.frameMotion(frame.timestamp);
     let heldDancers = 0;
     let heldWithoutPosition = false;
     const heldIds: number[] = [];
-    const dancers = stableFrame.slots.map((slot) => {
-      if (slot.detection) {
-        seen.add(slot.dancerId);
-        lastSeenAt.set(slot.dancerId, stableFrame.timestamp);
-        const dancer = stableDetectionToDancer(slot.dancerId, slot.detection);
+    const assigned: Array<{ dancerId: number; person: NativePosePerson }> = [];
+    const dancers = dancerIds.map((dancerId) => {
+      const found = soleReliable(placed, dancerId, minimumConfidence);
+      if (found) {
+        assigned.push({ dancerId, person: found.person });
+        seen.add(dancerId);
+        lastSeenAt.set(dancerId, frame.timestamp);
+        const dancer = placedDancer(dancerId, found);
         return options.clampToStage ? clampDancerToStage(dancer) : dancer;
       }
       heldDancers += 1;
-      heldIds.push(slot.dancerId);
-      if (!seen.has(slot.dancerId)) heldWithoutPosition = true;
-      const prior = previous.find((dancer) => dancer.id === slot.dancerId);
+      heldIds.push(dancerId);
+      if (!seen.has(dancerId)) heldWithoutPosition = true;
+      const prior = previous.find((dancer) => dancer.id === dancerId);
       return prior
         ? {
             ...prior,
@@ -1547,18 +332,14 @@ function buildTrackedFrames(options: {
             identityConfidence: 0,
             depthUncertain: true,
           }
-        : createPlaceholderDancer(slot.dancerId, options.expectedPeople);
+        : createPlaceholderDancer(dancerId, options.expectedPeople);
     });
     previous = dancers;
 
-    const assignedDetections = stableFrame.slots.flatMap(
-      (slot) => slot.detection ? [slot.detection] : [],
-    );
     const guessedIds = maxHeld > 0
-      ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence <= GUESSED_IDENTITY_CONFIDENCE + 1e-6)
-        .map((slot) => slot.dancerId) : [];
+      ? assigned.filter(({ person }) => person.identityConfidence <= GUESSED_IDENTITY_CONFIDENCE + 1e-6).map(({ dancerId }) => dancerId) : [];
     const inferredIds = maxHeld > 0
-      ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence < 1).map((slot) => slot.dancerId) : [];
+      ? assigned.filter(({ person }) => person.identityConfidence < 1).map(({ dancerId }) => dancerId) : [];
 
     const overlaps = new Map<number, number>();
     const postureRatios = new Map<number, number>();
@@ -1576,13 +357,12 @@ function buildTrackedFrames(options: {
     }
 
     return {
-      timestamp: stableFrame.timestamp,
+      timestamp: frame.timestamp,
       dancers,
-      detectedPeople: assignedDetections.length,
+      detectedPeople: assigned.length,
       meanConfidence:
-        assignedDetections.length > 0
-          ? assignedDetections.reduce((sum, detection) => sum + detection.confidence, 0) /
-            assignedDetections.length
+        assigned.length > 0
+          ? assigned.reduce((sum, { person }) => sum + person.confidence, 0) / assigned.length
           : 0,
       heldDancers,
       guessedDancers: guessedIds.length,
@@ -1606,8 +386,8 @@ function buildTrackedFrames(options: {
       // 一路纵队里看不见的人是被挡住了，这一帧照样用。
       needsReview: motion?.stack ? false : maxHeld > 0
         ? heldWithoutPosition || (heldDancers > maxHeld && !(heldDancers <= maxFreshHeld && heldIds.every((id) =>
-          stableFrame.timestamp - (lastSeenAt.get(id) ?? -Infinity) <= FRESH_HELD_SECONDS + 1e-6)))
-        : assignedDetections.length < options.expectedPeople,
+          frame.timestamp - (lastSeenAt.get(id) ?? -Infinity) <= FRESH_HELD_SECONDS + 1e-6)))
+        : assigned.length < options.expectedPeople,
     };
   });
 }
@@ -1829,7 +609,7 @@ function medianDancersWithQuality(options: {
       const lowOv = detected.filter(
         (entry) => !entry.frame.overlappedIds.has(id) && !entry.frame.crouchedIds.has(id),
       );
-      if (lowOv.length >= 2 || (lowOv.length > 0 && detected.length <= 2)) {
+      if (enoughCleanSamples(lowOv.length, detected.length)) {
         cleanAnchorStageY.set(id, median(lowOv.map((entry) => entry.dancer.y)));
       }
     }
@@ -1858,7 +638,7 @@ function medianDancersWithQuality(options: {
         // 派活单 D1.3：虽未达强遮挡（0.6），但站位窗口内中度交叠（> 0.25）导致框底偏短/偏偏时，
         // 用同段内部（距段首尾 ≥ 0.3s）低交叠帧相对锚点舞者修补舞台 y（左右 x 仍保持代表窗口）。
         const lowOvInWindow = cleanInWindow.filter((entry) => !entry.frame.overlappedIds.has(dancerId));
-        if (lowOvInWindow.length < 2 && !(lowOvInWindow.length > 0 && cleanInWindow.length <= 2)) {
+        if (!enoughCleanSamples(lowOvInWindow.length, cleanInWindow.length)) {
           const interiorLowOv = entriesFor(wholeGroup, dancerId).filter(
             (entry) =>
               entry.dancer.trackingState !== "lost" &&
@@ -1867,26 +647,17 @@ function medianDancersWithQuality(options: {
               !entry.frame.overlappedIds.has(dancerId) &&
               !entry.frame.crouchedIds.has(dancerId),
           );
-          if (interiorLowOv.length >= 3) {
-            const upright = interiorLowOv.filter((entry) => (entry.frame.postureRatios.get(dancerId) ?? 1) >= 0.85);
-            const pool = upright.length >= 3 ? upright : interiorLowOv;
-            const picked = [...pool]
-              .sort(
-                (a, b) =>
-                  (a.frame.overlaps.get(dancerId) ?? 0) - (b.frame.overlaps.get(dancerId) ?? 0) ||
-                  Math.abs(a.frame.timestamp - representativeTime) - Math.abs(b.frame.timestamp - representativeTime),
-              )
-              .slice(0, POSITION_FALLBACK_MAX_FRAMES);
-            const anchoredYs = picked.map((entry) => {
-              const shifts: number[] = [];
-              for (const [aid, anchorY] of cleanAnchorStageY) {
-                const ad = entry.frame.dancers.find((item) => item.id === aid && item.trackingState !== "lost");
-                if (ad) shifts.push(anchorY - ad.y);
-              }
-              const shift = shifts.length > 0 ? median(shifts) : 0;
-              return Math.min(100, Math.max(0, entry.dancer.y + shift));
-            });
-            repairedStageY = median(anchoredYs);
+          const picked = pickRepairSamples(interiorLowOv, POSITION_FALLBACK_MAX_FRAMES, representativeTime, ({ frame }) => ({
+            time: frame.timestamp,
+            overlap: frame.overlaps.get(dancerId) ?? 0,
+            uprightRatio: frame.postureRatios.get(dancerId) ?? 1,
+          }));
+          if (picked.length > 0) {
+            repairedStageY = median(picked.map(({ frame, dancer }) => {
+              const y = alignToAnchors(dancer.y, cleanAnchorStageY, (id) =>
+                frame.dancers.find((item) => item.id === id && item.trackingState !== "lost")?.y);
+              return Math.min(100, Math.max(0, y));
+            }));
           }
         }
       } else {
@@ -1961,6 +732,22 @@ function medianDancersWithQuality(options: {
   return { dancers, reviewReasons };
 }
 
+/** 每段对应一个队形：编号、代表时刻、站位和待确认原因都取自段。 */
+export function formationsOfSegments(segments: AutoFormationSegment[]): Formation[] {
+  return segments.map((segment, index) => ({
+    formationId: segment.linkedFormationId,
+    name: `Formation ${index + 1}`,
+    videoTime: segment.representativeTime,
+    dancers: segment.dancers,
+    isAIGenerated: true,
+    isManuallyEdited: false,
+    needsReview: segment.needsReview,
+    ...(segment.reviewReasons && segment.reviewReasons.length > 0
+      ? { reviewReasons: segment.reviewReasons }
+      : {}),
+  }));
+}
+
 export function buildFormationTransitions(
   segments: AutoFormationSegment[],
 ): FormationTransition[] {
@@ -1990,7 +777,7 @@ export function buildFormationTransitions(
  * - 两髋都可信（≥ KEYPOINT_MIN_SCORE）：两髋中点；
  * - 否则两踝都可信：两踝中点；
  * - 都不可信：返回 undefined，调用方用原来的脚点。
- * 只用在算队形站位（nativePersonToCandidate → 逐帧舞台坐标、unclampedStagePositionsForSegment）；
+ * 只用在算队形站位（placePerson → 逐帧舞台坐标、unclampedStagePositionsForSegment）；
  * 切段用的 footPoint 不动（调查实测：全局换会把认可的卡 8 变成自由队形、卡 13 消失）。前后（y）仍用脚点。
  */
 export function stagePositionX(person: Pick<NativePosePerson, "keypoints">): number | undefined {
@@ -2012,123 +799,51 @@ export function stagePositionX(person: Pick<NativePosePerson, "keypoints">): num
   return undefined;
 }
 
-function nativePersonToCandidate(person: NativePosePerson, lateral: StageLateral = "body"): Candidate | null {
-  if (person.trackingState === "lost") return null;
-  if (person.footPoint && isFinitePoint(person.footPoint)) {
-    const lateralX = lateral === "body" ? stagePositionX(person) : undefined;
-    return {
-      // B2：左右用髋中点（或两踝中点），前后仍用脚点。
-      point: lateralX !== undefined ? { x: lateralX, y: person.footPoint.y } : person.footPoint,
-      confidence: person.confidence,
-      source: "foot",
-      trackId: person.trackId,
-      trackingState: person.trackingState,
-      identityConfidence: person.identityConfidence,
-      needsReview: person.needsReview,
-    };
-  }
-
-  if (person.bbox && isFiniteBBox(person.bbox)) {
-    return {
-      point: {
-        x: (person.bbox.x1 + person.bbox.x2) / 2,
-        y: person.bbox.y2,
-      },
-      confidence: person.confidence,
-      source: "bbox",
-      trackId: person.trackId,
-      trackingState: person.trackingState,
-      identityConfidence: person.identityConfidence,
-      needsReview: person.needsReview,
-    };
-  }
-
-  const visibleKeypoints = (person.keypoints ?? []).filter(isFinitePoint);
-  if (visibleKeypoints.length > 0) {
-    return {
-      point: {
-        x:
-          visibleKeypoints.reduce((sum, keypoint) => sum + keypoint.x, 0) /
-          visibleKeypoints.length,
-        y:
-          visibleKeypoints.reduce((sum, keypoint) => sum + keypoint.y, 0) /
-          visibleKeypoints.length,
-      },
-      confidence: person.confidence,
-      source: "keypoint",
-      trackId: person.trackId,
-      trackingState: person.trackingState,
-      identityConfidence: person.identityConfidence,
-      needsReview: person.needsReview,
-    };
-  }
-
-  return null;
-}
-
-function nativePersonToStableDetection(
+/** 这个人这一帧站在舞台哪里；丢了、没有可用的框或画面尺寸不对时返回 null。 */
+function placePerson(
   person: NativePosePerson,
-  frame: NativePoseFrameDetection,
-  calibration: StageCalibration | null,
-  ground: GroundPlane | null = null,
-  lateral: StageLateral = "body",
-): StableCandidate | null {
-  const candidate = nativePersonToCandidate(person, lateral);
-  if (
-    !candidate ||
-    frame.imageSize.width <= 0 ||
-    frame.imageSize.height <= 0 ||
-    !isFiniteBBox(person.bbox)
-  ) {
-    return null;
-  }
-  const stagePoint = ground
-    ? groundToStage(ground, candidate.point.x, candidate.point.y, frame.imageSize.height)
-    : videoToStagePoint(
-      candidate.point.x,
-      candidate.point.y,
-      frame.imageSize.width,
-      frame.imageSize.height,
-      calibration,
-    );
+  { imageSize }: NativePoseFrameDetection,
+  projector: StageProjector,
+  lateral: StageLateral,
+): PlacedPerson | null {
+  if (person.trackingState === "lost" || !person.bbox || !isFiniteBBox(person.bbox)) return null;
+  if (imageSize.width <= 0 || imageSize.height <= 0) return null;
+  const foot = person.footPoint && isFinitePoint(person.footPoint) ? person.footPoint : undefined;
+  // B2：左右用髋中点（或两踝中点），前后仍用脚点。
+  const x = foot
+    ? (lateral === "body" ? stagePositionX(person) : undefined) ?? foot.x
+    : (person.bbox.x1 + person.bbox.x2) / 2;
+  const y = foot ? foot.y : person.bbox.y2;
   return {
-    trackId: candidate.trackId,
-    targetDancerId: person.targetDancerId,
-    x: stagePoint.x,
-    y: stagePoint.y,
-    bbox: {
-      x1: person.bbox.x1 / frame.imageSize.width,
-      y1: person.bbox.y1 / frame.imageSize.height,
-      x2: person.bbox.x2 / frame.imageSize.width,
-      y2: person.bbox.y2 / frame.imageSize.height,
-    },
-    confidence: candidate.confidence,
-    identityConfidence: candidate.identityConfidence,
-    trackingState: candidate.trackingState,
-    needsReview: candidate.needsReview,
-    source: candidate.source,
+    person,
+    stage: projector.toStage(x, y, imageSize),
+    fromFoot: foot !== undefined,
   };
 }
 
-function stableDetectionToDancer(
-  dancerId: number,
-  detection: StableDancerDetection,
-): FormationDancer {
-  const source = (detection as StableCandidate).source;
+/**
+ * 这一帧里 dancerId 号是谁：恰好一个人带这个编号、分数够、身份把握 ≥ IDENTITY_SLOT_THRESHOLD 才算，否则当这一帧没有他。
+ * 两个人带同一个编号时不猜是哪一个。
+ */
+function soleReliable(placed: PlacedPerson[], dancerId: number, minimumConfidence: number): PlacedPerson | undefined {
+  const matches = placed.filter(({ person }) => person.targetDancerId === dancerId);
+  if (matches.length !== 1) return undefined;
+  const { person } = matches[0];
+  return person.confidence >= minimumConfidence && person.identityConfidence >= IDENTITY_SLOT_THRESHOLD && !person.needsReview
+    ? matches[0] : undefined;
+}
+
+function placedDancer(dancerId: number, { person, stage, fromFoot }: PlacedPerson): FormationDancer {
   return {
     id: dancerId,
     name: String(dancerId),
-    x: round2(detection.x),
-    y: round2(detection.y),
-    depthLayer: getDepthLayerForStageY(detection.y),
-    depthUncertain:
-      source !== "foot" ||
-      detection.confidence < 0.5 ||
-      detection.identityConfidence < 0.55 ||
-      detection.needsReview,
-    trackId: detection.trackId,
-    trackingState: detection.trackingState,
-    identityConfidence: detection.identityConfidence,
+    x: round2(stage.x),
+    y: round2(stage.y),
+    depthLayer: getDepthLayerForStageY(stage.y),
+    depthUncertain: !fromFoot || person.confidence < 0.5,
+    trackId: person.trackId,
+    trackingState: person.trackingState,
+    identityConfidence: person.identityConfidence,
   };
 }
 

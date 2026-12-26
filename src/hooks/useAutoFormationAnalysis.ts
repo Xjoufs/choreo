@@ -27,7 +27,6 @@ import { canSwapDancers, swapInFormation, swapKeepingEdits, mergeRebuiltKeepingE
 import { namingsAsShown, recogniseAgain, type WithdrawnSwap } from "../cv/namingAfterSwaps";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { setKeepScreenOn } from "../native/idleTimer";
-import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import {
   createMockVideoDetection,
   isMockVideoDetectionEnabled,
@@ -40,13 +39,14 @@ import {
 } from "../native/videoDetection";
 import { useChoreography } from "../state/useChoreography";
 import type { Formation, VideoInfo } from "../types";
-import type {
-  AutoFormationAnalysisRun,
-  FormationTransition,
-  IdentityRunMeta,
-  NativePoseBBox,
-  NativePoseEngine,
-  NativePosePoint,
+import {
+  MAX_EXPECTED_PEOPLE,
+  type AutoFormationAnalysisRun,
+  type FormationTransition,
+  type IdentityRunMeta,
+  type NativePoseBBox,
+  type NativePoseEngine,
+  type NativePosePoint,
 } from "../types/nativePose";
 import type { UnfinishedNaming } from "../types/project";
 import type { VideoDetectionResult } from "../types/videoDetection";

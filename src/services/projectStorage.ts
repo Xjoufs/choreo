@@ -1,7 +1,6 @@
 import { anonymousIdRegistry } from "../cv/anonymousIds";
 import { withPicturedWedgeName } from "../cv/formationTemplates";
 import { ownRangeOf } from "../cv/formationTimeline";
-import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import { normalizeVacated } from "../cv/vacatedSpots";
 /** T-019: Project storage service — save, load, export, import (v2 per-project keys + v1 all-or-nothing migration). */
 
@@ -11,7 +10,7 @@ import type { EditorState, MirrorExclusion } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
 import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons, normalizeStoredCorrections, normalizeStoredMergeEvents } from "./storedAnalysisNormalization";
-import type { AutoFormationAnalysisRun, FormationTransition, NativePoseEngine, NativePoseFrameDetection } from "../types/nativePose";
+import { MAX_EXPECTED_PEOPLE, type AutoFormationAnalysisRun, type FormationTransition, type NativePoseEngine, type NativePoseFrameDetection } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
 
 async function runOrphanVideoCleanup(referencedMediaPaths: Iterable<string>): Promise<string[]> {

@@ -2,7 +2,7 @@
  * 读入一份存着的分析结果（.dance 文件或本机存档里的 autoAnalysis / analysisPreview）时的清洗：
  * 缺字段补默认值、数值夹到合法范围、认不出的枚举值换成安全值。不调用原生模块。
  */
-import type { FormationReviewReason } from "../types/formation";
+import { FORMATION_REVIEW_REASON_KINDS, type FormationReviewReason } from "../types/formation";
 import type {
   NativePoseAnalysisResponse,
   NativePoseAnalysisDiagnostics,
@@ -14,12 +14,10 @@ import type {
   NativePosePoint,
   NativePoseTrackingState,
 } from "../types/nativePose";
-import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
-import { IDENTITY_MERGE_EVENT_LIMIT } from "../types/nativePose";
+import { IDENTITY_SLOT_THRESHOLD } from "../cv/identityFrames";
+import { IDENTITY_MERGE_EVENT_LIMIT, MAX_EXPECTED_PEOPLE } from "../types/nativePose";
 import type { IdentityCorrection, IdentityMergeEventRecord } from "../types/nativePose";
 
-/** Identity confidence below which a stored person is flagged for review (the stable-slot gate is the same 0.55). */
-const IDENTITY_REVIEW_THRESHOLD = 0.55;
 
 export function normalizeNativePoseAnalysisResponse(
   value: unknown,
@@ -203,7 +201,7 @@ function normalizePerson(
   const needsReview =
     !hasNativeTrackId ||
     person.needsReview === true ||
-    identityConfidence < IDENTITY_REVIEW_THRESHOLD ||
+    identityConfidence < IDENTITY_SLOT_THRESHOLD ||
     trackingState === "reacquired" ||
     trackingState === "lost";
 
@@ -339,13 +337,13 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
 
   for (const item of value) {
     const rec = asRecord(item);
-    if (rec.kind !== "occluded" && rec.kind !== "posture" && rec.kind !== "renumbered" && rec.kind !== "identity" && rec.kind !== "shape" &&
-      rec.kind !== "nearby") continue;
+    const kind = FORMATION_REVIEW_REASON_KINDS.find((known) => known === rec.kind);
+    if (!kind) continue;
     if (!Array.isArray(rec.dancerIds)) continue;
     const ids = [...new Set(rec.dancerIds.filter(isValidId))];
     if (ids.length === 0) continue;
 
-    let bucket = byKind.get(rec.kind);
+    let bucket = byKind.get(kind);
     if (!bucket) {
       bucket = {
         dancerIds: new Set<number>(),
@@ -354,14 +352,14 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
         anyWholeFlag: false,
         entryCount: 0,
       };
-      byKind.set(rec.kind, bucket);
+      byKind.set(kind, bucket);
     }
     bucket.entryCount += 1;
-    if (rec.kind === "identity" && isValidId(rec.unidentifiedCount)) bucket.unidentifiedCount = Math.min(ids.length, rec.unidentifiedCount);
+    if (kind === "identity" && isValidId(rec.unidentifiedCount)) bucket.unidentifiedCount = Math.min(ids.length, rec.unidentifiedCount);
     for (const id of ids) bucket.dancerIds.add(id);
     // shape、identity（审查第 2 轮 S7、S8：认人没把握）、nearby（收尾 F4：合并进来的相邻几段里被挡 / 蹲下）只有编号，没有 whole / time。
-    if (rec.kind === "shape" || rec.kind === "identity" || rec.kind === "nearby") continue;
-    if (rec.kind === "renumbered") {
+    if (kind === "shape" || kind === "identity" || kind === "nearby") continue;
+    if (kind === "renumbered") {
       if (typeof rec.time === "number" && Number.isFinite(rec.time) && rec.time >= 0) {
         bucket.time = bucket.time === undefined ? rec.time : Math.min(bucket.time, rec.time);
       }

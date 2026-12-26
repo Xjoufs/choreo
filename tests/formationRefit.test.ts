@@ -7,18 +7,18 @@ import {
   refitAfterAdd,
   refitAfterRemove,
   splitDancerRows,
-  templateFamilyOf,
   type RefitOption,
-  type TemplateFamily,
 } from "../src/cv/formationRefit";
 import { regularizeFormation } from "../src/cv/formationShape";
 import {
   generateTemplate,
   MAX_TEMPLATE_PEOPLE,
   siblingTemplateId,
+  templateFamilyOf,
   templateInfo,
   templateLibrary,
   templateVariantLabel,
+  type TemplateFamily,
 } from "../src/cv/formationTemplates";
 import type { Formation, FormationDancer } from "../src/types/formation";
 import { getDepthLayerForStageY } from "../src/utils/depthUncertainty";

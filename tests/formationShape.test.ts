@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { describeRows, regularizeFormation, splitIntoRows } from "../src/cv/formationShape";
-import { generateTemplate } from "../src/cv/formationTemplates";
+import { regularizeFormation, splitIntoRows } from "../src/cv/formationShape";
+import { describeRowCounts, generateTemplate } from "../src/cv/formationTemplates";
 
 const pts = (list: Array<[number, number]>) => list.map(([x, y], index) => ({ id: index + 1, x, y, name: String(index + 1) }));
 const depths = (out: { points: Array<{ y: number }> }) => out.points.map((p) => p.y);
@@ -21,7 +21,7 @@ for (const item of USER_TRUTH) {
     const out = regularizeFormation(pts(item.points));
     assert.deepEqual(out.rows, item.rows);
     assert.equal(out.shape, item.rows.length === 1 ? "row" : "rows");
-    assert.equal(out.label, describeRows(item.rows));
+    assert.equal(out.label, describeRowCounts(item.rows));
     assert.equal(new Set(depths(out)).size, item.rows.length, "同一排的人前后拉平");
     assert.deepEqual(out.points.map((p) => p.id), [1, 2, 3, 4, 5], "编号不动");
     // 2026-11-30 改（原断言「左右位置只做小幅归整 < 12」是半吸附的旧规格）：完全吸附到标准模板，居中到舞台正中。
@@ -44,10 +44,10 @@ test("49 秒：前三后二，其中 3 号靠旧位置顶上，不参与定形�
 });
 
 test("labels and row splitting", () => {
-  assert.equal(describeRows([5]), "一排");
-  assert.equal(describeRows([2, 3]), "前 2 后 3");
+  assert.equal(describeRowCounts([5]), "一排");
+  assert.equal(describeRowCounts([2, 3]), "前 2 后 3");
   // 审查第 2 轮 C1：2-1-2 按主人原话叫「2-1-2（前后错开）」。
-  assert.equal(describeRows([2, 1, 2]), "2-1-2（前后错开）");
+  assert.equal(describeRowCounts([2, 1, 2]), "2-1-2（前后错开）");
   assert.deepEqual(splitIntoRows([50, 51, 49, 50.5]).map((row) => row.length), [4]);
   // 小间隔在大间隔面前不算分排：8 不分，14 和 10 分。
   assert.deepEqual(splitIntoRows([72, 64, 50, 40, 40]).map((row) => row.length), [2, 1, 2]);

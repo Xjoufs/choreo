@@ -16,10 +16,8 @@
 
 import type { Formation, FormationDancer, FormationShape } from "../types/formation";
 import {
-  describeRowCounts, LEGACY_TWO_ONE_TWO_LABEL, matchTemplate, snapToTemplate, templateInfo, TWO_ONE_TWO_LABEL,
+  describeRowCounts, LEGACY_TWO_ONE_TWO_LABEL, matchTemplate, SHAPE_LABELS, snapToTemplate, templateFamilyOf, templateInfo, TWO_ONE_TWO_LABEL,
 } from "./formationTemplates";
-
-export type { FormationShape } from "../types/formation";
 
 export interface ShapePoint {
   id: number;
@@ -28,7 +26,7 @@ export interface ShapePoint {
   trackingState?: FormationDancer["trackingState"];
 }
 
-export interface RegularizedFormation<T extends ShapePoint> {
+interface RegularizedFormation<T extends ShapePoint> {
   shape: FormationShape;
   /** 每排人数，从离镜头近的一排数起；如 [2, 1, 2]。 */
   rows: number[];
@@ -60,9 +58,9 @@ export interface RegularizeRowOptions {
  */
 export const ROW_ERROR_K = 3.5;
 /** 站位窗口内被前景框交叠（> 0.25）的舞者在分排判断中的降权系数（派活单 D1.3）。 */
-export const OVERLAP_THRESHOLD_MULT = 1.25;
+const OVERLAP_THRESHOLD_MULT = 1.25;
 /** 稳态框高与脚点前后顺序不一致时，提高分排门槛的倍率（派活单 D1.1，框高仅作辅助）。 */
-export const HEIGHT_DISAGREE_MULT = 1.5;
+const HEIGHT_DISAGREE_MULT = 1.5;
 
 /** 相邻两人的前后间隔至少这么大才可能另起一排。 */
 const ROW_GAP_MIN = 6.5;
@@ -72,8 +70,8 @@ const ROW_GAP_RATIO = 0.6;
  * 分排后的同排前后残差上限（舞台坐标 0..100，R-12）：rowStructureOf 判断「一排」是不是被误差门槛压扁时用。
  * 标定：5 个真机真值（USER_TRUTH）中最大为 45 秒的 RMS 2.61 / 单人最大 3.67。
  */
-export const ROW_RESIDUAL_RMS_LIMIT = 5.5;
-export const ROW_RESIDUAL_MAX_LIMIT = 8.5;
+const ROW_RESIDUAL_RMS_LIMIT = 5.5;
+const ROW_RESIDUAL_MAX_LIMIT = 8.5;
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const rmsOf = (residuals: number[]) => Math.sqrt(mean(residuals.map((value) => value * value)));
@@ -86,7 +84,7 @@ const rmsOf = (residuals: number[]) => Math.sqrt(mean(residuals.map((value) => v
  * 并通过 ±ROW_HYSTERESIS 迟滞让「拆 / 不拆」共同交给模板配准决定，避免大排距下轻微前后脚被误拆。
  * 返工后（2026-12-02）2-1-2 要中间明显突出：2026-11-12 队形 4 那种只略靠前（约排距的 24%）的按前 2 后 3 认，见 tests/formationShape.test.ts。
  */
-export const MIDDLE_FORWARD = 0.02;
+const MIDDLE_FORWARD = 0.02;
 /**
  * 中间一人单独成排的最小偏移与相邻主排总间距之比（参考间距按该排左右外侧两人均值到相邻排均值算，
  * 避免中间人自身偏移压小参考间距）：≥ 0.45 才算明显突出（2-1-2），略靠前（25%–33%）仍保持两排。
@@ -119,24 +117,20 @@ export function splitIntoRows(ys: number[], gap: { min: number; ratio: number } 
   return rows;
 }
 
-export function describeRows(rows: number[]): string {
-  return describeRowCounts(rows);
-}
-
 /**
  * 按实际距离分排的门限（人高为单位）：前后差至少 0.3 个人高（约半步）才另起一排，并且至少是最大间隔的 0.55 倍。
  * 只在画面门限（RELATIVE_ROW_GAP）把所有人归成一排时才用：机位低而远时，前后差半步在画面里不到人高的 3.5%。
  * 0.3 没有用真实视频标定过（2026-11-22 定，依据是合成画面和一张真机截图的估算）。
  */
-export const GROUND_ROW_GAP = { min: 0.3, ratio: 0.55 };
+const GROUND_ROW_GAP = { min: 0.3, ratio: 0.55 };
 
-export interface RowCandidate {
+interface RowCandidate {
   groups: number[][];
   counts: number[];
   isPrimary: boolean;
 }
 
-export interface RowSplitResult {
+interface RowSplitResult {
   candidates: RowCandidate[];
   /** 存在落入 ±ROW_HYSTERESIS 迟滞带或被误差门限压制的分排边界。 */
   ambiguous: boolean;
@@ -463,7 +457,7 @@ export function measuredRowGap(rows: number[][], ys: ReadonlyArray<number>): num
 }
 
 /** B1：同排前后差硬拒的门槛 = max(SAME_ROW_DEPTH_LIMIT, SAME_ROW_DEPTH_GAP_SHARE × 本段实测排距)。 */
-export const SAME_ROW_DEPTH_GAP_SHARE = 0.6;
+const SAME_ROW_DEPTH_GAP_SHARE = 0.6;
 export function sameRowDepthLimitFor(rowGap: number): number {
   return Math.max(SAME_ROW_DEPTH_LIMIT, SAME_ROW_DEPTH_GAP_SHARE * (Number.isFinite(rowGap) ? rowGap : 0));
 }
@@ -472,7 +466,7 @@ export function sameRowDepthLimitFor(rowGap: number): number {
  * 派活单 C 第 3 条：V 字、倒 V、斜线、弧线的最小纵深。有把握的人（权重 ≥ 0.5，至少 3 个）满足下面两条就算「前后几乎没有纵深」，
  * 这几种形状不要（matchTemplate flatDepth）：
  * 1. 舞台坐标（地面估计 / 手动标定，左右前后同一个来源）前后跨度 ÷ 左右跨度 < FLAT_DEPTH_RATIO。0.25 是模板自己允许的最扁：
- *    V 字两翼 45°（前后 ÷ 左右 = 0.5）、弧线张角 160°（≈ 0.42），乘没有校准时的纵横比下限 0.55，分别约 0.28 / 0.23；
+ *    V 字两翼 45°（前后 ÷ 左右 = 0.5）、弧线张角 160°（≈ 0.42），乘匹配允许的纵横比下限 0.55（ASPECT_RANGE），分别约 0.28 / 0.23；
  * 2. 实际纵深也小：有地面远近（groundDepth，人高为单位）时跨度 < FLAT_GROUND_DEPTH（0.6 人高，约 1 米）；没有时按人高归一的
  *    像素深度跨度 < FLAT_REL_DEPTH（分排门槛 0.035 的 2 倍）。两个都没有时只看第 1 条。
  * 第 2 条是给「人多、左右铺得很开」的真弧线 / 浅 V 留的口子：左右很宽时比值小，但前后实际差得多，就不算扁。
@@ -480,8 +474,8 @@ export function sameRowDepthLimitFor(rowGap: number): number {
  * 判对的 V / 斜线 / 弧线（illit、ITZY、studio-03/06/09/10、shootingstar）比值 ≥ 0.31。
  */
 export const FLAT_DEPTH_RATIO = 0.25;
-export const FLAT_GROUND_DEPTH = 0.6;
-export const FLAT_REL_DEPTH = 2 * RELATIVE_ROW_GAP.min;
+const FLAT_GROUND_DEPTH = 0.6;
+const FLAT_REL_DEPTH = 2 * RELATIVE_ROW_GAP.min;
 
 export function flatDepthOf<T extends ShapePoint>(
   points: T[],
@@ -509,25 +503,21 @@ export function flatDepthOf<T extends ShapePoint>(
 }
 
 function free<T extends ShapePoint>(points: T[], templateId = "free"): RegularizedFormation<T> {
-  return { shape: "free", rows: [], label: "自由队形", points, templateId, confident: false };
+  return { shape: "free", rows: [], label: SHAPE_LABELS.free, points, templateId, confident: false };
 }
 
 /** 位置不可靠（丢失 / 整段兜底）的人的配准权重：只占一个槽位，几乎不影响判形状。 */
 export const UNCERTAIN_WEIGHT = 0.25;
 
-export interface RegularizeOptions extends RegularizeRowOptions {
+interface RegularizeOptions extends RegularizeRowOptions {
   rejectColumn?: boolean;
   /** 每个人的配准权重（0..1，覆盖 uncertain 的缺省 0.25 / 1）：被挡、蹲下、交叠、框高矛盾降权。 */
   weight?: (point: ShapePoint) => number | undefined;
-  /** 有手动舞台校准（前后比例可信）。 */
-  calibrated?: boolean;
   /**
    * 模板配准用的不夹边舞台坐标（与 points 一一对应）：站在标定区外的人不被压成贴边一条线；
    * 存储与显示的站位仍保留原 points（夹在 0–100）。
    */
   matchPoints?: ReadonlyArray<{ x: number; y: number }>;
-  /** true 时模板配准直接使用 matchPoints / points 的舞台前后坐标 y，不再按固定 DEPTH_TO_STAGE 替换 y。 */
-  useStageDepth?: boolean;
   /**
    * 有手动舞台标定时的两阶段配准：
    * 1) 有人站在标定区前后沿外（原 points.y 被夹在 0 或 100）时，优先用不夹边标定舞台坐标配准；
@@ -564,9 +554,8 @@ function matchingPoints<T extends ShapePoint>(
   coords: ReadonlyArray<{ x: number; y: number }>,
   weights: number[],
   relativeDepth?: (point: T) => number | undefined,
-  useStageDepth = false,
 ): { points: ReadonlyArray<{ x: number; y: number }>; byDepth: boolean } {
-  if (useStageDepth || !relativeDepth) return { points: coords, byDepth: false };
+  if (!relativeDepth) return { points: coords, byDepth: false };
   const depths = points.map((point) => {
     const value = relativeDepth(point);
     return typeof value === "number" && Number.isFinite(value) ? value : undefined;
@@ -662,7 +651,6 @@ export function regularizeFormation<T extends ShapePoint>(
       primarySingleRow: rowCands.primary?.length === 1 && flatDepth,
       candidateDepthRescue: rescue,
       measuredGapRescue: rescue && rowLimit === SAME_ROW_DEPTH_LIMIT,
-      calibrated: options?.calibrated === true,
       ...(flatDepth ? { flatDepth: true } : {}),
       // 派活单 C（过吸）：前后来自深度时，分排器没确认的排至少要隔开分排器的最小排距（深度换算格 ROW_GAP_MIN）。
       ...(byDepth ? { minRowGap: ROW_GAP_MIN } : {}),
@@ -709,32 +697,25 @@ export function regularizeFormation<T extends ShapePoint>(
   };
 
   let match;
-  if (options?.useStageDepth === true) {
-    match = matchWithHysteresis(coords, false);
+  const { points: depthPts, byDepth } = matchingPoints(points, coords, weights, relativeDepth);
+  if (options?.calibratedStageFallback === true && squashedAgainstStageEdge(points, coords, weights)) {
+    const stageMatch = matchWithHysteresis(coords, false);
+    match = stageMatch.confident ? stageMatch : matchWithHysteresis(depthPts, byDepth);
   } else {
-    const { points: depthPts, byDepth } = matchingPoints(points, coords, weights, relativeDepth, false);
-    if (options?.calibratedStageFallback === true && squashedAgainstStageEdge(points, coords, weights)) {
+    match = matchWithHysteresis(depthPts, byDepth);
+    if (!match.confident && options?.calibratedStageFallback === true) {
       const stageMatch = matchWithHysteresis(coords, false);
-      match = stageMatch.confident ? stageMatch : matchWithHysteresis(depthPts, byDepth);
-    } else {
-      match = matchWithHysteresis(depthPts, byDepth);
-      if (!match.confident && options?.calibratedStageFallback === true) {
-        const stageMatch = matchWithHysteresis(coords, false);
-        if (stageMatch.confident) match = stageMatch;
-      }
+      if (stageMatch.confident) match = stageMatch;
     }
   }
-  if (!match.confident && !strict && !options?.useStageDepth) {
-    const depth = matchingPoints(points, coords, weights, relativeDepth, false);
-    if (depth.byDepth) {
-      const rescued = matchWithHysteresis(depth.points, true, true);
-      const sure = points.filter((_, i) => weights[i] >= 0.5);
-      const noise = mean(sure.map((p) => Math.max(options?.videoDepthError ?? 0, options?.depthError?.(p) ?? 0)));
-      const width = Math.max(...coords.map((p) => p.x)) - Math.min(...coords.map((p) => p.x));
-      // 首尾两个测量位置各留一次脚点测深误差；换算成队形宽度占比，仍须先通过原有 RMS 和单人最大误差门限。
-      const noiseBudget = 2 * noise * DEPTH_TO_STAGE / Math.max(1, width);
-      if (rescued.confident && (rescued.templateId.startsWith("row-") || rescued.judgedRms <= 0.02 + noiseBudget)) match = rescued;
-    }
+  if (!match.confident && !strict && byDepth) {
+    const rescued = matchWithHysteresis(depthPts, true, true);
+    const sure = points.filter((_, i) => weights[i] >= 0.5);
+    const noise = mean(sure.map((p) => Math.max(options?.videoDepthError ?? 0, options?.depthError?.(p) ?? 0)));
+    const width = Math.max(...coords.map((p) => p.x)) - Math.min(...coords.map((p) => p.x));
+    // 首尾两个测量位置各留一次脚点测深误差；换算成队形宽度占比，仍须先通过原有 RMS 和单人最大误差门限。
+    const noiseBudget = 2 * noise * DEPTH_TO_STAGE / Math.max(1, width);
+    if (rescued.confident && (templateFamilyOf(rescued.templateId) === "row" || rescued.judgedRms <= 0.02 + noiseBudget)) match = rescued;
   }
   if (!match.confident) return free(points);
   const info = templateInfo(match.templateId, points.length);
@@ -749,17 +730,13 @@ export function regularizeFormation<T extends ShapePoint>(
   };
 }
 
-const SHAPE_LABELS: Partial<Record<FormationShape, string>> = {
-  row: "一排", column: "一列", diagonal: "斜线", triangle: "三角形", v: "倒 V 字形", "inverted-v": "V 字形",
-  grid: "方阵", diamond: "菱形", arc: "弧形", circle: "圆形", free: "自由队形",
-};
 const NAME_SHAPE_SEPARATOR = " · ";
 
 /** 队形名里 " · " 后面自动写上的形状名（按模板编号，旧项目没有编号时按 shape / shapeRows）。 */
 export function shapeLabelOf(formation: Pick<Formation, "shape" | "shapeRows" | "templateId">): string | undefined {
   const fromTemplate = formation.templateId ? templateInfo(formation.templateId)?.label : undefined;
   if (fromTemplate) return fromTemplate;
-  if (formation.shape === "rows") return describeRows(formation.shapeRows ?? []);
+  if (formation.shape === "rows") return describeRowCounts(formation.shapeRows ?? []);
   return formation.shape ? SHAPE_LABELS[formation.shape] : undefined;
 }
 
@@ -775,7 +752,7 @@ export function withShapeOfDancers(formation: Formation, dancers: FormationDance
   // 手动改过的站位只认形状、改名字，不吸附（位置是用户摆的）。
   const fitted = regularizeFormation(dancers);
   const previousLabel = shapeLabelOf(formation);
-  const candidates = new Set([previousLabel, formation.shape === "rows" ? describeRows(formation.shapeRows ?? []) : undefined]);
+  const candidates = new Set([previousLabel, formation.shape === "rows" ? describeRowCounts(formation.shapeRows ?? []) : undefined]);
   if (candidates.has(TWO_ONE_TWO_LABEL)) candidates.add(LEGACY_TWO_ONE_TWO_LABEL);
   const separator = formation.name.lastIndexOf(NAME_SHAPE_SEPARATOR);
   const automaticName = separator >= 0 &&
