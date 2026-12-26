@@ -2,6 +2,18 @@ import { STAGE_COLORS } from "../constants/theme";
 import { txMark } from "../i18n/tx";
 import type { Formation, FormationDancer } from "../types/formation";
 
+/** 编号 → 手动名字。显示和重新识别采用同一份名单，忽略占位和默认编号。 */
+export function dancerNames(formations: ReadonlyArray<Pick<Formation, "dancers">>): ReadonlyMap<number, string> {
+  const names = new Map<number, string>();
+  for (const { dancers } of formations) {
+    for (const { id, name, unidentified } of dancers) {
+      const called = (name ?? "").trim();
+      if (!unidentified && called && called !== String(id) && !names.has(id)) names.set(id, called);
+    }
+  }
+  return names;
+}
+
 /**
  * 没设过颜色的人用的蓝，和视频上的编号牌同一个蓝：白字压在上面 4.9:1。
  * 以前是 FORMER_BLUE，白字只有 3.9:1（盲审第十轮 2.21）。
@@ -81,9 +93,23 @@ export function dancerInkColor(fill: string): string {
  */
 export const ROUTE_COLOR_PALETTE = ["#4C8DFF", "#22C3D6", "#FF6FB1", "#F2C94C", "#A77BFF", "#4CD07D", "#FF9F43", "#FF6B6B"] as const;
 
+/** 走位线和舞台地面至少要这么大的对比：下一步的预告只画四成深，选了深绿、棕、紫红、蓝的人那条线比别人的暗一大截（第十轮复查 2.5）。 */
+const ROUTE_CONTRAST = 5.5;
+
+/** 他选的颜色太暗就掺白，掺到线看得清为止；够亮的原样用。 */
+function routeLineColor(color: string): string {
+  const mixed = (white: number) => `#${[1, 3, 5].map((at) => {
+    const value = parseInt(color.slice(at, at + 2), 16);
+    return Math.round(value + (255 - value) * white).toString(16).padStart(2, "0");
+  }).join("")}`.toUpperCase();
+  let white = 0;
+  while (contrast(mixed(white), STAGE_COLORS.floor) < ROUTE_CONTRAST) white += 0.02;
+  return mixed(white);
+}
+
 /**
  * 给一支舞做一个「走位颜色」取色器（走位线、终点目标圈、舞台圆点外的细描边用；圆点填色不变）：
- * - 设了颜色的舞者用他自己的颜色；
+ * - 设了颜色的舞者用他自己的颜色，太暗的提亮一点（routeLineColor）；
  * - 没设颜色的按编号从 ROUTE_COLOR_PALETTE 里循环取，跳过这支舞里已经有人手动选用的颜色（同一个 hex 算重复）；
  *   8 色都被手动用掉时不再跳过。
  * allDancers 传这支舞里所有出现过的舞者（各队形里的都可以，重复的不要紧）。
@@ -100,7 +126,7 @@ export function routeColorPicker(allDancers: Iterable<Pick<FormationDancer, "col
   return (dancer) => {
     if (dancer.unidentified) return UNIDENTIFIED_DANCER_COLOR;
     const own = chosenColor(dancer);
-    if (own) return own;
+    if (own) return routeLineColor(own);
     const id = Number.isFinite(dancer.id) ? Math.round(dancer.id) : 0;
     const index = (((id - 1) % choices.length) + choices.length) % choices.length;
     return choices[index];

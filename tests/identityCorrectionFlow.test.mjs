@@ -135,7 +135,7 @@ test("预览里存下的此刻和换过站位的队形，之后对调别处仍�
   await idle(api);
   const after = h.state.analysisPreview;
   assert.equal(after.applicationStatus, "preview");
-  assert.deepEqual(after.identity.corrections, [{ time: 3, a: 1, b: 2, endTime: 5 }]);
+  assert.deepEqual(after.identity.corrections, [{ time: 3, a: 1, b: 2, endTime: 5, placed: false }]);
   const kept = after.formations.find((f) => f.formationId === saved.savedId);
   assert.ok(kept, "the saved moment is still there");
   assert.deepEqual(kept.dancers, before.formations.find((f) => f.formationId === saved.savedId).dancers);

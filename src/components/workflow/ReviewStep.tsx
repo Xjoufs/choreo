@@ -7,7 +7,7 @@ import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE, 
 import { blockAtTime, buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
 import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
 import { describePlayheadAway } from "../../text/stageMomentText";
-import { dancersInDance, doubtsAmong, formationOwningMoment, identityDoubtEvents, identityDoubts, swapRangeAt } from "../../cv/runCorrections";
+import { canReverseScopedSwap, dancersInDance, doubtsAmong, formationOwningMoment, identityDoubtEvents, identityDoubts, swapRangeAt } from "../../cv/runCorrections";
 import { swapCovers } from "../../cv/swapRecords";
 import { handPlacedFormations, rawDiffers, withPositionDoubts } from "../../cv/viewOptions";
 import { describeLastingRing, describeReviewReason } from "./reviewReasonText";
@@ -81,7 +81,7 @@ export interface ReviewStepProps {
   canUndoSwap?: boolean;
   /** 打开同步播放 / 队形一览。 */
   /**
-   * play：到了那一页就开始播放队形（只给没有视频的作品用）。
+   * play：明确点了「从头跟视频看」或手工作品的「播放队形」，到同步页就绪后就播。
    * beforeOpen：真的要过去时先做的事（记下回来停在哪、把视频拨到要看的那一刻）。过去之前可能先问一句，人选了留下就什么都不能动。
    */
   onOpenSync?: (tab: "sync" | "overview", options?: { play?: boolean; beforeOpen?: () => void }) => void;
@@ -128,9 +128,8 @@ const SPLIT_STAGE_FLEX = 1;
 const SPLIT_VIDEO_HEIGHT_SHARE = 0.62;
 const SPLIT_MIN_ONE_SCREEN_HEIGHT = 420;
 
-/** 手机排法里，上面多出来的几排各占多高（含间距）：切换两份结果的一排、「上次识别未完成」。算视频和队形图时先扣掉。 */
-const PHONE_SOURCE_ROW = 52;
-const PHONE_BANNER_ROW = 76;
+/** 手机排法里，上面多出来的一排占多高（含间距）：切换两份结果，或者「上次识别未完成」。算视频和队形图时先扣掉。 */
+const PHONE_TOP_ROW = 52;
 
 /** 队形图那一栏窄于这个宽度时标题用短的写法（英文的长形状名写全要三百多点，还要留出时间和状态）。 */
 const CAPTION_FULL_NAME_WIDTH = 560;
@@ -646,8 +645,7 @@ export default function ReviewStep({
   /** 待确认的都看完了：去编排谱从头跟视频看一遍。上面的「跟视频看」小按钮仍然从视频此刻看。 */
   const watchFromStart = () => {
     if (!onOpenSync || Date.now() < confirmLockUntil.current) return;
-    // 手工作品的按钮写的是「播放队形」：到了那一页就播，不用在那边再点一次同名的按钮（盲审第五轮 2.3）。
-    onOpenSync("sync", { play: isManualProject(state), beforeOpen: () => editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 }) });
+    onOpenSync("sync", { play: true, beforeOpen: () => editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 }) });
   };
 
   // 这句话不计时消失（不用赶着看），留到用户做下一件事：再改了别的、或者自己换到别的队形，就不再提。
@@ -709,12 +707,14 @@ export default function ReviewStep({
   if (dockWasBusy.current && !busyText) dockLockUntil.current = Date.now() + CONFIRM_SETTLE_MS;
   dockWasBusy.current = besideStage && Boolean(busyText);
   const hasSourceControls = Boolean((state.analysisPreview && onSelectReviewSource) || canApplyAnalysis);
+  /** 「上次识别未完成」。手机上已经有「现在的 / 新识别的」一排时不再加一排：两排都放，站位图的前排就在底栏后面（盲审第十轮 3.3）。 */
+  const showBanner = Boolean(analysisError) && !(phone && hasSourceControls);
   /** 并排那一行的宽度：队形图占一个方，剩下的全给小图那一栏，起了名字的写得下。 */
   const besideWidth = contentWidth - STUDIO_SPACE.sm * 2 - STUDIO_SPACE.xs;
   const phoneHeights = phoneReviewHeights({
     height: area.height, videoMax,
     stageMax: besideStage ? besideWidth - (names.size > 0 ? BESIDE_NAMED_WIDTH : BESIDE_PEOPLE_WIDTH) : contentWidth - STUDIO_SPACE.sm * 2,
-    extraRows: (hasSourceControls ? PHONE_SOURCE_ROW : 0) + (analysisError ? PHONE_BANNER_ROW : 0),
+    extraRows: hasSourceControls || showBanner ? PHONE_TOP_ROW : 0,
   });
   const videoHeight = phone ? phoneHeights.video : sideBySide || crowded ? videoMax : tabletReviewVideoHeight(area.height, videoMax);
   const tight = short || crowded || phone;
@@ -854,7 +854,8 @@ export default function ReviewStep({
           onReject={unlessDockLocked(!noVideoProject && onRejectFormation && selectedFormation
             ? () => onRejectFormation(selectedFormation.formationId) : undefined)}
           onEdit={unlessDockLocked(editSelected)}
-          onSnapshot={unlessDockLocked(canSnapshot ? () => onSnapshotFormation?.(showSaved) : undefined)}
+          // 存好、替换好了才会叫回来：改错条上的「已撤销上一次修改」说的是更早的事，跟着收掉（盲审第十轮 3.5）。
+          onSnapshot={unlessDockLocked(canSnapshot ? () => onSnapshotFormation?.((id) => { handledCount.current += 1; showSaved(id); }) : undefined)}
           momentOwnerName={momentOwnerName}
           onCreate={unlessDockLocked(canApplyAnalysis ? undefined : () => onCreateFormation(showSaved, selectedFormation ?? undefined))}
         />
@@ -943,6 +944,7 @@ export default function ReviewStep({
       expectedPeople={identityAnalysis.expectedPeople}
       roster={roster}
       corrections={identityAnalysis.identity?.corrections}
+      canSwapBackHere={!!selectedStored && canReverseScopedSwap(identityAnalysis, selectedStored, storedFormations)}
       swapsHere={selectedFormation ? identityAnalysis.identity?.scopedSwaps?.filter((swap) => swapCovers(swap, selectedFormation.videoTime)) : undefined}
       onSwap={onSwapDancers ?? (() => false)}
       onUndo={onUndoSwap}
@@ -1008,7 +1010,8 @@ export default function ReviewStep({
   );
   const captionTime = (
     // 一个队形是从几秒到几秒的一段（Winter 2026-12-25），各页都这么写；以前这里只写代表画面的那一刻。
-    <Text testID="review-caption-time" style={styles.captionTime}>
+    // 不缩、不折行：那一行放不下时让后面的「还剩几个」短一点（SE 英文折成「0:42–」「0:47」两行，盲审第十轮 5.5）。
+    <Text testID="review-caption-time" numberOfLines={1} style={styles.captionTime}>
       {selectedBlock ? formatTimeRange(selectedBlock.start, selectedBlock.end) : formatTime(selectedItem?.time ?? 0)}
     </Text>
   );
@@ -1059,13 +1062,14 @@ export default function ReviewStep({
           </>
         )}
 
-        {analysisError ? (
-          <View accessibilityRole="alert" style={styles.banner}>
+        {showBanner ? (
+          <View testID="review-analysis-error" accessibilityRole="alert" style={[styles.banner, phone && styles.bannerPhone]}>
             <View style={styles.bannerText}>
               <Text style={styles.bannerTitle}>{tx("上次识别未完成")}</Text>
-              <Text numberOfLines={3} style={styles.bannerDetail}>
+              {/* 手机上只留一行，为什么没完成在「视频与识别」那一页写着：地方要留给站位图（盲审第十轮 3.3）。 */}
+              {phone ? null : <Text numberOfLines={3} style={styles.bannerDetail}>
                 {analysisError ?? tx("没有识别出可用的队形，现有队形已保留。")}
-              </Text>
+              </Text>}
             </View>
             {onRetryAnalysis && hasPlayableVideo ? (
               <Pressable accessibilityRole="button" accessibilityLabel={tx("重新识别")}
@@ -1426,6 +1430,8 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.surface,
   },
+  // 连边框 44 高，和「现在的 / 新识别的」那一排一样（PHONE_TOP_ROW）。
+  bannerPhone: { paddingVertical: 3 },
   bannerText: { flex: 1, gap: 2 },
   bannerTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
   bannerDetail: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16 },
@@ -1456,7 +1462,7 @@ const styles = StyleSheet.create({
   captionStack: { flex: 1, minWidth: 0, gap: 2 },
   captionMeta: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
   captionProgress: { flexShrink: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption },
-  captionTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
+  captionTime: { flexShrink: 0, color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
   reviewReason: { color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
   ringNote: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
   reasonLink: { color: STUDIO_COLORS.accent, fontWeight: STUDIO_WEIGHT.strong, textDecorationLine: "underline" },

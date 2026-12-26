@@ -6,6 +6,7 @@ import type { Formation, FormationDancer, VacatedSpots } from "../types/formatio
 import type { AutoFormationAnalysisRun, FormationTransition } from "../types/nativePose";
 import {
   applyDancerColor,
+  dancerNames,
   normalizeDancerColor,
 } from "../utils/dancerAppearance";
 import {
@@ -16,7 +17,7 @@ import {
 import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
 import type { ProjectDraft, ProjectRestoreData, ReplacedWork, ReviewSource, UnfinishedNaming } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
-import { confirmedFormation, formationWithSwap, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, transitionsFromNeighbours, withoutConfirmation, withoutFormation } from "../cv/runCorrections";
+import { confirmedFormation, formationWithSwap, placedBack, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, transitionsFromNeighbours, undoesLatestSwap, withoutConfirmation, withoutFormation, withPeopleMoved } from "../cv/runCorrections";
 import { ADDED_FORMATION_NAME, FORMATION_MIN_GAP } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
 import { buildFormationTimeline } from "../cv/formationTimeline";
@@ -238,7 +239,7 @@ function withReorderedFormation(state: ChoreographyState, formations: Formation[
  *（主人 2026-12-25）。还待确认的队形先不动，等点「正确」那一下全部去掉（confirmedFormation）。
  */
 function withPlacedDancers(formation: Formation, dancers: FormationDancer[]): Formation {
-  const placed = withShapeOfDancers(formation, formation.needsReview === true ? dancers : withoutSettledDepthDoubts(dancers, formation.dancers));
+  const placed = withShapeOfDancers(withPeopleMoved(formation, dancers), formation.needsReview === true ? dancers : withoutSettledDepthDoubts(dancers, formation.dancers));
   // 有人离开了这个队形：待确认原因里不再点他的名（盲审第六轮 3.3）。
   const reviewReasons = reviewReasonsAmong(placed.reviewReasons, new Set(dancers.map((dancer) => dancer.id)));
   return reviewReasons === placed.reviewReasons ? placed : { ...placed, reviewReasons };
@@ -287,7 +288,18 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         ? { ...state, revision: nextRevision(state), choreography: { ...state.choreography, title } }
         : state;
     }
-    case "REPLACE_VIDEO":
+    case "REPLACE_VIDEO": {
+      // 更换视频不撤销手动编辑。把每个快照都和旧视频断开，避免撤销、重做或换回旧队形时复活旧分析。
+      const detached = (back: ReplacedWork | null | undefined) => ({
+        autoAnalysis: null,
+        analysisPreview: null,
+        reviewSource: "current" as const,
+        formationTransitions: [],
+        ...(back ? { replacedWork: { ...back, autoAnalysis: null, formationTransitions: [] } } : {}),
+      });
+      const history = (snapshots: FormationEditSnapshot[]) => snapshots
+        .filter((snapshot) => !snapshot.previewOnly)
+        .map((snapshot) => ({ ...snapshot, ...detached(snapshot.replacedWork) }));
       return {
         ...state,
         revision: nextRevision(state),
@@ -297,16 +309,14 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         videoError: undefined,
         sourceRevision: state.sourceRevision + 1,
         activeAnalysisRequestId: null,
-        analysisPreview: null,
-        reviewSource: "current",
+        ...detached(state.replacedWork),
+        formationEditHistoryPast: history(state.formationEditHistoryPast),
+        formationEditHistoryFuture: history(state.formationEditHistoryFuture),
         calibration: null,
         selectedFormationId: null,
-        autoAnalysis: null,
         unfinishedNaming: null,
-        formationTransitions: [],
-        // 换下来的那一份和现在的一样处理：队形留着，按旧视频识别出来的东西不算数了。
-        ...(state.replacedWork ? { replacedWork: { ...state.replacedWork, autoAnalysis: null, formationTransitions: [] } } : {}),
       };
+    }
     case "RELINK_VIDEO":
       return {
         ...state,
@@ -448,8 +458,10 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         choreography: { ...state.choreography, formations: back.formations }, autoAnalysis: { ...back.analysis, applicationStatus: "applied" },
       });
       const renumbered = formationId === undefined ? runRenumberedFrom(run, formations, time, a, b) : null;
+      const undone = run && renumbered && undoesLatestSwap(run, renumbered) ? run : null;
       const next = formations.map((formation) =>
         (formationId !== undefined ? formation.formationId !== formationId : formation.videoTime < time - 0.02) ? formation
+          : undone ? placedBack(formation, undone, time, a, b)
           : formationWithSwap(formation, a, b, formationId !== undefined ? "this-only" : "from-here", renumbered !== null));
       if (next.every((formation, index) => formation === formations[index])) return state;
       return withFormationEditHistory(state, {
@@ -631,8 +643,23 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
           },
         };
       }
+      // 重新识别的编号可能指向另一个人。只在确认采用时沿用当前作品的名字，不改预览或换下来的快照。
+      // 更换视频会清空 autoAnalysis，即使还留着旧队形，名字也不能套到新视频上。
+      const names = state.autoAnalysis?.applicationStatus === "applied" ? dancerNames(state.choreography.formations) : null;
+      const named = (dancer: FormationDancer) => {
+        const name = !dancer.unidentified && names?.get(dancer.id);
+        return name && name !== dancer.name ? { ...dancer, name } : dancer;
+      };
       const appliedAnalysis: AutoFormationAnalysisRun = {
         ...action.payload,
+        ...(names?.size ? {
+          formations: action.payload.formations.map((formation) => ({
+            ...formation,
+            dancers: formation.dancers.map(named),
+            ...(formation.rawDancers ? { rawDancers: formation.rawDancers.map(named) } : {}),
+          })),
+          segments: action.payload.segments.map((segment) => ({ ...segment, dancers: segment.dancers.map(named) })),
+        } : {}),
         applicationStatus: "applied",
       };
       return withFormationEditHistory(state, {

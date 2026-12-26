@@ -48,7 +48,7 @@ import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle
 import { hasRecognisedFormation } from "../utils/projectKind";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txList, txMark } from "../i18n/tx";
-import { dancerNames } from "../text/dancerNames";
+import { dancerNames, replacementRosterNote } from "../text/dancerNames";
 import { displayFormationName, displayFormationNameIn, formationShortName } from "../text/displayNames";
 import { addedFormationText } from "../text/formationTimeText";
 
@@ -524,6 +524,7 @@ export default function GuidedProjectEditor() {
       tx("先换成新的队形，再编辑"),
       // 换下来的那一份留着（和「换成新的」同一条路）：两处说同样的话。
       tx("新识别的队形还没换上。换上后，当前作品里的 {0} 个队形会被这些队形替换，然后打开你选的这个队形。", choreo.choreography.formations.length) +
+        replacementRosterNote(choreo.choreography.formations, choreo.autoAnalysis, preview) +
         tx("换下来的会留着，随时能换回来。") + (choreo.replacedWork ? tx("只留最近一份：上次换下来的 {0} 个就不留了。", choreo.replacedWork.formations.length) : "") +
         `\n${tx(SWAP_BEFORE_EDIT)}`,
       [

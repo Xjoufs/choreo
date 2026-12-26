@@ -11,7 +11,8 @@ import { formatTime } from "../../utils/formatTime";
 import PressableScale from "../motion/PressableScale";
 import { cropLayout } from "./AnchorNamingPanel";
 import SwapButtons, { type SwapEnd } from "./SwapButtons";
-import { describeStandingSwaps, describeSwapsHere, standingSwaps, swapPairText, swapRangeText } from "./swapRecordText";
+import { describeStandingSwaps, describeSwapsHere, swapPairText, swapRangeText } from "./swapRecordText";
+import { standingSwaps } from "../../cv/swapRecords";
 import { tx } from "../../i18n/tx";
 
 export interface IdentityCorrectionBarProps {
@@ -22,6 +23,7 @@ export interface IdentityCorrectionBarProps {
   corrections?: readonly IdentityCorrection[];
   /** 眼下这个队形里「只改这个队形」存着的对调。 */
   swapsHere?: readonly IdentityCorrection[];
+  canSwapBackHere?: boolean;
   /** 从 time 起对调 a 号与 b 号，到 endTime（不含；不给 = 到结尾）；返回是否已开始算（结果稍后从 lastSwap 来）。 */
   onSwap: (time: number, a: number, b: number, endTime?: number) => boolean;
   /** 上一次对调算完的结果；每算完一次换一个新对象，改错条等到它换了才说「已对调」。 */
@@ -124,26 +126,34 @@ interface PendingSwap {
  */
 interface Outcome { text: string; brief?: string; extra?: string }
 
-/** 对调算完以后给用户看的那句话，和重开以后看到的记录同一种写法。没换成时如实说，不写「已对调」。 */
+/**
+ * 对调算完以后给用户看的那句话，和重开以后看到的记录同一种写法。没换成时如实说，不写「已对调」。
+ * brief 里的两个人只写编号：手机那一行带上名字就放不下，截掉的正好是换到几秒（盲审第十轮 3.4 / 5.7）。名字小图上和下面的记录里都有。
+ */
 function describeSwap(swap: PendingSwap, result: SwapSettled, names: DancerNames): Outcome {
   if (!result.applied) return { text: tx("对调没有生效，编号没有变。") };
   const pair = swapPairText(swap.a, swap.b, names);
+  const numbers = swapPairText(swap.a, swap.b, NO_DANCER_NAMES);
   const range = swapRangeText(swap.time, swap.end?.time);
   const keptText = result.keptManual > 0 ? tx("手动改过的 {0} 个队形没动，已标待确认。", result.keptManual) : "";
   if (swap.doing === "extend") {
     return {
       text: tx("{0} 的对调已延到结尾，{1} 之后的队形已重算。", pair, formatTime(swap.time)) + keptText,
-      brief: tx("{0} 的对调已延到结尾", pair), extra: keptText.trim(),
+      brief: tx("{0} 的对调已延到结尾", numbers), extra: keptText.trim(),
     };
   }
   if (swap.doing === "back") {
-    return { text: tx("{0} 已换回来，{1}。", pair, range) + keptText, brief: tx("{0} 已换回来", pair), extra: keptText.trim() };
+    if (result.keptManual > 0) return {
+      text: tx("{0} 的视频编号已换回，{1}。", pair, range) + keptText,
+      brief: tx("{0} 视频编号已换回", numbers), extra: keptText.trim(),
+    };
+    return { text: tx("{0} 已换回来，{1}。", pair, range) + keptText, brief: tx("{0} 已换回来", numbers), extra: keptText.trim() };
   }
   // 对调统一改逐帧编号（视频上的圆点马上变）并重算这段的队形；手动改过的队形保留并标待确认（主人 2026-11-30）。
   const crowding = swap.end?.kind === "crowding" ? tx("{0} 他俩又挤到一起，后面请另看。", formatTime(swap.end.time)) : "";
   return {
     text: tx("已对调 {0}，{1}。视频编号和这段的队形已更新。", pair, range) + crowding + keptText,
-    brief: tx("已对调 {0}，{1}", pair, range), extra: (crowding + keptText).trim(),
+    brief: tx("已对调 {0}，{1}", numbers, range), extra: (crowding + keptText).trim(),
   };
 }
 
@@ -166,7 +176,7 @@ const ASIDE_TEXT = { number: 18, name: 40 };
  * 研究里的错认大多是交叉处互换，一次对调修一段；其中一个编号此刻没有人时，等于把另一个人改成这个编号。
  */
 export default function IdentityCorrectionBar({
-  expectedPeople, roster, corrections = [], swapsHere = [], onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, presentHere, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
+  expectedPeople, roster, corrections = [], swapsHere = [], canSwapBackHere = true, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, presentHere, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
   endFor, startFor, doubtEvents = [], onSeek, beside, besideHeight, besidePeopleWidth = BESIDE_PEOPLE_WIDTH, names = NO_DANCER_NAMES, resetKey, dock, onSay, saidAbove,
 }: IdentityCorrectionBarProps) {
   const stacked = beside != null;
@@ -260,7 +270,7 @@ export default function IdentityCorrectionBar({
   const swapBackHere = ({ a, b }: IdentityCorrection) => {
     if (!onSwapInFormation?.(a, b)) return;
     setPending(null);
-    setMessage({ text: tx("{0} 在这个队形里已换回来。", swapPairText(a, b, names)), changed: true });
+    setMessage({ text: tx("{0} 在这个队形里已换回来。", swapPairText(a, b, names)), brief: tx("{0} 在这个队形里已换回来。", swapPairText(a, b, NO_DANCER_NAMES)), changed: true });
   };
   const swapHere = () => {
     if (lockedReason || !onSwapInFormation || first === null || second === null || first === second) return;
@@ -393,6 +403,9 @@ export default function IdentityCorrectionBar({
   const records = ([[describeStandingSwaps(whole, names), whole, swapBack], [describeSwapsHere(here, names), here, swapBackHere]] as const)
     .flatMap(([lines, standing, back]) => lines.map((text, index) => {
       const latest = canSwapBack && index === lines.length - 1 ? standing[standing.length - 1] : undefined;
+      if (latest && back === swapBackHere && !canSwapBackHere) {
+        return { text: text + tx("。对调的时段和现在的队形不一致，请对照视频核对。") };
+      }
       return { text, swapAgain: latest && { label: tx("把 {0} 换回来", swapPairText(latest.a, latest.b, names)), press: () => back(latest) } };
     }));
   return (

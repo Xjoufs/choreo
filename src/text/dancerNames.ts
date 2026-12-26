@@ -3,23 +3,22 @@
  * 名字在前，编号跟着，好和圆点、视频上的牌子对上（盲审第十轮 3.16 / 4.12）。没起名字的照旧只写编号。
  */
 import type { Formation } from "../types/formation";
-import { dancerMarkerLabel } from "../utils/dancerAppearance";
+import { dancerMarkerLabel, dancerNames } from "../utils/dancerAppearance";
+import type { AutoFormationAnalysisRun } from "../types/nativePose";
 import { tx, txList } from "../i18n/tx";
 
 /** 编号 → 自己起的名字。没起名字的（名字就是编号）不在里面。 */
 export type DancerNames = ReadonlyMap<number, string>;
 export const NO_DANCER_NAMES: DancerNames = new Map();
 
-export function dancerNames(formations: ReadonlyArray<Pick<Formation, "dancers">>): DancerNames {
-  const names = new Map<number, string>();
-  for (const { dancers } of formations) {
-    for (const { id, name, unidentified } of dancers) {
-      const called = (name ?? "").trim();
-      // "?"位的编号只是占位，不是一个人。
-      if (!unidentified && called && called !== String(id) && !names.has(id)) names.set(id, called);
-    }
-  }
-  return names;
+export { dancerNames };
+
+/** 「换成新的」和预览点「编辑」都会替换整份作品。 */
+export function replacementRosterNote(current: Formation[], applied: AutoFormationAnalysisRun | null, preview: AutoFormationAnalysisRun): string {
+  if (applied?.applicationStatus !== "applied") return "";
+  const names = dancerNames(current);
+  const carry = preview.formations.some(f => f.dancers.some(d => !d.unidentified && names.has(d.id)));
+  return (carry ? tx("名字按编号保留，请核对是否对应原来的人。") : "") + tx("之前去掉的人可能会重新出现。");
 }
 
 /** 句子里：「大伟（4 号）」；几个人都没起名字时并着写「1、6 号」。join：几个人之间怎么连。 */

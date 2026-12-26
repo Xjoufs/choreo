@@ -14,25 +14,6 @@ export function swapRangeText(time: number, endTime?: number): string {
   return endTime === undefined ? tx("{0} 到结尾", formatTime(time)) : formatTimeRange(time, endTime);
 }
 
-/**
- * 存着的对调里眼下还作数的，按做的先后。换了又原样换回来的去掉；「一直改到结尾」存的是首尾相接的两条，人看着是一次，合成一条。
- */
-export function standingSwaps(swaps: readonly IdentityCorrection[]): IdentityCorrection[] {
-  const out: IdentityCorrection[] = [];
-  for (const swap of swaps) {
-    const last = out[out.length - 1];
-    const samePair = last !== undefined && Math.min(last.a, last.b) === Math.min(swap.a, swap.b) && Math.max(last.a, last.b) === Math.max(swap.a, swap.b);
-    if (samePair && last.time === swap.time && last.endTime === swap.endTime) { out.pop(); continue; }
-    if (samePair && last.endTime !== undefined && Math.abs(last.endTime - swap.time) < 1e-6) {
-      const { endTime: _joined, ...start } = last;
-      out[out.length - 1] = swap.endTime === undefined ? start : { ...start, endTime: swap.endTime };
-      continue;
-    }
-    out.push(swap);
-  }
-  return out;
-}
-
 /** 最多列几次；再多只写最近的一次和一共几次。 */
 const LISTED_SWAPS = 2;
 

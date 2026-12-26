@@ -94,10 +94,34 @@ test("ten colours to choose from, far enough from each other, the stage floor, t
 test("a project that stored the former blue shows the one blue there is now, and nobody is given a route colour somebody chose", () => {
   const dancer = (id: number, color?: string) => ({ id, name: String(id), x: 50, y: 50, color });
   assert.equal(dancerDisplayColor(dancer(1, "#2F80ED")), DEFAULT_DANCER_COLOR);
-  assert.equal(routeColorPicker([dancer(1, "#2f80ed")])(dancer(1, "#2f80ed")), DEFAULT_DANCER_COLOR);
+  const drawnFor = (color: string) => routeColorPicker([dancer(1, color)])(dancer(1, color));
+  assert.equal(drawnFor("#2f80ed"), drawnFor(DEFAULT_DANCER_COLOR));
   const people = [dancer(1, "#FF6FB1"), dancer(2, "#4CD07D"), ...[3, 4, 5, 6].map((id) => dancer(id))];
   const picked = people.map(routeColorPicker(people));
   assert.equal(new Set(picked).size, 6, `${picked}`);
+});
+
+// 第十轮复查 2.5：选了深绿、棕、紫红、蓝的人，站定时预告的那条线（0.45 × 0.85 深）在台面上比没选颜色的人暗一大截。
+test("a dark colour chosen for a dancer is drawn lighter as a route, about as clear as the automatic ones; the dot keeps the colour chosen", () => {
+  const dancer = (color?: string, id = 1) => ({ id, name: String(id), x: 50, y: 50, color });
+  const drawn = (color: string) => routeColorPicker([dancer(color)])(dancer(color));
+  /** 画在台面上、只有这么深时实际看到的颜色。 */
+  const faint = (color: string) => `#${[1, 3, 5].map((at) => {
+    const [ink, floor] = [color, STAGE_COLORS.floor].map((hex) => parseInt(hex.slice(at, at + 2), 16));
+    return Math.round(floor + (ink - floor) * 0.45 * 0.85).toString(16).padStart(2, "0");
+  }).join("")}`;
+  const seen = (color: string) => contrast(faint(color), STAGE_COLORS.floor);
+  for (const { color } of DANCER_COLOR_PALETTE) {
+    assert.ok(seen(drawn(color)) >= 1.75, `${color} drawn as ${drawn(color)}: ${seen(drawn(color)).toFixed(2)}`);
+    assert.equal(dancerDisplayColor(dancer(color)), color);
+    // 提亮以后也不会和没选颜色的人分到的那几种混在一起（同一个值的不会再分出去）。
+    for (const other of ROUTE_COLOR_PALETTE) if (other !== color) {
+      assert.ok(apart(drawn(color), other) >= Math.min(20, apart(color, other)) - 2, `${color} drawn as ${drawn(color)} against ${other}`);
+    }
+  }
+  assert.ok(seen("#8F5A33") < 1.5, "what the brown line used to look like");
+  for (const color of ["#4CD07D", "#8FD3FF", "#FF6FB1"]) assert.equal(drawn(color), color, "bright enough already: untouched");
+  assert.equal(drawn("#000000").length, 7, "even black ends up as a line one can see");
 });
 
 test("valid six-digit colors are normalized and retained", () => {

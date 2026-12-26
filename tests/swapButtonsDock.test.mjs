@@ -71,6 +71,18 @@ test("what the last swap said, and its offer to go on to the end, go away once t
 });
 
 // 盲审第十轮 4.6：换错两个人、关掉再打开，只剩一句「已对调 1 次」：换的是谁、哪一段都不写，也没有路退回去。
+test("swap back with preserved edits distinguishes restored numbers from unchanged placements", () => {
+  const h = harness(undefined, { editor: { currentTime: 3 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const first = { time: 0, a: 1, b: 2 };
+  const props = { expectedPeople: 4, corrections: [first], onSwap: () => true, canUndo: false, resetKey: "f1" };
+  h.render(bar, props);
+  labelled(h.render(bar, props), "把 1 ↔ 2 换回来").props.onPress();
+  const done = { ...props, corrections: [first, first], lastSwap: { applied: true, keptManual: 1 } };
+  h.render(bar, done);
+  assert.match(text(h.render(bar, done)), /1 ↔ 2 的视频编号已换回.*手动改过的 1 个队形没动，已标待确认/);
+});
+
 test("a swap from an earlier session says who and which stretch, and the latest one can be swapped back", () => {
   const h = harness(undefined, { editor: { currentTime: 3 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
@@ -101,6 +113,11 @@ test("a swap from an earlier session says who and which stretch, and the latest 
   assert.equal(findAll(two, (n) => /换回来$/.test(n.props?.accessibilityLabel ?? "") && n.props.onPress).length, 1);
   assert.ok(labelled(two, "把 3 ↔ 4 换回来"));
 
+  const changedSpan = view({ corrections: [first], swapsHere: [{ time: 2, a: 1, b: 4, endTime: 6 }], canSwapBackHere: false });
+  assert.equal(labelled(changedSpan, "把 1 ↔ 4 换回来"), null);
+  assert.ok(labelled(changedSpan, "把 1 ↔ 2 换回来"));
+  assert.match(text(changedSpan), /时段和现在的队形不一致/);
+  view({ canSwapBackHere: true });
   labelled(view({ corrections: [first], swapsHere: [{ time: 2, a: 1, b: 4, endTime: 6 }], onSwapInFormation: (...args) => { here.push(args); return true; } }), "把 1 ↔ 4 换回来").props.onPress();
   assert.deepEqual(here, [[1, 4]]);
   assert.match(text(view({ swapsHere: [], canUndo: true })), /1 ↔ 4 在这个队形里已换回来。/);
@@ -108,7 +125,8 @@ test("a swap from an earlier session says who and which stretch, and the latest 
 
 test("which stored swaps still stand, and how several of them are written", () => {
   const h = harness();
-  const { standingSwaps, describeStandingSwaps } = h.load("src/components/workflow/swapRecordText.ts");
+  const { standingSwaps } = h.load("src/cv/swapRecords.ts");
+  const { describeStandingSwaps } = h.load("src/components/workflow/swapRecordText.ts");
   const none = new Map();
   const [a, b, c] = [{ time: 0, a: 1, b: 2, endTime: 19 }, { time: 8, a: 3, b: 4, endTime: 30 }, { time: 40, a: 1, b: 3 }];
   assert.deepEqual(standingSwaps([a, b, { ...b, a: 4, b: 3 }]), [a], "whichever of the two was tapped first");
