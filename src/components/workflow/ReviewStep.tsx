@@ -19,7 +19,7 @@ import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
 import { formatTime, formatTimeRange } from "../../utils/formatTime";
 import { isManualProject } from "../../utils/projectKind";
-import { pendingReviewWork } from "../../utils/reviewPending";
+import { formationsWithPendingMove, pendingReviewWork } from "../../utils/reviewPending";
 import { WIDE_MAX_WIDTH, screenLayout } from "../../utils/screenLayout";
 import VideoPanel from "../VideoPanel";
 import FormationReviewSequence from "./FormationReviewSequence";
@@ -1096,6 +1096,7 @@ export default function ReviewStep({
               holdFormationId={hasPlayableVideo && selectedFormation && isPending(selectedFormation) ? selectedFormation.formationId : null}
               onHeldAtEnd={(formationId, time) => setHeldAtEnd({ formationId, time })}
               onStep={stepFormation}
+              pendingMoves={formationsWithPendingMove(formations, transitions)}
             />
           </View>
         ) : null}

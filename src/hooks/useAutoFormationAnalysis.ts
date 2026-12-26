@@ -39,6 +39,7 @@ import {
   type VideoDetectionNativeModule,
 } from "../native/videoDetection";
 import { useChoreography } from "../state/useChoreography";
+import { bringBackReplacedWork } from "./replacedWork";
 import type { Formation, VideoInfo } from "../types";
 import type {
   AutoFormationAnalysisRun,
@@ -1328,14 +1329,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   }, []);
 
   const replacedCount = choreo.replacedWork?.formations.length ?? 0;
-  /** 和换下来的那一份互换：什么都不丢，刚才的那一份换到一边，再点一次又换回去。 */
-  const bringBackReplaced = useCallback(() => {
-    const { replacedWork, choreography } = latestState.current;
-    if (!replacedWork) return;
-    dispatch({ type: "SWAP_REPLACED_WORK" });
-    Alert.alert(tx("已换回之前的 {0} 个队形", replacedWork.formations.length),
-      tx("刚才的 {0} 个队形也留着，点右上角「···」能再换回去。", choreography.formations.length));
-  }, [dispatch]);
+  const bringBackReplaced = useCallback(() => bringBackReplacedWork(latestState.current, dispatch), [dispatch]);
 
   const apply = useCallback(() => {
     const analysis = choreo.analysisPreview;

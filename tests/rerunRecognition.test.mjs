@@ -385,6 +385,19 @@ test("项目里没有队形时，识别出的队形直接用上（和页面上�
   assert.equal(h.state.autoAnalysis.applicationStatus, "applied");
 });
 
+// 盲审第十轮 1.18：转完圈直接换了页，没说识别成功了。自动打开的一览带着 done，那一页说一句「识别好了」（formationSyncScreen.test.mjs）；
+// 再识别一次停在检查编号页等着换，不打开一览，也就没有这一句。
+test("第一次识别完自动打开一览，并告诉那一页是刚识别完的；再识别一次不会再打开它", async () => {
+  const page = openProject({ native: fakeDetectionNative() });
+  await recogniseOnce(page, (state) => state.choreography.formations.length > 0);
+  page.look();
+  const opened = [{ pathname: "/formation-sync", params: { tab: "overview", entry: "auto", done: "1" } }];
+  assert.deepEqual(page.h.routes, opened);
+  await recogniseOnce(page, (state) => state.analysisPreview !== null);
+  page.look();
+  assert.deepEqual(page.h.routes, opened);
+});
+
 // 2026-12-24 盲审第三轮 1.8：点名点到一半，点「换一个时刻」，已经点好的人直接没了，不问也回不去。
 test("点名页换一个时刻：这一刻点过人就先问一句，留下则一个都不丢；还没点过直接换", async () => {
   const changed = [];

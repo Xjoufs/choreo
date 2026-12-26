@@ -7,6 +7,7 @@ import { getTxLocale, tx } from "../i18n/tx";
 import type { Formation } from "../types/formation";
 import { formatTime } from "../utils/formatTime";
 import { displayProjectTitle } from "./displayNames";
+import { pendingReviewText } from "./pendingReviewText";
 
 /** 存档摘要（SavedProjectListEntry）里用得到的那几样。 */
 interface ProjectSummary {
@@ -23,6 +24,7 @@ interface ProjectSummary {
     naming?: { rounds: number; people: number };
     duration?: number;
     recognized?: boolean;
+    pending?: { formations: number; transitionsAlone: number };
   };
 }
 
@@ -35,14 +37,23 @@ export function isUnfinishedProject(project: ProjectSummary): boolean {
   return project.hasVideo && !project.summary.unreadable && !project.summary.hasFormations && !project.summary.hasPreview;
 }
 
+/**
+ * 还有几个队形等着点「正确」：和点开以后一览上写的是同一句。以前还有 5 个没确认也写绿点「可继续编辑」，
+ * 接手的人只看首页，会以为都做完了（盲审第十轮 4.14）。都确认过、或者存档里没记（旧摘要还没补上）时是 null。
+ */
+export function pendingInProject({ summary }: ProjectSummary): string | null {
+  return summary.hasFormations && !summary.unreadable && summary.pending ? pendingReviewText(summary.pending) : null;
+}
+
 export function projectStatus(project: ProjectSummary): string {
   if (project.summary.unreadable) return tx("无法读取项目");
   const { naming } = project.summary;
   if (isUnfinishedProject(project)) return naming ? tx("点名点完了 {0} 次，点开接着点", naming.rounds) : tx("识别没做完，点开接着做");
   if (project.summary.hasFormations) {
+    const now = pendingInProject(project) ?? tx("可继续编辑");
     // 已经有队形、又重新识别到一半：点开先到编排谱，「更多」里写着「接着点名」。
-    if (naming) return tx("可继续编辑 · 重新识别没做完");
-    return project.summary.hasPreview ? tx("可继续编辑 · 有新识别结果") : tx("可继续编辑");
+    if (naming) return tx("{0} · 重新识别没做完", now);
+    return project.summary.hasPreview ? tx("{0} · 有新识别结果", now) : now;
   }
   return project.summary.hasPreview ? tx("有新识别结果") : tx("尚未创建队形");
 }

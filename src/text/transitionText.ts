@@ -41,13 +41,16 @@ function directionText({ toward, ids }: DirectionGroup): string {
   }
 }
 
-/** 谁上场、谁下场：「6 号上场」「2 号下场」「6 号上场，2 号下场」；没有返回空字符串。 */
-export function castChangeText(change: CastChange): string {
-  const parts = [
+function castChanges(change: CastChange): string[] {
+  return [
     ...(change.entered.length ? [tx("{0}上场", who(change.entered))] : []),
     ...(change.exited.length ? [tx("{0}下场", who(change.exited))] : []),
   ];
-  return parts.join(tx("，"));
+}
+
+/** 谁上场、谁下场：「6 号上场」「2 号下场」「6 号上场，2 号下场」；没有返回空字符串。 */
+export function castChangeText(change: CastChange): string {
+  return castChanges(change).join(tx("，"));
 }
 
 /**
@@ -57,6 +60,16 @@ export function castChangeText(change: CastChange): string {
 export function transitionLine(prev: ReadonlyArray<FormationDancer> | null, next: ReadonlyArray<FormationDancer>): string {
   return [transitionSummaryText(summarizeTransition(prev, next)), castChangeText(summarizeCastChange(prev, next))]
     .filter((part) => part !== "").join(" · ");
+}
+
+/**
+ * 同一行话拆开，一句一行写在卡片上：谁往前、谁往后、谁上场。手机上一行只放得下七八个字，
+ * 接在一起写要么截断、要么从编号中间折开（「1、」一行、「2、5、6 号」下一行）。
+ */
+export function transitionLines(prev: ReadonlyArray<FormationDancer> | null, next: ReadonlyArray<FormationDancer>): string[] {
+  const summary = summarizeTransition(prev, next);
+  const moves = summary.kind === "directions" ? summary.groups.map(directionText) : [transitionSummaryText(summary)];
+  return [...moves, ...castChanges(summarizeCastChange(prev, next))].filter((line) => line !== "");
 }
 
 /** 站在哪：前排左 / 后排中 / 右侧…… 只有一排（或在中间一排）时不写前后。 */

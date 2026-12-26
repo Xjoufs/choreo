@@ -77,7 +77,7 @@ test('the review page under an automatically opened score stays quiet, and a fre
   const freshScreen = fresh.load('src/screens/GuidedProjectEditor.tsx').default;
   const first = fresh.render(freshScreen);
   assert.equal(find(first, node => node.type === 'ReviewStep').props.inBackground, true, 'covered from the very render that opens the score');
-  assert.deepEqual(fresh.routes.at(-1), score);
+  assert.deepEqual(fresh.routes.at(-1), { ...score, params: { ...score.params, done: '1' } }, 'the same score, told that recognition has only just finished (盲审第十轮 1.18)');
   assert.equal(fresh.editor.currentTime, 0, 'the first look at a new score starts at the beginning, not at the last naming moment');
 });
 

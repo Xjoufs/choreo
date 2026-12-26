@@ -14,6 +14,7 @@ import {
 import type { FormationDancer } from "../types/formation";
 import { dancerDisplayColor, dancerMarkerLabel, routeColorKey, routeColorPicker } from "../utils/dancerAppearance";
 import { formatTime } from "../utils/formatTime";
+import { summarizeCastChange } from "../cv/transitionSummary";
 import { nextStepText } from "../text/nextStepText";
 import type { NextStep } from "../cv/nextStep";
 import type { TrajectoryMap } from "../cv/realTrajectories";
@@ -335,6 +336,8 @@ function insideMini(from: { x: number; y: number }, to: { x: number; y: number }
 }
 const MINI_TAIL = 9;
 const MINI_FADED = 0.22;
+/** 刚上场的人圆点外面那一圈，半径是圆点的几倍（一览小图、「看说明」的小样共用）：和圆点隔开一条缝，才看得出是另外一圈。 */
+export const ENTER_RING_RATIO = 1.5;
 
 export const MiniFormationStage = memo(function MiniFormationStage({ dancers, previous, focusId = null, zoom = 1 }: {
   dancers: FormationDancer[];
@@ -347,6 +350,9 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers, pr
 }) {
   const shown = useMemo(() => spreadDancers(zoomedSpots(dancers, zoom), MINI_DOT_RADIUS * 2), [dancers, zoom]);
   const marks = useMemo(() => miniMoveMarks(shown, previous && zoomedSpots(previous, zoom), focusId), [shown, previous, focusId, zoom]);
+  // 谁刚上场，和卡片下面那行「2 号上场」同一个算法。只看一个人时只给他画，和尾巴一样；第一张卡那行写的是「上场：左侧」，也画。
+  const entered = useMemo(() => (focusId === null ? summarizeCastChange(previous ?? null, dancers).entered
+    : summarizeCastChange(previous ?? [], dancers).entered.filter((id) => id === focusId)), [dancers, previous, focusId]);
   const wing = wingWidth(0, zoom);
   const colours = new Map(shown.map((dancer) => [dancer.id, dancerDisplayColor(dancer)]));
   const fade = (id: number) => (focusId !== null && id !== focusId ? MINI_FADED : 1);
@@ -368,6 +374,11 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers, pr
           <Circle key={`o-${mark.id}`} cx={mark.x1} cy={mark.y1} r={MINI_DOT_RADIUS - 1} fill="none" stroke={colours.get(mark.id)}
             strokeWidth="1.4" opacity={0.85} />
         ))}
+        {/* 上一个队形里没有他，就没有「从哪来」可画。不画点什么的话，看着像一直站在这里没动（盲审第十轮 2.11）。 */}
+        {shown.filter((dancer) => !dancer.unidentified && entered.includes(dancer.id)).map((dancer) => (
+          <Circle key={`e-${dancer.id}`} testID={`mini-enter-${dancer.id}`} cx={dancer.x} cy={dancer.y} r={MINI_DOT_RADIUS * ENTER_RING_RATIO} fill="none" stroke={colours.get(dancer.id)}
+            strokeWidth="1.4" opacity={0.85} />
+        ))}
         {shown.map((dancer) => (
           <Circle key={dancer.id} cx={dancer.x} cy={dancer.y} r={MINI_DOT_RADIUS} fill={dancerDisplayColor(dancer)}
             opacity={(dancer.trackingState === "lost" ? LOST_OPACITY : 1) * fade(dancer.id)} />
@@ -385,8 +396,10 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers, pr
 export const TRACK_SWATCH = StyleSheet.create({
   hold: { backgroundColor: STUDIO_COLORS.accentFill },
   estimated: { backgroundColor: STUDIO_COLORS.accentLine },
-  review: { backgroundColor: "#8A6D1F" },
+  review: { backgroundColor: STUDIO_COLORS.warningBlock },
   move: { height: 4, backgroundColor: STUDIO_COLORS.accent, opacity: 0.6 },
+  // 细细一条，用压暗的黄在深色底上找不到：用和「?」、黄字一样的亮黄。
+  moveReview: { height: 4, backgroundColor: STUDIO_COLORS.warning, opacity: 1 },
   still: { height: 2, backgroundColor: STUDIO_COLORS.muted, opacity: 0.35 },
   gap: { backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
 });
@@ -396,16 +409,18 @@ export const TRACK_SWATCH = StyleSheet.create({
  * 真实轨迹时「原地」「空档」按时间条同一套时段判断（legendTrackKinds）：只把真正走动的几秒画成换位，
  * 其余画成"原地"；没人有走动段的过渡照样有空档（审查第 2 轮 A6）。
  */
-export function FormationLegend({ timeline, realPaths = false, trajectories }: {
+export function FormationLegend({ timeline, realPaths = false, trajectories, pendingMoves }: {
   timeline: TimelineBlock[];
   realPaths?: boolean;
   trajectories?: TrajectoryMap;
+  pendingMoves?: ReadonlySet<string>;
 }) {
   const kinds = useMemo(() => legendTrackKinds(timeline, { realPaths, trajectories }), [realPaths, timeline, trajectories]);
   const items: Array<[string, object]> = [[tx("站定"), TRACK_SWATCH.hold]];
   if (timeline.some((block) => block.estimated)) items.push([tx("按时间推算的站定（手工队形）"), TRACK_SWATCH.estimated]);
   if (timeline.some((block) => block.needsReview)) items.push([tx("待确认"), TRACK_SWATCH.review]);
   items.push([tx("换位"), TRACK_SWATCH.move]);
+  if (pendingMoves?.size) items.push([tx("过渡待确认"), TRACK_SWATCH.moveReview]);
   if (kinds.still) items.push([tx("原地：这几秒没人在走"), TRACK_SWATCH.still]);
   if (kinds.gap) items.push([tx("空档：没有识别到站定的队形"), TRACK_SWATCH.gap]);
   const hasLost = timeline.some((block) => block.dancers.some((dancer) => dancer.trackingState === "lost"));
@@ -442,6 +457,15 @@ export interface FormationTrackProps {
   trajectories?: TrajectoryMap;
   /** 「完整路线」开着。一览的时间条固定按默认画，不传。 */
   fullPaths?: boolean;
+  /**
+   * 走到哪几个队形的那段换位还待确认（formationsWithPendingMove）：那几段细线画成黄的。
+   * 以前只有上面写着「1 段过渡待确认」，条上和别的换位一样是蓝的，找不到是哪一段（盲审第十轮 1.13、4.15）。
+   */
+  pendingMoves?: ReadonlySet<string>;
+  /** 量到宽度之前先按这么宽画，第一帧就有色块和编号。以前编号那一行晚一帧才撑开，下面的卡片跟着往下挪（盲审第十轮 1.18）。 */
+  initialWidth?: number;
+  /** 开始拖、拖完各通知一次：放在能上下滚的页面里时，拖着的这段时间那一页先别滚。 */
+  onDragChange?: (dragging: boolean) => void;
 }
 
 /** 队形块在屏幕上至少这么宽，再短的站定也看得见。 */
@@ -456,14 +480,15 @@ const LABEL_LANE_PX = 16;
 const LABEL_LANES = 3;
 
 /**
- * 全曲时间条：蓝色块是站定的队形，块前面的粗线是换位，更细更淡的线是原地（还没换位或已经到位），
+ * 全曲时间条：蓝色块是站定的队形，块前面的粗线是换位，更细更淡的线是原地（还没换位或已经到位），黄色的块和线待确认，
  * 深色空白是没有识别到站定队形的空档；竖线是当前时刻。
  * 点一下跳到那里（点在块旁边会落到那个队形上；点在换位线上就停在那里），也可以按住拖动。
  */
-export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条"), trajectories, fullPaths = false }: FormationTrackProps) {
-  const [width, setWidth] = useState(0);
+export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条"), trajectories, fullPaths = false, pendingMoves, initialWidth = 0, onDragChange }: FormationTrackProps) {
+  const [width, setWidth] = useState(initialWidth);
+  const [held, setHeld] = useState(false);
   const trackRef = useRef<ViewInstance | null>(null);
-  const drag = useRef({ startX: 0, moved: false });
+  const drag = useRef({ startX: 0, startY: 0, moved: false });
   const segments = useMemo(() => timelineSegments(timeline, duration, trajectories, { fullPaths }), [timeline, duration, trajectories, fullPaths]);
   const px = (value: number) => (duration > 0 ? Math.max(0, Math.min(1, value / duration)) * width : 0);
   const lanes = useMemo(() => (tall && width > 0
@@ -477,17 +502,31 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
     const node = trackRef.current as unknown as { getBoundingClientRect?: () => { left: number } } | null;
     return trackPointerX(event.nativeEvent as { locationX?: number; clientX?: number }, node?.getBoundingClientRect?.().left);
   };
-  const handleGrant = (event: GestureResponderEvent) => { drag.current = { startX: pointerX(event), moved: false }; };
+  const handleGrant = (event: GestureResponderEvent) => {
+    drag.current = { startX: pointerX(event), startY: event.nativeEvent.pageY, moved: false };
+    setHeld(true);
+  };
   const handleMove = (event: GestureResponderEvent) => {
     const x = pointerX(event);
-    if (Math.abs(x - drag.current.startX) > DRAG_PX) drag.current.moved = true;
+    const across = Math.abs(x - drag.current.startX);
+    const upDown = Math.abs(event.nativeEvent.pageY - drag.current.startY);
+    // 从时间条上起手往上划是要滚页面，不算拖。
+    if (!drag.current.moved && across > DRAG_PX && !(upDown > across)) {
+      drag.current.moved = true;
+      onDragChange?.(true);
+    }
     const target = drag.current.moved ? trackTimeAt(x, width, duration) : null;
     if (target !== null) onSeek?.(target);
   };
+  /** 手指离开了，或者页面滚起来把这一下拿走了（那就不跳）。 */
+  const letGo = () => {
+    setHeld(false);
+    if (drag.current.moved) onDragChange?.(false);
+  };
   const handleRelease = (event: GestureResponderEvent) => {
     const target = trackTimeAt(pointerX(event), width, duration);
-    if (target === null) return;
-    onSeek?.(drag.current.moved ? target : snapTimeToBlock(timeline, target, (SNAP_PX / width) * duration, segments));
+    if (target !== null) onSeek?.(drag.current.moved ? target : snapTimeToBlock(timeline, target, (SNAP_PX / width) * duration, segments));
+    letGo();
   };
   const handleAccessibilityAction = (event: AccessibilityActionEvent) => {
     if (event.nativeEvent.actionName === "increment") onStep?.(1);
@@ -516,16 +555,18 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
         onAccessibilityAction={handleAccessibilityAction}
         hitSlop={{ top: 12, bottom: 12 }}
         onStartShouldSetResponder={() => Boolean(onSeek)} onMoveShouldSetResponder={() => Boolean(onSeek)}
-        onResponderTerminationRequest={() => false}
+        onResponderTerminationRequest={() => !drag.current.moved} onResponderTerminate={letGo}
         onResponderGrant={handleGrant} onResponderMove={handleMove} onResponderRelease={handleRelease}>
         {width > 0 ? segments.map((segment) => {
           // 拆开时视频自己的时间条只到视频结尾：排在视频之后的队形不在这一条上。
           if (segment.start >= duration) return null;
           // 一段过渡里可能有好几次走动：key 带上开始时刻。
           if (segment.kind === "move" || segment.kind === "still") {
-            return <View key={`${segment.kind}-${segment.block?.formationId}-${segment.start}`} pointerEvents="none"
-              style={[segment.kind === "move" ? styles.moveBar : styles.stillBar,
-                { left: px(segment.start), width: Math.max(1, px(segment.end) - px(segment.start)) }]} />;
+            const pending = segment.kind === "move" && segment.next !== null && pendingMoves?.has(segment.next.formationId) === true;
+            // 要去找的那一段再短也看得见，和队形块一样至少 MIN_BLOCK_PX 宽。
+            return <View key={`${segment.kind}-${segment.block?.formationId}-${segment.start}`} testID={pending ? `track-pending-move-${segment.next?.formationId}` : undefined} pointerEvents="none"
+              style={[segment.kind === "move" ? styles.moveBar : styles.stillBar, pending && TRACK_SWATCH.moveReview,
+                { left: px(segment.start), width: Math.max(pending ? MIN_BLOCK_PX : 1, px(segment.end) - px(segment.start)) }]} />;
           }
           if (segment.kind !== "hold" || !segment.block) return null;
           const block = segment.block;
@@ -535,11 +576,12 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
             { left: Math.min(px(block.start), Math.max(0, width - blockWidth)), width: blockWidth }]} />;
         }) : null}
         <View pointerEvents="none" style={[styles.cursor, { left: px(time) }]} />
+        {/* 按下去就描一圈：跳过去要等松手，不描的话按着没有反应（盲审第十轮 2.17）。 */}
+        {held ? <View testID="track-held" pointerEvents="none" style={styles.trackHeld} /> : null}
       </View>
-      <View style={styles.trackLabels}>
-        <Text style={styles.trackLabel}>{formatTime(time)}</Text>
-        <Text style={styles.trackLabel}>{formatTime(duration)}</Text>
-      </View>
+      {/* 现在几分几秒 / 一共多长，写在一起。以前当前时刻单独写在左端、总长在右端，停在 0:44 时看着像这一条从 0:44 开始、
+          只有 4 秒（盲审第十轮 1.21、4.23）。不跟着竖线走：拖的时候手指正好盖住竖线下面，读不到。 */}
+      <Text style={styles.trackLabel}><Text style={styles.trackNow}>{formatTime(time)}</Text>{` / ${formatTime(duration)}`}</Text>
     </View>
   );
 }
@@ -604,6 +646,7 @@ const styles = StyleSheet.create({
   legendDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: STUDIO_COLORS.accent },
   legendText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   cursor: { position: "absolute", top: 0, bottom: 0, width: 2, marginLeft: -1, backgroundColor: STUDIO_COLORS.text },
-  trackLabels: { flexDirection: "row", justifyContent: "space-between", marginTop: 2 },
-  trackLabel: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
+  trackHeld: { ...StyleSheet.absoluteFill, borderRadius: 6, borderWidth: 2, borderColor: STUDIO_COLORS.text },
+  trackLabel: { marginTop: 2, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  trackNow: { color: STUDIO_COLORS.text },
 });

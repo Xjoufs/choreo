@@ -129,6 +129,8 @@ test('the review page gives one count only, and the badge says which thing is wa
   const shown = text(render());
   assert.match(shown, /1 个队形、1 段过渡需要你确认/);
   assert.doesNotMatch(shown, /2 段过渡|在它走向的那个队形上一并确认/, 'no second line counting the transitions another way');
+  assert.deepEqual([...find(render(), node => node.type === 'ReviewTransport').props.pendingMoves], ['f1'],
+    'the time bar marks the transition that is counted, not the one confirmed together with its formation');
   select('f1');
   assert.match(text(render()), /过渡待确认[\s\S]*队形已确认，只差/, 'formation done, transition waiting: the badge says so');
   select('f2');

@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { summarizeDancerMove, summarizeTransition } from "../src/cv/transitionSummary";
 import type { FormationDancer } from "../src/types/formation";
-import { castChangeText, dancerMoveText, stagePositionText, transitionLine, transitionSummaryText } from "../src/text/transitionText";
+import { castChangeText, dancerMoveText, stagePositionText, transitionLine, transitionLines, transitionSummaryText } from "../src/text/transitionText";
 import { setTxLocale, txList } from "../src/i18n/tx";
 
 // 编排谱卡片上的那行字（.workflow/dec-delivery/20-design.md 2.2、2.3）。y 越大越靠前（观众在下方）。
@@ -67,6 +67,19 @@ test("the card line also says who came on and who left", () => {
   assert.equal(transitionLine(threeTwo, [...swapped, d(6, 50, 90)]), "4 号和 5 号互换 · 6 号上场");
 });
 
+// 盲审第十轮 2.25：卡片上一句一行，窄卡片上不从编号中间折开。
+test("the same line comes apart into its clauses: who went where, who came on, who left", () => {
+  assert.deepEqual(transitionLines(null, threeTwo), ["开场"]);
+  assert.deepEqual(transitionLines(threeTwo, threeTwo), []);
+  const swapped = threeTwo.map((dancer) => dancer.id === 4 ? { ...dancer, x: 60 } : dancer.id === 5 ? { ...dancer, x: 40 } : dancer);
+  assert.deepEqual(transitionLines(threeTwo, [...swapped.filter((dancer) => dancer.id !== 1), d(6, 50, 90)]), ["4 号和 5 号互换", "6 号上场", "1 号下场"]);
+  const line = [1, 2, 3, 4].map((id) => d(id, id * 20, 50));
+  const split = line.map((dancer) => ({ ...dancer, y: dancer.id <= 2 ? 80 : 20 }));
+  const parts = transitionLines(line, split);
+  assert.equal(parts.length, 2, `each direction is a clause of its own, got ${parts}`);
+  assert.ok(parts.every((part) => transitionLine(line, split).includes(part)), "the same words as in the single line");
+});
+
 // 审查 42 建议 3：前后排是相对叫法。一个人只是左右挪，别人上场站到他前面，不能写成他「换到后排」。
 test("someone who only moved sideways is not said to have changed rows", () => {
   const line = [d(1, 30, 50), d(2, 50, 50), d(3, 70, 50)];
@@ -103,7 +116,8 @@ test("in English the numbers in a list are separated by a comma and a space, nev
       assert.ok(line.length > 0);
       assert.doesNotMatch(line, /、/, line);
     }
-    assert.match(lines[0], /^dancers 1, 2 and others \(6 in all\)/);
+    // 盲审第十轮 2.25：先写几个人，后半句「 and others (6 in all)」去掉，卡片上少占一行。
+    assert.match(lines[0], /^6 dancers \(1, 2…\) /);
     assert.match(lines[7], /^No\. 6, 7 enter, /);
   } finally {
     setTxLocale("zh");

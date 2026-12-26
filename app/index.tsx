@@ -29,7 +29,7 @@ import {
 } from "../src/constants/theme";
 import { useVideoPicker } from "../src/hooks/useVideoPicker";
 import { useProjectFileActions } from "../src/hooks/useProjectFileActions";
-import { deleteProject, getProjectList, getStorageMigrationStatus, loadProject, retryStorageMigration } from "../src/services/projectStorage";
+import { deleteProject, fillPendingCounts, getProjectList, getStorageMigrationStatus, loadProject, retryStorageMigration } from "../src/services/projectStorage";
 import type { SavedProjectListEntry } from "../src/services/projectStorage";
 import { nextProjectTitle } from "../src/services/projectIdentity";
 import { createEditableProject, projectFileToRestoreData } from "../src/services/projectRestore";
@@ -46,6 +46,7 @@ import {
   deleteProjectQuestion,
   isUnfinishedProject,
   openProjectLabel,
+  pendingInProject,
   projectCardLines,
   projectNotice,
   projectStatus,
@@ -118,6 +119,8 @@ export default function HomeScreen() {
         // 旧版存储没升级成功：首页提示一下，原内容还在（设计稿 H-10、R-26）。
         setMigrationPending(getStorageMigrationStatus() === "pending-retry");
       }
+      // 旧摘要里没有「还有几个待确认」：列表先照旧说法出来，读完存档再换上。
+      if (await fillPendingCounts() && request === listRequest.current) setSavedProjects(await getProjectList());
     } catch {
       if (request === listRequest.current) setProjectsError(true);
     } finally {
@@ -440,7 +443,7 @@ export default function HomeScreen() {
                   <View
                     style={[
                       styles.projectStatusDot,
-                      featuredProject.summary.hasFormations && styles.projectStatusDotReady,
+                      featuredProject.summary.hasFormations && !pendingInProject(featuredProject) && styles.projectStatusDotReady,
                     ]}
                   />
                   <Text style={styles.projectStatusText}>
@@ -472,9 +475,11 @@ export default function HomeScreen() {
               <View style={styles.projectList}>
                 {remainingProjects.map((project, index) => {
                   const { content, when } = projectCardLines(project, now);
-                  const lines = [content, when, projectNotice(project)].filter(Boolean);
+                  const notice = projectNotice(project);
+                  const lines = [content, when, notice].filter(Boolean);
                   // 「正在打开…」顶替最后一行，不另加一行：卡片一变高，下面的都跟着往下跳。
                   if (opening === project.id) lines[lines.length - 1] = tx("正在打开…");
+                  const pending = Boolean(pendingInProject(project)) && opening !== project.id;
                   return (
                   <FadeInView key={project.id} index={index + 2}>
                   <PressableScale
@@ -493,7 +498,7 @@ export default function HomeScreen() {
                       <Text style={styles.projectTitle} numberOfLines={2}>
                         {displayProjectTitle(project.title)}
                       </Text>
-                      {lines.map((line, at) => <Text key={at} style={styles.projectMeta}>{line}</Text>)}
+                      {lines.map((line, at) => <Text key={at} style={[styles.projectMeta, pending && line === notice && styles.projectMetaPending]}>{line}</Text>)}
                     </View>
                     {opening === project.id ? (
                       <View style={styles.projectDelete}><ActivityIndicator size="small" color={STUDIO_COLORS.text} /></View>
@@ -775,6 +780,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 4,
   },
+  projectMetaPending: { color: STUDIO_COLORS.warning },
   emptyProjects: {
     minHeight: 78,
     borderRadius: 19,

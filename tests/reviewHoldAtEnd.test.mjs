@@ -40,6 +40,14 @@ test("playing a formation that still waits for a decision stops at the end of it
   assert.deepEqual(s.followed, ["a"], "the page was never told to move on");
 });
 
+// 盲审第十轮 4.15：检查页的时间条上也要看得出还没确认的是哪一段过渡；怎么画见 stageLabels.test.mjs。
+test("the review page's time bar is told which transition still waits", () => {
+  const s = setup();
+  s.props.pendingMoves = new Set(["b"]);
+  const find = (node) => !node || typeof node !== "object" ? null : node.type === "FormationTrack" ? node : [node.props?.children].flat(Infinity).map(find).find(Boolean) ?? null;
+  assert.equal(find(s.render()).props.pendingMoves, s.props.pendingMoves);
+});
+
 test("pressing play again after the stop carries on, and the page follows as before", () => {
   const s = setup();
   s.seek(2); s.play(); s.tick(3.9); s.tick(4.05);

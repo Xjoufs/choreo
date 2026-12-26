@@ -430,6 +430,95 @@ test("home reads out what tells same-named works apart, for opening and for dele
   ]);
 });
 
+// 盲审第十轮 4.14：还有 5 个队形没确认，首页也写绿点「可继续编辑」，接手的人以为都做完了。
+const waiting = (item) => ({ ...item, needsReview: true });
+const INDEX_KEY = "choreostage.projects.index.v2";
+
+test("home says how many formations are still to be confirmed, and goes green only when none are", async () => {
+  const h = harness();
+  const { STUDIO_COLORS } = h.load("src/constants/theme.ts");
+  const link = (from, to, needsReview) => ({ fromFormationId: from, toFormationId: to, startTime: 4, endTime: 6, needsReview });
+  const preview = { ...analysis("preview"), formations: [recognizedFormation("fresh", 0, 6)] };
+  const naming = { expectedPeople: 6, clicks: [{ pts: 1, points: [] }], skipped: [], mirrorExclusion: null, finished: false };
+  const three = (review, formationTransitions = []) => ({
+    ...recognized("v", "主打", ["a", "b", "c"].map((id, index) => ({ ...recognizedFormation(id, index * 8 + 1, 6), needsReview: review.includes(id) }))), formationTransitions });
+  // 首页两种样子：最近的一支是大卡片，其余在下面的列表里。先存要看的，再存一支别的，它就到列表里。
+  const look = async (state) => {
+    const screen = h.load("app/index.tsx").default;
+    const card = async () => { h.render(screen); h.focus(); await tick(); return find(h.render(screen), cardButton("打开项目", "主打")); };
+    const styleOf = (node) => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean));
+    await h.storage.saveProject(state, editorState());
+    const featured = await card();
+    const dot = find(featured, (node) => { const { width, height } = node.props?.style ? styleOf(node) : {}; return width !== undefined && width === height && width <= 8; });
+    await h.storage.saveProject({ ...projectState("other", "别的"), ...HAND_MADE, choreography: { title: "别的", formations: [formation("x", 0, 2)] } }, editorState());
+    const row = await card();
+    const yellow = find(row, (node) => node.type === "Text" && styleOf(node).color === STUDIO_COLORS.warning);
+    assert.equal(row.props.accessibilityLabel.replace(/(今天 )?\d\d:\d\d/, ""), featured.props.accessibilityLabel.replace(/(今天 )?\d\d:\d\d/, ""));
+    return { featured: visibleText(featured), green: styleOf(dot).backgroundColor === STUDIO_COLORS.success, list: yellow && visibleText(yellow), spoken: featured.props.accessibilityLabel };
+  };
+
+  let seen = await look(three(["a", "b"]));
+  assert.match(seen.featured, /2 个队形待确认/);
+  assert.doesNotMatch(seen.featured, /可继续编辑/);
+  assert.equal(seen.green, false);
+  assert.equal(seen.list, "2 个队形待确认");
+  assert.match(seen.spoken, /，2 个队形待确认$/, "said out loud too");
+
+  // 和一览标题下面数的是同一份：走到待确认队形的过渡不另算；只剩过渡没确认也还没做完。
+  seen = await look(three(["b"], [link("a", "b", true), link("b", "c", true)]));
+  assert.equal(seen.list, "1 个队形、1 段过渡待确认");
+  seen = await look(three([], [link("a", "b", false), link("b", "c", true)]));
+  assert.equal(seen.list, "1 段过渡待确认");
+  assert.equal(seen.green, false);
+
+  seen = await look(three([], [link("a", "b", false), link("b", "c", false)]));
+  assert.match(seen.featured, /可继续编辑/);
+  assert.doesNotMatch(seen.featured + seen.spoken, /待确认/);
+  assert.equal(seen.green, true);
+  assert.equal(seen.list, null);
+
+  // 后半句照旧接着写。数的是现在这一份，不是还没换上的那份。
+  seen = await look({ ...three(["a"]), analysisPreview: { ...preview, formations: preview.formations.map(waiting) }, reviewSource: "preview" });
+  assert.match(seen.featured, /1 个队形待确认 · 有新识别结果/);
+  seen = await look({ ...three(["a"]), unfinishedNaming: naming });
+  assert.match(seen.featured, /1 个队形待确认 · 重新识别没做完/);
+  seen = await look({ ...three([]), unfinishedNaming: naming });
+  assert.match(seen.featured, /可继续编辑 · 重新识别没做完/);
+});
+
+test("works saved before the summary had a pending count get one from their record, once; unreadable ones keep the old words", async () => {
+  const h = harness();
+  await h.storage.saveProject(recognized("v", "主打", [waiting(recognizedFormation("a", 1, 6)), recognizedFormation("b", 9, 6)]), editorState());
+  await h.storage.saveProject(recognized("lost", "读不出", [waiting(recognizedFormation("a", 1, 6))]), editorState());
+  await h.storage.saveProject(handMade("empty", "空的", []), editorState());
+  const index = JSON.parse(h.store.get(INDEX_KEY));
+  assert.deepEqual(index.entries.map((entry) => entry.summary.pending), [undefined, { formations: 1, transitionsAlone: 0 }, { formations: 1, transitionsAlone: 0 }], "a work without formations has nothing to count");
+  for (const entry of index.entries) delete entry.summary.pending;
+  h.store.set(INDEX_KEY, JSON.stringify(index));
+  h.store.set(`${PROJECT_KEY_PREFIX}lost${PROJECT_KEY_SUFFIX}`, "{ not json");
+
+  const old = harness(h.disk);
+  const { projectStatus } = old.load("src/text/projectCardText.ts");
+  const status = async () => Object.fromEntries((await old.storage.getProjectList()).map((entry) => [entry.id, projectStatus(entry)]));
+  const before = await status();
+  assert.deepEqual([before.v, before.lost], ["可继续编辑", "可继续编辑"], "the list does not wait for the records");
+  assert.equal(await old.storage.fillPendingCounts(), true);
+  const after = await status();
+  assert.deepEqual([after.v, after.lost], ["1 个队形待确认", "可继续编辑"]);
+  assert.equal(await old.storage.fillPendingCounts(), false, "neither is read a second time");
+
+  // 写回了摘要：下次打开直接就有。
+  const later = harness(old.disk);
+  assert.equal(later.load("src/text/projectCardText.ts").projectStatus((await later.storage.getProjectList()).find((entry) => entry.id === "v")), "1 个队形待确认");
+  assert.deepEqual(JSON.parse(old.store.get(INDEX_KEY)).entries.map((entry) => entry.id), index.entries.map((entry) => entry.id), "the order stays");
+
+  // 首页自己会去补：先照旧说法出来，再换上。
+  const home = harness(h.disk);
+  const screen = home.load("app/index.tsx").default;
+  home.render(screen); home.focus(); await tick(); await tick();
+  assert.match(visibleText(find(home.render(screen), cardButton("打开项目", "主打"))), /1 个队形待确认/);
+});
+
 // 升级前存的作品，摘要里没有长度和「有没有识别结果」：不写长度，也不为了它去读整份存档；识别出来的照样说会删掉识别结果。
 test("works saved before the summary had a length still list without one, and are not re-read for it", async () => {
   const h = harness();
