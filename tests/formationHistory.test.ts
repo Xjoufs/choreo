@@ -96,7 +96,7 @@ assertEqual(formationChangePart(c, { ...c, name: "x", endTime: 25 }), "time", "t
 // 哪几步只是在检查页点「正确」（盲审第九轮 3.9）：站位、时间、名字、编号、增删都没变，只有待确认的那几项变了。
 const doubtful: Formation = { ...at("q", 40), needsReview: true, reviewReasons: ["shape_low_confidence"] as unknown as Formation["reviewReasons"],
   dancers: [{ id: 1, name: "1", x: 30, y: 40, depthUncertain: true }, { id: 2, name: "2", x: 60, y: 40 }] };
-const settled: Formation = { ...doubtful, needsReview: false, reviewReasons: undefined,
+const settled: Formation = { ...doubtful, needsReview: false, reviewReasons: undefined, confirmed: true,
   dancers: [{ id: 1, name: "1", x: 30, y: 40 }, doubtful.dancers[1]] };
 const open = { ...current.formationTransitions[0], needsReview: true };
 const closed = { ...open, needsReview: false };

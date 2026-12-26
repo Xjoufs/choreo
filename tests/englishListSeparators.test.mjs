@@ -25,7 +25,7 @@ test("txList：中文用顿号，英文用逗号加空格", () => {
 test("改错条：几个人编号没把握的那句，英文里编号用逗号隔开", () => {
   const h = harness(undefined, { editor: { currentTime: 30 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
-  const props = { expectedPeople: 4, correctionCount: 0, onSwap: () => true, doubtful: [2, 4] };
+  const props = { expectedPeople: 4, onSwap: () => true, doubtful: [2, 4] };
   assert.match(text(h.render(bar, props)), /2、4 号编号没把握，看一眼；不对就点两个人对调/);
   assert.match(text(h.render(bar, { ...props, onAddNaming: async () => null })), /2、4 号没把握：点两人对调，或补点名/);
   english(h);

@@ -386,6 +386,151 @@ test("有存着的点名时：选「重新点名」从人数问起；页面上�
   await before;
 });
 
+// 盲审第十轮 1.10：点到第 2、3 个时刻后没有办法回上一个，点了下一步才想起第一次编号点错了，只能「取消」整个点名从头来。
+const settled = () => new Promise((resolve) => setTimeout(resolve, 420));
+/** 现在这一页上，每个编号点在第几个人（从左数）身上。 */
+const lanesOf = (points) => points.map((point) => point ? LANES.findIndex((x) => Math.abs(x / 1920 - point.x) < 60 / 1920) : point);
+const laneAt = (lane) => ({ x: LANES[lane] / 1920, y: 500 / 1080 });
+
+test("回上一个时刻：看得到也改得了，点到一半的和后面点好的都还在；第一次换了号，后面的跟着换", async () => {
+  const native = fakeDetectionNative();
+  const { h, hook, videoInfo } = makeHook(native);
+  const api = () => h.render(hook);
+  const pending = api().run(videoInfo, 4);
+  const on = (index) => until(() => api().anchorNaming?.anchorIndex === index && api().anchorNaming, `第 ${index + 1} 次点名`);
+  const first = await on(0);
+  api().previousNaming();
+  assert.equal(api().anchorNaming.anchorIndex, 0, "第 1 次前面没有了");
+  markEveryone(api);
+  const second = await on(1);
+  assert.equal(second.allSaved, true);
+  api().selectDancer(1); api().placeNaming(laneAt(0));
+  api().selectDancer(4); api().placeNaming(laneAt(3));
+
+  // 回第 1 次：还是那一刻、那张画面，照点过的样子打开。存着的那一次不变。
+  api().previousNaming();
+  const back = await on(0);
+  assert.equal(back.time, first.time);
+  assert.equal(back.imageUri, first.imageUri);
+  assert.equal(native.extracted.filter((time) => Math.abs(time - first.time) < .1).length, 1, "画面不重新取");
+  assert.deepEqual(lanesOf(back.points), [0, 1, 2, 3]);
+  assert.equal(back.reference, null, "它自己就是对照的那一张");
+  assert.equal(back.leadsLater, true);
+  assert.equal(back.allSaved, false, "第 2 次点到一半：现在走会丢");
+  assert.equal(back.canUndo, false, "「撤销上一人」只管这一页这一回");
+  assert.equal(api().savedNamings, 1);
+  // 连点的第二下落在原地换上来的「下一个时刻」上：不算。
+  api().confirmNamings();
+  assert.equal(api().anchorNaming?.anchorIndex, 0);
+  await settled();
+
+  // 1、2 号点反了，换过来。
+  api().selectDancer(1); api().placeNaming(laneAt(1));
+  assert.deepEqual(lanesOf(api().anchorNaming.points), [1, 0, 2, 3]);
+  api().confirmNamings();
+  const again = await on(1);
+  assert.equal(again.time, second.time);
+  assert.deepEqual(lanesOf(again.points), [undefined, 0, undefined, 3], "点到一半的还在，1 号的那个人现在是 2 号");
+  assert.equal(again.activeDancer, 1, "接着点还没标的");
+  assert.deepEqual(lanesOf(again.reference.points), [1, 0, 2, 3], "对照小图是改过的");
+  api().selectDancer(1); api().placeNaming(laneAt(1));
+  api().selectDancer(3); api().placeNaming(laneAt(2));
+  api().confirmNamings();
+  await on(2);
+  assert.equal(api().savedNamings, 2);
+
+  // 从第 3 次连着回两次，什么都不改再走回来：都在，也一直存着。
+  api().previousNaming();
+  api().previousNaming();
+  const middle = await on(1);
+  assert.equal(middle.allSaved, true, "回来看一眼就走，什么都不丢");
+  assert.equal(middle.leadsLater, false);
+  assert.equal(api().savedNamings, 2, "回来看的这一次照样存着");
+  await settled();
+  api().previousNaming();
+  await on(0);
+  assert.equal(api().savedNamings, 2);
+  await settled();
+  api().confirmNamings();
+  assert.deepEqual(lanesOf((await on(1)).points), [1, 0, 2, 3]);
+  api().confirmNamings();
+  await on(2);
+  for (const [dancer, lane] of [[1, 1], [2, 0], [3, 2], [4, 3]]) { api().selectDancer(dancer); api().placeNaming(laneAt(lane)); }
+  api().confirmNamings();
+  await pending;
+  assert.equal(api().status, "success");
+  const { clicks, referenceTime } = h.state.autoAnalysis.identity;
+  assert.deepEqual(clicks.map((click) => lanesOf(click.points)), [[1, 0, 2, 3], [1, 0, 2, 3], [1, 0, 2, 3]]);
+  assert.equal(referenceTime, first.time);
+});
+
+test("退回第一次以后：划镜子线，后面点过的只去掉镜子里的；换掉这一刻，后面点过的要重点", async () => {
+  const { h, hook, videoInfo } = makeHook(fakeDetectionNative());
+  const api = () => h.render(hook);
+  const pending = api().run(videoInfo, 4);
+  const on = (index) => until(() => api().anchorNaming?.anchorIndex === index && api().anchorNaming, `第 ${index + 1} 次点名`);
+  await on(0); markEveryone(api);
+  const second = await on(1); markEveryone(api);
+  await on(2);
+  api().previousNaming();
+  await on(1);
+  await settled();
+  api().previousNaming();
+  const first = await on(0);
+  // 最左边那个人在镜子里：这一页和后面那一次各去掉一个。
+  const line = { a: { x: .25, y: 0 }, b: { x: .25, y: 1 }, sidePoint: { x: 0, y: .5 } };
+  assert.deepEqual(await api().setMirrorExclusion(line), { removedMarks: 2 });
+  await api().setMirrorExclusion(null);
+  await settled();
+  const lost = api().anchorNaming.points.findIndex((point) => !point) + 1;
+  api().selectDancer(lost); api().placeNaming(laneAt(0));
+  api().confirmNamings();
+  const kept = await on(1);
+  assert.equal(kept.time, second.time, "点过的时刻没有重挑");
+  assert.equal(kept.points.filter(Boolean).length, 3);
+
+  api().previousNaming();
+  await on(0);
+  api().changeAnchor();
+  const moved = await until(() => api().anchorNaming?.anchorIndex === 0 && api().anchorNaming.time !== first.time && api().anchorNaming, "换了一刻");
+  assert.equal(moved.leadsLater, false);
+  assert.equal(api().savedNamings, 0, "对照的那一张没了，存着的也不能再用");
+  await settled();
+  markEveryone(api);
+  assert.deepEqual((await on(1)).points, [undefined, undefined, undefined, undefined]);
+  api().cancel();
+  await pending;
+});
+
+test("重开以后接着点，也能回上次点的那一次：画面重新取；取不出来就说一声，留在原处", async () => {
+  const clicks = [{ pts: 5, points: [0, 1, 3].map((lane) => ({ dancer: lane + 1, ...laneAt(lane) })) }];
+  let failing = false;
+  const native = fakeDetectionNative({ extractFail: () => failing ? new Error("decode") : null });
+  const { h, hook, videoInfo } = makeHook(native);
+  h.dispatch({ type: "SAVE_NAMING", payload: { uri: videoInfo.uri, naming: { expectedPeople: 4, clicks, skipped: [], mirrorExclusion: null, finished: false } } });
+  const api = () => h.render(hook);
+  const pending = api().run(videoInfo, undefined, { naming: "resume" });
+  const page = await until(() => api().anchorNaming, "接着点名");
+  api().selectDancer(1); api().placeNaming(laneAt(0));
+  failing = true;
+  api().previousNaming();
+  await until(() => h.alerts.length > 0, "说一声");
+  assert.equal(h.alerts.at(-1)[0], "上一个时刻的画面没取出来");
+  const stayed = await until(() => api().anchorNaming, "留在这一页");
+  assert.equal(stayed.time, page.time);
+  assert.deepEqual(lanesOf(stayed.points), [0, undefined, undefined, undefined]);
+  failing = false;
+  await settled();
+  api().previousNaming();
+  const back = await until(() => api().anchorNaming?.anchorIndex === 0 && api().anchorNaming, "回到第 1 次");
+  assert.equal(back.time, 5);
+  assert.equal(back.imageUri, `file:///anchor-${native.extracted.at(-1)}.jpg`);
+  assert.deepEqual(lanesOf(back.points), [0, 1, null, 3], "那时没点的 3 号是看不见");
+  assert.equal(api().savedNamings, 1);
+  api().cancel();
+  await pending;
+});
+
 test("推断编号时被打断：点过的都在，接着识别直接去推断，不用再点", async () => {
   const native = fakeDetectionNative({ duration: 200 });
   const real = harness().load("src/cv/identity/index.ts");

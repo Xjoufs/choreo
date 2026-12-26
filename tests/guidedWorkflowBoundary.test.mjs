@@ -43,7 +43,7 @@ function read(path) {
   return untx(readFileSync(path, "utf8"));
 }
 
-function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, height: 844 }, extraProps = {}) {
+function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, height: 844 }, extraProps = {}, formations = []) {
   const ts = require("typescript");
   const filename = "src/components/workflow/VideoStep.tsx";
   const output = ts.transpileModule(read(filename), {
@@ -78,7 +78,7 @@ function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, heig
     },
     "../../state/useChoreography": {
       useChoreography: () => ({
-        state: { calibration: null, videoError: null, videoInfo, videoStatus },
+        state: { calibration: null, videoError: null, videoInfo, videoStatus, choreography: { formations } },
       }),
     },
     "../VideoPanel": { __esModule: true, default: "VideoPanel" },
@@ -263,6 +263,14 @@ test("the start button is pinned below the scrolling content; a wide screen puts
   const tablet = renderVideoStep(video, "loaded", { width: 1194, height: 834 }, { onReviewFormations: () => {} });
   assert.deepEqual(labelsIn(part(tablet, (node) => node.props?.testID === "video-step-actions")), ["开始识别", "我自己摆队形", "返回队形"]);
   assert.deepEqual(labelsIn(part(tablet, (node) => node.type === "ScrollView")), [], "nothing is left to scroll to");
+});
+
+// 盲审第十轮 4.24：已经有 7 个队形，按钮还叫「我自己摆队形」，点下去打开的却是现有的队形。
+test("with formations in the project the by-hand button says it edits them", () => {
+  const video = { duration: 48, height: 1080, uri: "file:///dance.mp4", width: 1920 };
+  const tree = renderVideoStep(video, "loaded", undefined, { onReviewFormations: () => {} }, [{ formationId: "a" }]);
+  assert.equal(findByAccessibilityLabel(tree, "我自己摆队形").length, 0);
+  assert.equal(findByAccessibilityLabel(tree, "改队形").length, 1);
 });
 
 function loadAnalysisStepExports() {

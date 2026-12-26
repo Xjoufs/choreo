@@ -418,6 +418,20 @@ test("点名页换一个时刻：这一刻点过人就先问一句，留下则�
   await settle();
   assert.equal(changed.length, 2);
 
+  // 回上一个时刻看到的那一页（盲审第十轮 1.10）：没有能撤销的一步，点过的人一样会没，照样先问；
+  // 是第一次的话，后面照着它点过的几次也要重来，说出来。
+  page.h.controllers.anchorNaming = naming({ points: Array(4).fill({ x: 0.2, y: 0.5 }), canUndo: false });
+  page.look().video.props.onChangeAnchor();
+  await settle();
+  assert.equal(asked().length, 3);
+  asked()[2][2].find((button) => button.text === "留在这一刻").onPress();
+  await settle();
+  page.h.controllers.anchorNaming = naming({ anchorIndex: 0, autoNumbered: true, points: Array(4).fill({ x: 0.2, y: 0.5 }), canUndo: false, leadsLater: true });
+  page.look().video.props.onChangeAnchor();
+  await settle();
+  assert.match(asked()[3][1], /后面点过的几次是照着这一张认人的，也要重新点/);
+  assert.equal(changed.length, 2, "nothing changes until the question is answered");
+
   // 补点名（检查页上的那一种）没有这个按钮，照旧。
   page.h.controllers.anchorNaming = naming({ repair: { time: 20 }, canUndo: true });
   const repair = page.look();

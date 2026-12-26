@@ -240,6 +240,19 @@ test("点完过几次点名：取消识别、离开时都说会留着；复核�
   await settle();
   assert.deepEqual(untouched.questions(), []);
 
+  // 回上一个时刻（盲审第十轮 1.10）：回来看一眼、别的也没点到一半，走了什么都不丢；改了，或者后面那次点到一半，才问。
+  const stepped = (page, history) => runningPage("preparing", { hasDetectionCache: true, savedNamings: 2, namingIndex: 1, namingHistoryLength: history,
+    anchorNaming: { points: [{ x: .1, y: .5 }], ...page } });
+  const looking = stepped({ allSaved: true }, 0);
+  void labelled(looking.look(), "返回首页").props.onPress();
+  await settle();
+  assert.deepEqual(looking.questions(), []);
+  for (const [page, history] of [[{ allSaved: true }, 1], [{ allSaved: false, autoNumbered: true }, 0]]) {
+    const changed = stepped(page, history);
+    void labelled(changed.look(), "返回首页").props.onPress();
+    assert.equal(changed.questions()[0][1], "点完的 2 次点名会留着，下次打开接着点；刚改的、点到一半的不留。");
+  }
+
   const none = runningPage("preparing");
   void labelled(none.look(), "返回首页").props.onPress();
   assert.match(none.questions()[0][1], /已经点好的编号不会保留/);

@@ -8,6 +8,7 @@ import { blockAtTime, buildFormationTimeline, stageAtTime, timelineDuration, typ
 import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
 import { describePlayheadAway } from "../../text/stageMomentText";
 import { dancersInDance, doubtsAmong, formationOwningMoment, identityDoubtEvents, identityDoubts, swapRangeAt } from "../../cv/runCorrections";
+import { swapCovers } from "../../cv/swapRecords";
 import { describeLastingRing, describeReviewReason, positionDoubtDancerIds } from "./reviewReasonText";
 import { callDancers, dancerNames } from "../../text/dancerNames";
 import { useDancerReference } from "../../hooks/useDancerReference";
@@ -58,7 +59,10 @@ export interface ReviewStepProps {
   onSelectReviewSource?: (source: "current" | "preview") => void;
   analysisError?: string | null;
   onRetryAnalysis?: () => void;
-  onPrepareVideo?: () => void;
+  /** 去视频页（「视频与识别」）；带上眼下停着的队形，回来时停在它身上（startAt）。 */
+  onPrepareVideo?: (formationId?: string | null) => void;
+  /** 从视频页回来：一打开就停在这个队形上，不从第一个待确认的开始，也不动视频。它不在了就照常。 */
+  startAt?: string | null;
   onApplyAnalysis: () => void;
   /** 改错：从 time 起对调两个编号（只对 3 次点名的识别预览有效）。 */
   onSwapDancers?: (time: number, a: number, b: number, endTime?: number) => boolean;
@@ -171,6 +175,8 @@ interface JustConfirmed {
   /** 确认后页面停在哪个队形上（自动跳到的下一个待确认的；没有下一个就是它自己）。 */
   landedItemId: string;
   name: string;
+  /** 确认的只是走到它的那段过渡，队形本身没有在问。 */
+  transitionOnly: boolean;
   /** 这次确认在编辑历史里占了几步（队形一步、换位一步）。 */
   steps: number;
   /** 确认之前编辑历史有多深。 */
@@ -257,7 +263,8 @@ function PlayheadNote({ situation, confirmed = null, onUndoConfirm, say = null }
     return (
       <View style={styles.confirmedNote} accessibilityLiveRegion="polite">
         <Feather name="check" size={12} color={STUDIO_COLORS.success} style={styles.confirmedCheck} />
-        <Text numberOfLines={1} style={styles.confirmedText}>{tx("{0} 已确认", confirmed.name)}</Text>
+        <Text numberOfLines={1} style={styles.confirmedText}>{confirmed.transitionOnly
+          ? tx("走到「{0}」的过渡已确认", confirmed.name) : tx("{0} 已确认", confirmed.name)}</Text>
         <NoteAction label={tx("撤销刚才的确认")} text={tx("撤销")} onPress={onUndoConfirm} />
       </View>
     );
@@ -286,6 +293,7 @@ export default function ReviewStep({
   analysisError,
   onRetryAnalysis,
   onPrepareVideo,
+  startAt = null,
   onApplyAnalysis,
   onSwapDancers,
   lastSwap = null,
@@ -310,7 +318,7 @@ export default function ReviewStep({
   const editorDispatch = useEditorDispatch();
   const editorNow = useEditorStateRef();
   const isFocused = useIsFocused();
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(startAt);
   /** 刚点「正确」确认的那个队形：标题下面留一句「队形 2 已确认 · 撤销」，页面自动跳走以后也看得见刚才确认了谁。 */
   const [justConfirmed, setJustConfirmed] = useState<JustConfirmed | null>(null);
   /** 确认后自动跳到下一个队形，这之前「正确」不接第二下（毫秒时间戳）。 */
@@ -379,11 +387,11 @@ export default function ReviewStep({
   const removed = displayedAnalysis?.identity?.removedSpans;
   const timeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration, removed), [formations, holds, videoDuration, removed]);
   const duration = timelineDuration(timeline, videoDuration);
-  const reference = useDancerReference(identityAnalysis, hasPlayableVideo ? state.videoInfo?.uri : null);
   // 识别出来、还没点「正确」的队形。
   const pendingWork = pendingReviewWork(formations, transitions);
   const pendingCount = pendingWork.formations;
-  // 这一趟里见过待确认的东西：全部点完以后标题说「都确认好了」；本来就没有待确认的作品不这么说。
+  // 这一趟里见过待确认的东西：全部点完以后标题说「待确认的都看完了」；本来就没有待确认的作品不这么说。
+  // 不说「都确认好了」：识别有把握、没列进待确认的队形没有人看过（盲审第十轮 4.2）。
   if (pendingWork.cards > 0) sawPending.current = true;
   /** 没有要确认的了，而且有编排谱可看：主按钮换成出口，不再是灰着的「最后一个」（2026-12-23 走查：全部检查完没有去处）。 */
   const allChecked = previewAnalysis === null && hasPlayableVideo && Boolean(onOpenSync) && formations.length > 0 && pendingWork.cards === 0;
@@ -393,6 +401,7 @@ export default function ReviewStep({
   const selectedItem = sequence.find((item) => item.id === selectedItemId) ??
     sequence.find((item) => item.id === preferredItemId) ?? sequence[0] ?? null;
   const selectedFormation = formationForItem(selectedItem);
+  const reference = useDancerReference(identityAnalysis, hasPlayableVideo ? state.videoInfo?.uri : null, selectedFormation);
   const selectedBlock = selectedFormation ? timeline.find((block) => block.formationId === selectedFormation.formationId) : undefined;
   // 那句「N 号…站位可能偏 / 被挡住」点到的人，队形图上也画橙色虚线圈，和「前后位置没把握」的人同一个记号：
   // 都是「这个人的位置没把握，重点看」。只加在显示用的这一份上，存着的队形不动；确认以后句子没了，这些圈也没了。
@@ -614,8 +623,9 @@ export default function ReviewStep({
     // 手指连点两下时，第二下会落在刚自动跳过来、还没看过的队形上：这一下不算（2026-12-23 走查）。
     if (Date.now() < confirmLockUntil.current) return;
     let steps = 0;
-    // 队形本身已经确认过、只剩过渡待确认时，只处理过渡。
-    if (selectedFormation.needsReview || !inboundTransition) {
+    // 队形本身不用确认、只剩过渡待确认时，只处理过渡，说的也只是过渡：没人点过「正确」的队形不写「已确认」（盲审第十轮 4.2）。
+    const transitionOnly = !selectedFormation.needsReview && inboundTransition !== null;
+    if (!transitionOnly) {
       onConfirmFormationReview(selectedFormation.formationId);
       steps += 1;
     }
@@ -629,7 +639,7 @@ export default function ReviewStep({
     const next = nextPendingItem();
     setJustConfirmed({
       itemId: selectedItem.id, landedItemId: next?.id ?? selectedItem.id, name: displayFormationNameIn(selectedFormation, formations),
-      steps, depth: state.formationEditHistoryPast.length,
+      transitionOnly, steps, depth: state.formationEditHistoryPast.length,
     });
     if (next) {
       confirmLockUntil.current = Date.now() + CONFIRM_SETTLE_MS;
@@ -641,7 +651,7 @@ export default function ReviewStep({
       hapticSuccess();
     }
   };
-  /** 都确认好了：去编排谱从头跟视频看一遍。上面的「跟视频看」小按钮仍然从视频此刻看。 */
+  /** 待确认的都看完了：去编排谱从头跟视频看一遍。上面的「跟视频看」小按钮仍然从视频此刻看。 */
   const watchFromStart = () => {
     if (!onOpenSync || Date.now() < confirmLockUntil.current) return;
     // 手工作品的按钮写的是「播放队形」：到了那一页就播，不用在那边再点一次同名的按钮（盲审第五轮 2.3）。
@@ -749,7 +759,7 @@ export default function ReviewStep({
     : pendingCount > 0
     ? tx("{0} 个队形需要你确认", pendingCount)
     : pendingWork.transitionsAlone > 0 ? tx("{0} 段过渡需要你确认", pendingWork.transitionsAlone)
-    : allChecked && sawPending.current ? tx("都确认好了")
+    : allChecked && sawPending.current ? tx("待确认的都看完了")
     : tx("队形已经准备好");
   const subtitle = state.reviewSource === "preview" && emptyPreview
     ? tx("没有找到大家同时站定 1.5 秒以上的片段，可以手动添加队形。原始记录和现有作品都已保留。")
@@ -920,7 +930,7 @@ export default function ReviewStep({
           {onPrepareVideo ? (
             <Pressable accessibilityRole="button" accessibilityLabel={noVideoProject ? tx("导入视频来识别队形") : tx("视频与识别")}
               hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-              style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={onPrepareVideo}>
+              style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => onPrepareVideo(selectedItem?.id)}>
               <Feather name="film" size={14} color={STUDIO_COLORS.accent} />
               <Text style={styles.chipText}>{noVideoProject ? tx("导入视频") : tx("视频与识别")}</Text>
             </Pressable>
@@ -940,7 +950,8 @@ export default function ReviewStep({
     <IdentityCorrectionBar
       expectedPeople={identityAnalysis.expectedPeople}
       roster={roster}
-      correctionCount={identityAnalysis.identity?.corrections?.length ?? 0}
+      corrections={identityAnalysis.identity?.corrections}
+      swapsHere={selectedFormation ? identityAnalysis.identity?.scopedSwaps?.filter((swap) => swapCovers(swap, selectedFormation.videoTime)) : undefined}
       onSwap={onSwapDancers ?? (() => false)}
       onUndo={onUndoSwap}
       canUndo={canUndoSwap}
@@ -1008,14 +1019,19 @@ export default function ReviewStep({
       {selectedBlock ? formatTimeRange(selectedBlock.start, selectedBlock.end) : formatTime(selectedItem?.time ?? 0)}
     </Text>
   );
-  const captionState = noVideoProject || !selectedFormation ? null : (
-    <View style={[styles.statePill, isPending(selectedFormation) ? styles.statePending : styles.stateDone]}>
-      <Text style={isPending(selectedFormation) ? styles.statePendingText : styles.stateDoneText}>
-        {/* 队形本身确认过、只差走到它的那段过渡时写明白，不和下面那句「队形已确认」打架（盲审第三轮 3.12）。 */}
-        {selectedFormation.needsReview === true ? tx("待确认") : isPending(selectedFormation) ? tx("过渡待确认") : tx("已确认")}
-      </Text>
-    </View>
-  );
+  const captionState = noVideoProject || !selectedFormation ? null
+    : isPending(selectedFormation) ? (
+      // 只差走到它的那段过渡时写明白（盲审第三轮 3.12）。
+      <View style={[styles.statePill, styles.statePending]}>
+        <Text style={styles.statePendingText}>{selectedFormation.needsReview === true ? tx("待确认") : tx("过渡待确认")}</Text>
+      </View>
+    ) : selectedFormation.confirmed ? (
+      <View style={[styles.statePill, styles.stateDone]}><Text style={styles.stateDoneText}>{tx("已确认")}</Text></View>
+    ) : (
+      // 没人点过「正确」的：识别有把握、没列进待确认，或者旧作品分不出来。不用绿色，也不说「已确认」：
+      // 以前一律写「已确认」，接手的人以为都有人核对过（盲审第十轮 4.2）。
+      <View style={[styles.statePill, styles.stateNeutral]}><Text style={styles.stateNeutralText}>{tx("不用确认")}</Text></View>
+    );
   const captionName = selectedFormation ? (
     <Text testID="review-caption-name" numberOfLines={2} style={phone ? styles.captionNamePhone : styles.captionName}>
       {selectedIndex + 1}/{sequence.length} · {phone || (stageWidth > 0 && stageWidth < CAPTION_FULL_NAME_WIDTH)
@@ -1025,7 +1041,7 @@ export default function ReviewStep({
   /** 手机上放不下标题那一行时（SE），还剩几个写在队形名下面，挨着「待确认 / 已确认」。还没有队形时标题就是这一页要说的话，照写。 */
   const phoneTitle = phoneHeights.titleRow || !selectedFormation;
   const phoneProgress = phoneTitle ? null : pendingCount + pendingWork.transitionsAlone > 0
-    ? tx("还剩 {0} 个", pendingCount + pendingWork.transitionsAlone) : allChecked && sawPending.current ? tx("都确认好了") : null;
+    ? tx("还剩 {0} 个", pendingCount + pendingWork.transitionsAlone) : allChecked && sawPending.current ? tx("都看完了") : null;
   const body = (
       <View style={[styles.column, sideBySide && styles.columnWide, tight && styles.columnTight]}>
         {phone ? (
@@ -1137,15 +1153,16 @@ export default function ReviewStep({
           {phone ? null : viewSwitch}
           {hasPlayableVideo && formations.length > 0 ? <PlayheadNote situation={situation} confirmed={confirmedNote} onUndoConfirm={undoConfirm} say={say} /> : null}
           {/* 为什么待确认（被挡住、蹲下弯腰）：一行，确认后不再显示（设计稿 R-01、R-02）。 */}
-          {/* 有"?"位的卡（cards-snap 设计稿第六节）：这句排在其它待确认原因前面；已确认的卡上"?"也照样能点。 */}
+          {/* 有"?"位的卡（cards-snap 设计稿第六节）：这句排在其它待确认原因前面；不待确认的卡上"?"也照样能点。 */}
           {selectedFormation && describeUnidentified(selectedFormation, unidentifiedContext, maxNamings) ? (
             <Text numberOfLines={2} style={styles.reviewReason}>{describeUnidentified(selectedFormation, unidentifiedContext, maxNamings)}</Text>
           ) : selectedFormation && selectedFormation.needsReview === true && describeReviewReason(selectedFormation.reviewReasons) ? (
             <Text testID="review-reason" numberOfLines={2} style={styles.reviewReason}>{describeReviewReason(selectedFormation.reviewReasons, names)}</Text>
           ) : selectedFormation && !selectedFormation.needsReview && inboundTransition ? (
-            // 队形确认过、只差走到它的那段过渡：这一页的舞台是静止的，看不出路线。说清在问什么，并给一个去看的地方。
+            // 队形不待确认、只差走到它的那段过渡：这一页的舞台是静止的，看不出路线。说清在问什么，并给一个去看的地方。
+            // 不说「队形已确认」：多半是识别有把握，没有人看过（盲审第十轮 4.2）。
             <Text numberOfLines={2} style={styles.reviewReason}>
-              {inboundFromName ? tx("队形已确认，只差从「{0}」走到这里的这段过渡。", inboundFromName) : tx("队形已确认，只差走到这里的这段过渡。")}
+              {inboundFromName ? tx("只剩从「{0}」走到这里的这段过渡要确认。", inboundFromName) : tx("只剩走到这里的这段过渡要确认。")}
               {onOpenSync ? <Text accessibilityRole="link" accessibilityLabel={tx("跟视频看这段过渡")} onPress={watchInboundTransition} style={styles.reasonLink}>{tx("跟视频看一遍")}</Text> : null}
             </Text>
           ) : selectedFormation && selectedFormation.needsReview !== true && describeLastingRing(selectedFormation.dancers) ? (
@@ -1457,8 +1474,10 @@ const styles = StyleSheet.create({
   statePill: { paddingHorizontal: STUDIO_SPACE.xs, paddingVertical: 2, borderRadius: 10 },
   statePending: { backgroundColor: "rgba(241,198,109,0.16)" },
   stateDone: { backgroundColor: "rgba(104,221,187,0.14)" },
+  stateNeutral: { backgroundColor: STUDIO_COLORS.control },
   statePendingText: { color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, fontWeight: "800" },
   stateDoneText: { color: STUDIO_COLORS.success, fontSize: STUDIO_TYPE.caption, fontWeight: "800" },
+  stateNeutralText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "800" },
   emptyStage: { flex: 1, alignItems: "center", justifyContent: "center" },
   emptyText: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "700" },
   detailsHeadline: { color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.body, lineHeight: 21, fontWeight: STUDIO_WEIGHT.strong },

@@ -412,6 +412,8 @@ export interface AnchorNamingPanelProps {
     canFinishEarly?: boolean;
     /** 复核页「此处补点名」。 */
     repair?: boolean;
+    /** 回到了第一次点名，后面还有点过的几次。 */
+    leadsLater?: boolean;
   };
   /** 镜子线（新视频适配设计稿第四、七节）；不给时不出「标镜子」入口。 */
   mirror?: {
@@ -431,6 +433,8 @@ export interface AnchorNamingPanelProps {
   onClear?: () => void;
   onConfirm: () => void;
   onCancel: () => void;
+  /** 回上一个时刻去看、去改（第 2 次起才有）。 */
+  onPrevious?: () => void;
   /** 正在缩放或拖动点名画面：外层的滚动视图这时要停住。 */
   onFrameGestureActive?: (active: boolean) => void;
   /** 「下一个时刻」和「取消」由外层固定在屏幕底部（AnchorNamingScroll），面板里不再重复画。 */
@@ -501,7 +505,7 @@ function namingActionState(naming: AnchorNamingPanelProps["naming"]) {
   return { canConfirm: complete && problems === 0, last, blocked };
 }
 
-function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamingPanelProps, "naming" | "onConfirm" | "onCancel"> & { pinned: boolean }) {
+function NamingActions({ naming, onConfirm, onCancel, onPrevious, pinned }: Pick<AnchorNamingPanelProps, "naming" | "onConfirm" | "onCancel" | "onPrevious"> & { pinned: boolean }) {
   const { canConfirm, last, blocked } = namingActionState(naming);
   const confirm = (
     <Pressable accessibilityRole="button" accessibilityLabel={last ? tx("开始推断编号") : tx("下一个时刻")}
@@ -519,8 +523,15 @@ function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamin
       <Text style={styles.secondaryButtonText}>{tx("取消")}</Text>
     </PressableScale>
   );
+  // 点了下一步才想起刚才点错了：以前只能取消整个点名（盲审第十轮 1.10）。这一页点到一半也能回，点过的都留着。
+  const previous = onPrevious && naming.anchorIndex > 0 ? (
+    <PressableScale accessibilityRole="button" accessibilityLabel={tx("上一个时刻")} onPress={onPrevious}
+      style={[styles.secondaryButton, pinned && styles.pinnedPrevious]}>
+      <Text style={styles.secondaryButtonText}>{tx("上一个时刻")}</Text>
+    </PressableScale>
+  ) : null;
   // 固定在底部时排成一行（取消在左、主按钮在右），少占一行高度；在面板里时照旧上下排。
-  return pinned ? <View style={styles.pinnedBar}><View style={styles.pinnedActions}>{cancel}{confirm}</View></View> : <>{confirm}{cancel}</>;
+  return pinned ? <View style={styles.pinnedBar}><View style={styles.pinnedActions}>{cancel}{previous}{confirm}</View></View> : <>{confirm}{previous}{cancel}</>;
 }
 
 /** 先收起来、但还占着地方的一块：看不见、点不到、读屏也不念。 */
@@ -529,7 +540,7 @@ function setAside(on: boolean) {
     importantForAccessibility: "no-hide-descendants" as const } : {};
 }
 
-export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople, onFinishEarly, mirror, names = NO_DANCER_NAMES, viewMirrored, onDrawingMirror }: AnchorNamingPanelProps) {
+export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onPrevious, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople, onFinishEarly, mirror, names = NO_DANCER_NAMES, viewMirrored, onDrawingMirror }: AnchorNamingPanelProps) {
   const [editingMirror, setEditing] = useState(false);
   const setEditingMirror = (editing: boolean) => { setEditing(editing); onDrawingMirror?.(editing); };
   const [mirrorNote, setMirrorNote] = useState<string | null>(null);
@@ -599,6 +610,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           ? tx("照着第一次的样子认人：点小图选编号，再点画面里的这个人。顺序随意。")
           : tx("先选编号，再点这个人；顺序随意。")}
       </Text>
+      {naming.leadsLater ? <Text style={styles.text}>{tx("在这里换了谁的编号，后面点过的几次跟着换。")}</Text> : null}
       {formerNames ? <Text testID="naming-former-names" style={styles.formerNames}>{tx("原来的编号：{0}", formerNames)}</Text> : null}
       {/* 第二次起：选编号的那排按钮直接带上第一次的人像，紧贴在画面上面，认人不用上下翻。
           以前人像排在画面、缩放、镜子、状态之后，小屏上在屏幕外面（2026-12-23 走查）。 */}
@@ -722,7 +734,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
         </PressableScale>
       ) : null}
       </View> : null}
-      {actionsPinned || drawing ? null : <NamingActions naming={naming} onConfirm={onConfirm} onCancel={onCancel} pinned={false} />}
+      {actionsPinned || drawing ? null : <NamingActions naming={naming} onConfirm={onConfirm} onCancel={onCancel} onPrevious={onPrevious} pinned={false} />}
     </View>
   );
 }
@@ -747,7 +759,7 @@ export function AnchorNamingScroll({ style, ...panel }: Omit<AnchorNamingPanelPr
         <AnchorNamingPanel {...panel} onFrameGestureActive={setFrameGesture} onDrawingMirror={setDrawingMirror} actionsPinned />
       </ScrollView>
       <View {...setAside(drawing)} style={drawing && styles.setAside}>
-        <NamingActions naming={panel.naming} onConfirm={panel.onConfirm} onCancel={panel.onCancel} pinned />
+        <NamingActions naming={panel.naming} onConfirm={panel.onConfirm} onCancel={panel.onCancel} onPrevious={panel.onPrevious} pinned />
       </View>
     </View>
   );
@@ -773,7 +785,9 @@ const styles = StyleSheet.create({
     flexDirection: "row", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.md, paddingTop: STUDIO_SPACE.xs, paddingBottom: STUDIO_SPACE.xs,
   },
   pinnedCancel: { flex: 1 },
-  pinnedPrimary: { flex: 2 },
+  // 最小的手机上三个按钮的字都放得下：「上一个时刻」一行，英文的「Work out numbers」也不顶边。
+  pinnedPrevious: { flex: 1.3 },
+  pinnedPrimary: { flex: 2.3 },
   title: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
   titleRow: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
   titleText: { flex: 1 },
@@ -892,6 +906,7 @@ const styles = StyleSheet.create({
     minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: STUDIO_SPACE.xs,
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.accentFill,
   },

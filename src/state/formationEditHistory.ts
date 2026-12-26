@@ -102,8 +102,8 @@ export function formationChangePart(before: Formation, after: Formation): Format
   return samePlaces ? "look" : "places";
 }
 
-/** 点「正确」会改的只有这几项：待确认、为什么待确认、「前后位置没把握」的圈（cv/runCorrections 的 confirmedFormation）。 */
-const CONFIRM_FIELDS = new Set(["needsReview", "reviewReasons", "depthUncertain"]);
+/** 点「正确」会改的只有这几项：待确认、为什么待确认、有人确认过、「前后位置没把握」的圈（cv/runCorrections 的 confirmedFormation）。 */
+const CONFIRM_FIELDS = new Set(["needsReview", "reviewReasons", "confirmed", "depthUncertain"]);
 
 /** 除了确认会改的那几项，别的都一样。没动过的部分还是同一个对象，不会往里比。 */
 function sameButConfirmed(a: unknown, b: unknown): boolean {

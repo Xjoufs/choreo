@@ -23,6 +23,7 @@ import { toIdentityFrames } from "../cv/identityFrames";
 import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../services/detectionCache";
 import { deriveIdentityHints, deriveIdentityPrecheckTier, isShortVideo, type IdentityPrecheckTier, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
 import { describeClickProblems, describeIdentityCoverage, describePrecheckReason, describeStagePositions } from "../text/identityText";
+import { clickFromMarks, followFirstNaming, marksFromClick } from "../cv/namingPages";
 import { canSwapDancers, swapInFormation, swapKeepingEdits, mergeRebuiltKeepingEdits, previewFromOutcome, type IdentityCorrectionOutcome, withDancerLooks, withoutRemovedSpans, withMergeEvents } from "../cv/runCorrections";
 import { namingsAsShown, recogniseAgain, type WithdrawnSwap } from "../cv/namingAfterSwaps";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
@@ -104,7 +105,16 @@ export interface AnchorNamingState {
   canFinishEarly?: boolean;
   /** 复核页「此处补点名」：只点这一个时刻；不能改人数、换时刻、提前结束，取消回复核页。 */
   repair?: boolean;
+  /** 打开这一页时，点过的都已经存着（前后几页没有点到一半的）：还没动过就离开，什么都不丢。补点名没有这个值。 */
+  allSaved?: boolean;
+  /** 回到了第一次点名，后面还有点过的几次：它们是照着这一张认人的，这里换号它们跟着换，换掉这一刻它们要重点。 */
+  leadsLater?: boolean;
 }
+
+/** 点名页怎么结束的：点完了这一次、换一个时刻、回上一次，null 是取消。 */
+type NamingAnswer = Array<NativePosePoint | null> | "change" | "back" | null;
+/** 退回上一次点名以后，这么久之内的第二下不算（连点）。 */
+const WENT_BACK_SETTLE_MS = 400;
 
 /** 下一个还没标的编号（从 from 起往后找，找不到再从头找）；都标完了返回 from。 */
 export function nextUnmarkedDancer(points: Array<unknown>, expectedPeople: number, from: number): number {
@@ -232,6 +242,8 @@ export interface AutoFormationAnalysisController {
   selectDancer: (dancer: number) => void;
   /** 这个时刻不合适（比如有人被挡住），换一个。 */
   changeAnchor: () => void;
+  /** 回上一次点名去看、去改；这一页点到一半的留着，再往前走还在。第 1 次点名和补点名没有上一个。 */
+  previousNaming: () => void;
   /** 检测进度 0..1（拿不到时为 null）与当前阶段。 */
   progress: number | null;
   stage: AnalysisStage | null;
@@ -465,8 +477,10 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       swapped?: { dancer: number; previous: NativePosePoint | null | undefined } }>;
     /** 用户刚刚自己选了要标的编号（全部标完后，只有这种情况下点画面才会改点）。 */
     explicit: boolean;
-    resolve: (points: Array<NativePosePoint | null> | "change" | null) => void; isCurrent: () => boolean;
+    resolve: (answer: NamingAnswer) => void; isCurrent: () => boolean;
   } | null>(null);
+  /** 刚退回上一次点名是什么时候。连点的第二下不再退一次；退到第 1 次时按钮原地换成了「下一个时刻」，也不能一下又走回来。 */
+  const wentBackAt = useRef(0);
   const noticeRef = useRef<((proceed: boolean) => void) | null>(null);
   const detectionCacheRef = useRef<{ uri: string; sourceRevision: number; detection: VideoDetectionResult } | null>(null);
   const runRef = useRef<((
@@ -825,11 +839,37 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         reference = { imageUri, imageSize: detection.imageSize, boxes: normalizeBoxes(at?.boxes ?? [], detection.imageSize),
           points: Array.from({ length: expectedPeopleCount }, (_, index) => firstNaming.points.find((point) => point.dancer === index + 1) ?? null) };
       }
-      /** 点完一次就写进作品（主人 2026-12-25）：这时退出、被系统关掉，再打开都从下一次接着点。 */
-      const saveNaming = (line: MirrorExclusion | null = mirrorRef.current) => dispatch({ type: "SAVE_NAMING", payload: {
-        uri: videoInfo.uri,
-        naming: { expectedPeople: expectedPeopleCount, clicks: [...clicks], skipped: [...rejected], mirrorExclusion: line, finished: stopAsking },
-      } });
+      type QueuedNaming = {
+        choice: { time: number; reason?: AnchorReason };
+        imageUri: string | null;
+        /** 退回去以前点成什么样（可能只点了一半）；还没去过的没有。 */
+        points?: AnchorNamingState["points"];
+        /** 自动编好的号，还没动过。 */
+        autoNumbered?: boolean;
+      };
+      let queue: QueuedNaming[] = [];
+      /** 点完的每一次当时的画面和时刻，退回去看时用；上次点完、这次接着点的不在里面，画面要重新取。 */
+      const visited = new Map<number, QueuedNaming>();
+      const boxesOf = (time: number) => normalizeBoxes(anchorBoxesAt(video, time)?.boxes ?? [], detection.imageSize);
+      /** 排在后面的这一页是不是已经点完、没有要重点的。 */
+      const complete = ({ choice, points }: QueuedNaming) => points !== undefined && points.every((point) => point !== undefined) &&
+        describeClickProblems(boxesOf(choice.time), points).every((problem) => problem === null);
+      const marked = ({ points }: QueuedNaming) => points?.some((point) => point !== undefined) === true;
+      /**
+       * 点完一次就写进作品（主人 2026-12-25）：这时退出、被系统关掉，再打开都从下一次接着点。
+       * 退回去改时，后面已经点完的（ahead）照样算点完。
+       */
+      const saveNaming = (line: MirrorExclusion | null = mirrorRef.current, ahead: QueuedNaming[] = queue) => {
+        const done = stopAsking ? [...clicks] : [...clicks, ...ahead.filter(complete).map(({ choice, points }) => clickFromMarks(choice.time, points!))];
+        dispatch({ type: "SAVE_NAMING", payload: {
+          uri: videoInfo.uri,
+          naming: done.length > 0 ? { expectedPeople: expectedPeopleCount, clicks: done, skipped: [...rejected], mirrorExclusion: line, finished: stopAsking } : null,
+        } });
+      };
+      const countFirstPoints = () => {
+        firstPoints.fill(null);
+        for (const click of clicks) for (const point of click.points) firstPoints[point.dancer - 1] ??= point;
+      };
 
       enterStage(null);
       wentBackgroundRef.current = false;
@@ -846,8 +886,6 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 上一次认人里出过同号矛盾的并框事件：补点名优先点在它们之后（修串号第 4 步）。
       let interimConflicts: NonNullable<IdentityResult["conflictEvents"]> = [];
       let frameFailures = 0;
-      type QueuedNaming = { choice: AnchorChoice; imageUri: string | null };
-      let queue: QueuedNaming[] = [];
       /** 上一次因为「N 号还没有点到过」请人再点时已经点完几次：再点一个也没点成（没有时刻可挑了）就不再问。 */
       let askedForUnnamedAt = -1;
       /** 挑 need 个时刻并取好画面（取不出画面的时刻换掉，都不行再报错）。 */
@@ -905,6 +943,22 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         setLocalStatus("idle");
         return out;
       };
+      /** 退回上次（不是这回）点的那一次：画面要重新取，取不出来时是 null。 */
+      const reopen = async (time: number): Promise<QueuedNaming | null> => {
+        if (!detectionModule || !supportsVideoDetection(detectionModule)) return { choice: { time }, imageUri: null };
+        wentBackgroundRef.current = false;
+        enterStage("preparing");
+        setLocalStatus("running");
+        try {
+          const { uri } = normalizeVideoFrameImage(await detectionModule.extractVideoFrame!({
+            uri: videoInfo.uri, time: anchorBoxesAt(video, time)?.pts ?? time, maxDimension: 1280,
+          }), time);
+          return { choice: { time }, imageUri: uri };
+        } catch (caught) {
+          if (wentBackgroundRef.current || appStateRef.current === "background" || isInterruptionError(caught)) throw caught;
+          return null;
+        }
+      };
       for (;;) {
       while (chosen.length < plannedCount) {
         if (queue.length === 0) {
@@ -912,7 +966,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           if (!isCurrent()) return;
           if (queue.length === 0) break;
         }
-        const item = queue.shift()!;
+        let item = queue.shift()!;
         const time = item.choice.time;
         const imageUri = item.imageUri;
         const at = anchorBoxesAt(video, time);
@@ -922,25 +976,29 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         setLocalStatus("idle");
         let boxes = normalizeBoxes(at?.boxes ?? [], detection.imageSize);
         // 「换一个」能不能点，和真正换的时候用同一个挑法（第一轮没有认人结果时是 pickAnchorBatch，审查建议 13）。
+        const taken = [...chosen, ...queue.map((queued) => queued.choice.time)];
         const canChangeAnchor = interimLabels
-          ? pickNextAnchorTime(video, expectedPeopleCount, chosen, [...rejected, time], interimLabels) !== null
-          : pickAnchorBatch(video, expectedPeopleCount, 1, [...chosen, ...queue.map((queued) => queued.choice.time)], [...rejected, time]).length > 0;
-        const answer = await new Promise<Array<NativePosePoint | null> | "change" | null>((resolve) => {
+          ? pickNextAnchorTime(video, expectedPeopleCount, taken, [...rejected, time], interimLabels) !== null
+          : pickAnchorBatch(video, expectedPeopleCount, 1, taken, [...rejected, time]).length > 0;
+        let page!: NonNullable<typeof namingRef.current>;
+        const answer = await new Promise<NamingAnswer>((resolve) => {
           // 第一次点名：编号只是角色代号，画面里人数对得上就先按从左到右编好，用户看一眼确认即可（想换再重点）。
           // 之后的点名要认出「同一个人」，不预填，让用户对照第一次的小图自己点。
-          const auto = chosen.length === 0 ? autoNumberBoxes(boxes, expectedPeopleCount, detection.frames) : null;
-          const points: AnchorNamingState["points"] = auto ?? Array.from({ length: expectedPeopleCount }, () => undefined);
+          // 退回来的那一页照原来点的样子打开。
+          const auto = !item.points && chosen.length === 0 ? autoNumberBoxes(boxes, expectedPeopleCount, detection.frames) : null;
+          const points: AnchorNamingState["points"] = item.points ?? auto ?? Array.from({ length: expectedPeopleCount }, () => undefined);
           const state: AnchorNamingState = {
             expectedPeople: expectedPeopleCount, anchorIndex: chosen.length, anchorCount: plannedCount, time,
             imageUri, imageSize: detection.imageSize, boxes: decorated(boxes, mirrorBoxes(rawDetection,at?.pts ?? time,mirrorRef.current)),
-            points, activeDancer: 1, autoNumbered: auto !== null,
+            points, activeDancer: nextUnmarkedDancer(points, expectedPeopleCount, 1), autoNumbered: auto !== null || item.autoNumbered === true,
+            allSaved: ![item, ...queue].some((queued) => marked(queued) && !complete(queued)), leadsLater: !reference && queue.some(marked),
             problems: describeClickProblems(boxes, points),
             hints, reference, canChangeAnchor, explicit: false, canUndo: false,
             reason: item.choice.reason, coverage: lastCoverage,
             // 第 3 次起，这一页点完可以「就用这几次开始推断」。
             canFinishEarly: chosen.length >= 2,
           };
-          namingRef.current = { state, history: [], explicit: false, resolve, isCurrent };
+          page = namingRef.current = { state, history: [], explicit: false, resolve, isCurrent };
           updatePrompt.current = (line) => {
             detection = filterMirrorDetections(rawDetection,line);
             identityFrames = toIdentityFrames(detection);
@@ -949,16 +1007,26 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             const kept = cleanClicks(clicks,rawDetection,line,video);
             let removed = clicks.reduce((n,c,i)=>n+c.points.length-kept[i].points.length,0);
             clicks.splice(0,clicks.length,...kept);
-            firstPoints.fill(null);
-            for (const click of clicks) for (const p of click.points) firstPoints[p.dancer-1] ??= p;
+            countFirstPoints();
             const referenceClick = clicks.find(c=>c.pts===referenceTime);
             if (reference && referenceClick) {
               reference = referenceClick.points.length ? {...reference,
                 boxes:normalizeBoxes(anchorBoxesAt(video,referenceClick.pts)?.boxes ?? [], detection.imageSize),
                 points:Array.from({length:expectedPeopleCount}, (_,i)=>referenceClick.points.find(p=>p.dancer===i+1) ?? null)} : null;
             }
-            queue = []; interimLabels = null; interimConflicts = []; lastCoverage = null;
-            if (clicks.length > 0) saveNaming(line);
+            // 退回来以前点过的几次留着，和前面的一样去掉镜子里的点；还没点过的时刻按新线重挑。
+            const cleaned = (queued: QueuedNaming): QueuedNaming => {
+              if (!queued.points) return queued;
+              const [{ points: left }] = cleanClicks([clickFromMarks(queued.choice.time, queued.points)], rawDetection, line, video);
+              return { ...queued, points: queued.points.map((point, index) => point && !left.some(({ dancer }) => dancer === index + 1) ? undefined : point) };
+            };
+            const count = (pages: QueuedNaming[]) => pages.reduce((n, queued) => n + (queued.points ?? []).filter(Boolean).length, 0);
+            const later = queue.filter(marked);
+            queue = later.map(cleaned);
+            removed += count(later) - count(queue);
+            item = cleaned(item);
+            interimLabels = null; interimConflicts = []; lastCoverage = null;
+            saveNaming(line, [item, ...queue]);
             const nextFrame = anchorBoxesAt(video,time);
             boxes = normalizeBoxes(nextFrame?.boxes ?? [],detection.imageSize);
             removed += refreshPrompt(boxes,mirrorBoxes(rawDetection,nextFrame?.pts ?? time,line),detection,reference);
@@ -975,12 +1043,37 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           rejected.push(time);
           const replacement = await planPicks(1);
           if (!isCurrent()) return;
+          // 换掉的是大家照着认人的那一张：后面点过的编号对不上新的，留着时刻重新点（换之前问过）。
+          if (!reference) queue = queue.map((queued) => ({ ...queued, points: undefined }));
           queue.unshift(...replacement);
+          if (item.points) saveNaming();
+          continue;
+        }
+        if (answer === "back") {
+          const last = clicks[clicks.length - 1];
+          const before = visited.get(last.pts) ?? await reopen(last.pts);
+          if (!isCurrent()) return;
+          // 这一页点到一半的也留着，走回来还在。
+          queue.unshift({ ...item, imageUri, points: page.state.points, autoNumbered: false });
+          if (before) {
+            clicks.pop();
+            chosen.pop();
+            queue.unshift({ ...before, points: marksFromClick(last, expectedPeopleCount) });
+            countFirstPoints();
+            if (referenceTime === last.pts) { referenceTime = undefined; reference = null; }
+            // 前面的点名可能要改了：核对时算好的那一份不再是同一份输入。
+            checked = null;
+          } else {
+            Alert.alert(tx("上一个时刻的画面没取出来"), tx("点过的都还在，请再试一次。"));
+          }
+          saveNaming();
           continue;
         }
         // 第一次点名就有人"看不见"，而全片几乎没有同时出现这么多人的画面：多半是人数填多了，当场问。
+        // 退回第一次、没有再多标看不见的：上次已经问过了。
         const unseen = answer.filter((point) => point === null).length;
-        if (chosen.length === 0 && unseen > 0 && unseen < expectedPeopleCount) {
+        const unseenBefore = item.points?.filter((point) => point === null).length ?? 0;
+        if (chosen.length === 0 && unseen > unseenBefore && unseen < expectedPeopleCount) {
           const crowded = detection.frames.filter((frame) =>
             frame.detections.filter((item) => item.score >= 0.5).length >= expectedPeopleCount).length;
           if (crowded < detection.frames.length * 0.05) {
@@ -1000,11 +1093,16 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             }
           }
         }
+        const follow = !reference && item.points ? followFirstNaming(item.points, answer, boxes) : null;
+        if (follow) {
+          // 核对时认出来的编号也是旧的：挑时刻不再用它，选点原因里的「约几号」也不能写了。
+          interimLabels = null; interimConflicts = []; lastCoverage = null;
+          queue = queue.map(({ choice, points, ...queued }) => ({ ...queued, points: points && follow(points),
+            choice: { time: choice.time, reason: choice.reason && "dancers" in choice.reason ? undefined : choice.reason } }));
+        }
+        visited.set(time, { choice: item.choice, imageUri, autoNumbered: page.state.autoNumbered && page.history.length === 0 });
         chosen.push(time);
-        clicks.push({
-          pts: time,
-          points: answer.flatMap((point, index) => point ? [{ dancer: index + 1, x: point.x, y: point.y }] : []),
-        });
+        clicks.push(clickFromMarks(time, answer));
         answer.forEach((point, index) => { if (point && !firstPoints[index]) firstPoints[index] = point; });
         if (!reference && answer.some((point) => point)) {
           referenceTime = time;
@@ -1111,7 +1209,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       setLocalStatus("running");
       await pause(50);
       if (!isCurrent()) return;
-      // 点名只会往后加；镜子线一动 video 就换成新的。所以「同一份 video、同样多次点名」就是和核对时一模一样的输入，
+      // 退回去改前面的点名时 checked 已经清掉；镜子线一动 video 就换成新的。所以「同一份 video、同样多次点名」就是和核对时一模一样的输入，
       // 结果也一样（推断是纯计算），直接用，不让用户把同样的十几秒再等一遍。
       const reusable = checked && checked.video === video && checked.colourVideo === colourVideo && checked.namings === clicks.length
         ? checked.result : null;
@@ -1463,6 +1561,14 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     setAnchorNaming(null);
     naming.resolve("change");
   }, []);
+  const previousNaming = useCallback(() => {
+    const naming = namingRef.current;
+    if (!naming?.isCurrent() || naming.state.repair || naming.state.anchorIndex === 0 || Date.now() < wentBackAt.current + WENT_BACK_SETTLE_MS) return;
+    wentBackAt.current = Date.now();
+    namingRef.current = null;
+    setAnchorNaming(null);
+    naming.resolve("back");
+  }, []);
   const answerIdentityNotice = useCallback((proceed: boolean) => { noticeRef.current?.(proceed); }, []);
   // 对调可以撤销：记下每次对调之前和之后的结果，只有眼下的结果还是那次对调产出的才允许撤。
   /** 正在改号（对调、补点名、改镜子线）：同一时间只做一件，再点一次不理（审查 41-8）。 */
@@ -1635,7 +1741,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const imageUri = mirrorOnly ? null : await frameOf(boxesAt?.pts ?? at);
     const firstImage = mirrorOnly ? null : await frameOf(first.pts);
     if (!stillHere()) return { kind: "cancelled" };
-    const answer = mirrorOnly ? [] : await new Promise<Array<NativePosePoint | null> | "change" | null>((resolve) => {
+    const answer = mirrorOnly ? [] : await new Promise<NamingAnswer>((resolve) => {
       const points: AnchorNamingState["points"] = Array.from({ length: K }, () => undefined);
       const state: AnchorNamingState = {
         expectedPeople: K, anchorIndex: clicks.length, anchorCount: clicks.length + 1, time: at,
@@ -1668,7 +1774,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       setBusy(null);
     });
     updatePrompt.current = null;
-    if (!answer || answer === "change" || !stillHere()) return { kind: "cancelled" };
+    if (!Array.isArray(answer) || !stillHere()) return { kind: "cancelled" };
     const added = { pts: at, points: answer.flatMap((point, index) => point ? [{ dancer: index + 1, x: point.x, y: point.y }] : []) };
     // 推断要几秒：这期间复核页上又改了东西（删、对调、确认、存此刻），结果就不再套上去（审查 42-1）。
     const started = latestState.current;
@@ -1715,13 +1821,15 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const current = namingRef.current!;
     const state = current.state;
     const candidates = decorated(boxes,gray);
+    // 下面会清掉撤销的那几步：动过没有要在这里记下来。
+    const allSaved = state.allSaved && current.history.length === 0;
     const removed = state.points.filter(p => p && onlyMirrorHit(p,candidates)).length;
     const crowded = tooCrowdedToPrefill(data.frames,state.expectedPeople);
     const auto = !crowded && state.autoNumbered && current.history.length === 0 && boxes.length > 0 && boxes.length <= state.expectedPeople
       ? autoNumberBoxes(boxes,boxes.length) : null;
     const points = auto ? Array.from({length:state.expectedPeople}, (_,i)=>auto[i]) : crowded && state.autoNumbered && !current.history.length ? Array(state.expectedPeople).fill(undefined) : state.points.map(p => p && onlyMirrorHit(p,candidates) ? undefined : p);
     current.history = [];
-    current.state = {...state, points, boxes:decorated(boxes,gray), autoNumbered:!!auto, canUndo:false,
+    current.state = {...state, points, boxes:decorated(boxes,gray), autoNumbered:!!auto, canUndo:false, allSaved,
       ...(reference !== undefined ? {reference} : {}), problems:describeClickProblems(boxes,points)};
     setAnchorNaming(current.state);
     return removed;
@@ -1775,6 +1883,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const confirmNamings = useCallback(() => {
     const naming = namingRef.current;
     if (naming) {
+      if (naming.state.anchorIndex === 0 && Date.now() < wentBackAt.current + WENT_BACK_SETTLE_MS) return;
       if (!naming.isCurrent() || naming.state.points.some((point) => point === undefined) ||
         naming.state.problems.some((problem) => problem !== null)) return;
       namingRef.current = null;
@@ -1816,7 +1925,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const count = source?.identity?.clicks?.length ?? 0;
       return count > 0 && count < maxNamingsFor(source?.expectedPeople ?? 0);
     })(),
-    anchorNaming, identityNotice, answerIdentityNotice, skipNaming, selectDancer, clearNaming, changeAnchor, progress, stage,
+    anchorNaming, identityNotice, answerIdentityNotice, skipNaming, selectDancer, clearNaming, changeAnchor, previousNaming, progress, stage,
     peopleRequest, completion, interrupted, restart, hasDetectionCache, savedNamings: choreo.unfinishedNaming?.clicks.length ?? 0, scanLost: scanLost && !hasDetectionCache, namingHistoryLength, namingIndex,
     expectedPeople, typicalDetectedCount: mirrorTypicalCount ?? typicalDetectedCount, changeExpectedPeople,
     swapDancersFrom,

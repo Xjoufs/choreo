@@ -360,7 +360,7 @@ test('marking the floor from the people sheet has its own page and waits for a c
 });
 
 test('the floor-only page says what it is for and offers no way to start recognition again', () => {
-  const state = { videoStatus: 'loaded', videoInfo: { uri: 'file:///stage.mov', duration: 30, width: 1000, height: 1000 } };
+  const state = { videoStatus: 'loaded', videoInfo: { uri: 'file:///stage.mov', duration: 30, width: 1000, height: 1000 }, choreography: { formations: [] } };
   const h = harness(state);
   const step = h.load('src/components/workflow/VideoStep.tsx').default;
   const calls = [];

@@ -18,7 +18,7 @@ import { tx, txMark } from "../../i18n/tx";
 
 export type TrackingModeChoice = "auto" | "tracker" | "conservative";
 
-/** 窗口至少这么宽，底部按钮条才把「我自己摆队形」「返回队形」和主按钮排成一行。 */
+/** 窗口至少这么宽，底部按钮条才把「我自己摆队形 / 改队形」「返回队形」和主按钮排成一行。 */
 const WIDE_ACTIONS_MIN_WIDTH = 700;
 
 /** 分析入口「怎么跟人」三个选项的名字和说明。 */
@@ -28,17 +28,20 @@ export const TRACKING_MODE_TEXT: Record<TrackingModeChoice, { label: string; tex
   conservative: { label: txMark("保守"), text: txMark("人一靠近就断开，认错最少，但没编号的时段最多。") },
 };
 
+/** 作品里已经有队形时点下去是打开现有的，不是从头摆：按钮照这样叫（盲审第十轮 4.24）。 */
+const handworkLabel = (hasFormations: boolean) => hasFormations ? tx("改队形") : tx("我自己摆队形");
+
 /** 视频太短（文案见 docs/video-identity-import.md 2.2）。点完名后的预检不再拦，改在编排谱顶部提示。 */
 export type IdentityNoticeCard = { kind: "short-video"; durationSeconds: number };
 
-export function describeIdentityNotice(notice: IdentityNoticeCard): {
+export function describeIdentityNotice(notice: IdentityNoticeCard, hasFormations = false): {
   title: string; text: string; proceedLabel: string; declineLabel: string;
 } {
   return {
     title: tx("视频太短"),
     text: tx("这段视频不到 20 秒，只放得下一个点名时刻，识别后无法自查。直接自己摆队形更快：在舞台上摆出每个人。"),
     proceedLabel: tx("仍要识别"),
-    declineLabel: tx("我自己摆队形"),
+    declineLabel: handworkLabel(hasFormations),
   };
 }
 
@@ -53,6 +56,8 @@ export interface VideoStepProps {
   onPlaceNaming?: (point: StagePoint) => void;
   onUndoNaming?: () => void;
   onConfirmNamings?: () => void;
+  /** 回上一次点名去看、去改。 */
+  onPreviousNaming?: () => void;
   /** 第 3 次起这一页点完后就用已点的几次开始推断。 */
   onFinishNamingsEarly?: () => void;
   onCancelTargets?: () => void;
@@ -110,7 +115,7 @@ export interface VideoStepProps {
 
 export default function VideoStep({
   anchorNaming, onSkipNaming, onChangeAnchor, onClearNaming, onSelectDancer, identityNotice, onAnswerIdentityNotice,
-  onPlaceNaming, onUndoNaming, onConfirmNamings, onFinishNamingsEarly, onCancelTargets, expectedPeople = null, onChangePeople, mirror,
+  onPlaceNaming, onUndoNaming, onConfirmNamings, onPreviousNaming, onFinishNamingsEarly, onCancelTargets, expectedPeople = null, onChangePeople, mirror,
   analysisError,
   calibrationMode,
   calibrationPoints,
@@ -143,6 +148,7 @@ export default function VideoStep({
       !state.videoInfo.uri.startsWith("mock://"),
   );
   const hasCalibration = state.calibration?.calibrated === true;
+  const hasFormations = state.choreography.formations.length > 0;
   const hasVideoError = state.videoStatus === "error";
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const { width: windowWidth } = useWindowDimensions();
@@ -167,6 +173,7 @@ export default function VideoStep({
         onClear={onClearNaming}
         onSelectDancer={onSelectDancer}
         onConfirm={onConfirmNamings}
+        onPrevious={onPreviousNaming}
         onFinishEarly={onFinishNamingsEarly}
         onCancel={onCancelTargets}
         expectedPeople={expectedPeople}
@@ -178,7 +185,7 @@ export default function VideoStep({
   }
 
   if (identityNotice && onAnswerIdentityNotice) {
-    const copy = describeIdentityNotice(identityNotice);
+    const copy = describeIdentityNotice(identityNotice, hasFormations);
     return (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View accessibilityRole="alert" style={styles.noticeCard}>
@@ -252,12 +259,12 @@ export default function VideoStep({
   const manualButton = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={tx("我自己摆队形")}
+      accessibilityLabel={handworkLabel(hasFormations)}
       style={({ pressed }) => [styles.manualButton, wideActions && styles.barSecondary, pressed && styles.pressed]}
       onPress={onCreateManually}
     >
-      <Feather name="plus" size={18} color={STUDIO_COLORS.accent} />
-      <Text style={styles.manualButtonText}>{tx("我自己摆队形")}</Text>
+      <Feather name={hasFormations ? "edit-3" : "plus"} size={18} color={STUDIO_COLORS.accent} />
+      <Text style={styles.manualButtonText}>{handworkLabel(hasFormations)}</Text>
     </Pressable>
   );
 

@@ -85,6 +85,44 @@ test("点「重新识别」过来停在视频页上：返回回一览，并把�
   assert.ok(find(page.comeBack(), (node) => node.type === "ReviewStep"));
 });
 
+// 盲审第十轮 4.19：从检查编号页点「视频与识别」看一眼，返回直接到了一览，核对到一半的位置丢了。
+test("从检查编号页进视频页：返回回检查编号页，停在原来的队形和时刻；再返回才回一览", async () => {
+  for (const back of ["返回上一页", "返回队形"]) {
+    const page = openProject();
+    const step = (type) => find(page.look(), (node) => node.type === type);
+    page.origin.setReviewOrigin("overview");
+    page.comeBack();
+    Object.assign(page.h.editor, { currentTime: 12.4 });
+    step("ReviewStep").props.onPrepareVideo("b");
+    // 在视频页上把视频拖到了别处。
+    Object.assign(page.h.editor, { currentTime: 30, isPlaying: true });
+    if (back === "返回队形") step("VideoStep").props.onReviewFormations();
+    else labelled(page.look(), back).props.onPress();
+    await settle();
+    assert.deepEqual(page.h.routes, [], `${back}：没有去一览`);
+    assert.equal(step("VideoStep"), null);
+    assert.equal(step("ReviewStep").props.startAt, "b");
+    assert.deepEqual([page.h.editor.currentTime, page.h.editor.isPlaying], [12.4, false]);
+    labelled(page.look(), "返回上一页").props.onPress();
+    await settle();
+    assert.equal(page.h.routes.at(-1).pathname, "/formation-sync", "检查编号页是从一览来的");
+  }
+});
+
+test("视频页上点「改队形」，改完返回回视频页，不跳到别的页", async () => {
+  const page = openProject();
+  const step = (type) => find(page.look(), (node) => node.type === type);
+  step("ReviewStep").props.onPrepareVideo("a");
+  step("VideoStep").props.onCreateManually();
+  assert.equal(page.h.routes.at(-1).pathname, "/formation/[formationId]");
+  assert.ok(find(page.comeBack(), (node) => node.type === "VideoStep"));
+  labelled(page.look(), "返回上一页").props.onPress();
+  await settle();
+  assert.equal(step("ReviewStep").props.startAt, "a");
+  assert.equal(page.h.routes.length, 1, "没有离开作品");
+  assert.ok(labelled(page.look(), "返回首页"), "检查编号页不是从一览来的，再返回才是作品库");
+});
+
 // 手工作品从「更多 → 导入视频」过来：还没有视频，步骤条却写着「视频 ✓ 识别 ✓」。
 test("自己摆的队形不算走过前两步：手工作品来导入视频，步骤条从第 1 步开始；识别过的作品回到视频页，不显示步骤条", () => {
   const step = (formations, video) => {
