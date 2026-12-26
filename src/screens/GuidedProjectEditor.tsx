@@ -506,7 +506,7 @@ export default function GuidedProjectEditor() {
     else choreoDispatch({ type: "ADD_FORMATION", payload: plan.formation });
     // 没加在视频停的那一刻，或者前一个队形定好的结束时间提前了：当场说清加到了哪、动了谁。
     const effect = addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, ranges), holds, duration, plan.formation.formationId);
-    if (plan.after || effect.neighbours.length > 0) {
+    if (plan.after || effect.neighbours.some((change) => !change.estimated)) {
       const source = nearestInTime(formations, plan.formation.videoTime)!;
       Alert.alert(tx("已添加队形"), addedFormationText(plan, effect, displayFormationName, displayFormationNameIn(source, formations)));
     }

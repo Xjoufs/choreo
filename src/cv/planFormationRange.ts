@@ -10,8 +10,8 @@ import { buildFormationTimeline, endMakingWay, formationRangeProblem, keptUntil,
 /** 页面上按 0.1 秒显示：变得比这还少，看起来就是没变。 */
 const SHOWN_STEP_SECONDS = 0.1;
 
-/** 一个队形的起止跟着变了：现在从 start 到 end，两头里哪一头变了。index 是它现在排第几（从 1 起）。 */
-interface NeighbourRangeChange { name: string; index: number; start: number; end: number; startChanged: boolean; endChanged: boolean }
+/** 一个队形的起止跟着变了：现在从 start 到 end，两头里哪一头变了。index 是它现在排第几（从 1 起）；estimated：它原来的结束只是推算的，不是定好的。 */
+interface NeighbourRangeChange { name: string; index: number; start: number; end: number; startChanged: boolean; endChanged: boolean; estimated: boolean }
 
 /** 改了、加了一个队形以后的时间线上：它自己占的那一段，它后面的那个队形，和起止跟着变了的别的队形。 */
 export interface TimeEffect {
@@ -32,7 +32,7 @@ function timeEffect(before: readonly TimelineBlock[], after: readonly TimelineBl
     const startChanged = differs(block.start, was.start);
     const endChanged = differs(block.end, was.end);
     return startChanged || endChanged
-      ? [{ name: block.name, index: block.index, start: block.start, end: block.end, startChanged, endChanged }] : [];
+      ? [{ name: block.name, index: block.index, start: block.start, end: block.end, startChanged, endChanged, estimated: was.estimated === true }] : [];
   });
   return { own: after[at], next: after[at + 1] ?? null, neighbours };
 }
