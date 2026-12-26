@@ -627,7 +627,7 @@ test("viewer and editor share a dark stage with one explicit dancer palette", ()
   const backdrop = read("src/components/FormationStageBackdrop.tsx");
 
   assert.match(viewer, /<FormationStageBackdrop plain=\{compact\} frontGap=\{frontGap\}[^>]*\/>/);
-  assert.match(editor, /<FormationStageBackdrop workspace grid=\{grid\}\s*\/>/);
+  assert.match(editor, /<FormationStageBackdrop workspace grid=\{!gridHidden\}\s*\/>/);
   assert.doesNotMatch(viewer, /DANCER_COLORS|getDancerColor|#fbfcfc/i);
   assert.match(marker, /dancerDisplayColor\(dancer\)/);
   // 地面只画线；「舞台后方 / 观众」用普通文字写在舞台上（12 号字起），颜色只从 STAGE_COLORS 取。
@@ -645,7 +645,7 @@ test("dancer tap selects before optional name or color editing", () => {
 
   assert.ok(releaseStart >= 0 && terminateStart > releaseStart);
   assert.doesNotMatch(release, /setEditingDancerId/);
-  assert.match(source, /const DANCER_COLOR_PALETTE = \[/);
+  assert.match(source, /DANCER_COLOR_PALETTE\.map/);
   assert.match(source, /accessibilityLabel=\{tx\("设置舞者颜色/);
   assert.match(source, /onPress=\{\(\) => setDancerColor\(selectedDancer\.id, color\)\}/);
   assert.match(source, /minHeight:\s*44/);

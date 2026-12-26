@@ -1,6 +1,7 @@
 // 队形编辑页界面测试共用的宿主：执行真实的 FormationEditor / FormationEditorScreen、hook 和 reducer，
 // 只把 React 调度、原生控件、路由和播放器状态换成替身。
 // 选项：liveEditor（播放器状态可读可写）、extendedRouter（路由带 dismissTo / back / canGoBack）、
+// storage（本机记的开关，键到字符串；几个宿主传同一个就是同一台手机）、
 // before（加载组件之前先派发动作，也能先加载别的模块）。所有派给播放器的动作都记在 editorActions 里。
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -16,7 +17,7 @@ const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || path.resolve(proc
 
 // Run the production component, hook and reducer. Only React scheduling and
 // native/DOM host surfaces are substituted; no gesture or history logic is mocked.
-export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, entry = null, mirrored = false, rawView = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, undoEnabled, stageNotices, windowSize = { width: 390, height: 844 }, project = {} } = {}) {
+export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, entry = null, mirrored = false, rawView = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, undoEnabled, stageNotices, projectId = "p1", storage = new Map(), windowSize = { width: 390, height: 844 }, project = {} } = {}) {
   let cursor = 0;
   const slots = [];
   let effects = [];
@@ -32,6 +33,8 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   const routes = []; const editorActions = []; const editorState = { currentTime: 0, isPlaying: false };
   let routeId = "f1";
   let focusCallback = null;
+  /** 页面这会儿拦着离开时的回调（usePreventRemove）；没拦就是 null。 */
+  let leaveGuard = null;
   let lateRouteId = null;
   const timers = new Map();
   /** 每次 setTimeout 要等多久。 */
@@ -97,8 +100,10 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
       Alert: { alert: (...args) => alerts.push(args) },
     },
     "@expo/vector-icons": { Feather: "Feather", MaterialCommunityIcons: "MaterialCommunityIcons" },
+    "@react-native-async-storage/async-storage": { __esModule: true, default: { getItem: async (key) => storage.get(key) ?? null, setItem: async (key, value) => { storage.set(key, value); } } },
     "expo-haptics": { async selectionAsync() { haptics.push("selection"); if (hapticError) throw hapticError; }, async impactAsync() { haptics.push("impact"); }, ImpactFeedbackStyle: { Light: "light" } },
     "expo-router": { useLocalSearchParams: () => ({ formationId: routeId, ...(entry ? { entry } : {}) }),
+      usePreventRemove(prevent, callback) { leaveGuard = prevent ? callback : null; return () => { leaveGuard = null; }; },
       // 回到这一页时做的事：测试里挂载算一次，再要就调 focus()。
       useFocusEffect: (callback) => { focusCallback = callback; react.useEffect(() => callback(), [callback]); }, router: { push(value) { routes.push({ push: value }); }, ...(extendedRouter ? { dismissTo(value) { routes.push({ dismissTo: value }); }, back() { routes.push({ back: true }); }, canGoBack: () => true } : {}), replace(value) { routes.push(value); if (value.params) routeId = value.params.formationId; },
       // 换队形是原地换（只改这一页的参数）。记成和以前一样的样子，断言不用分两种写。
@@ -112,8 +117,11 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
           return { useEditor: () => ({ state: editorState, dispatch: send }), useEditorDispatch: () => send, useEditorStateRef: () => ({ current: editorState }) }; })()
       : { useEditor: () => ({ dispatch: (action) => { editorActions.push(action); } }), useEditorDispatch: () => (action) => { editorActions.push(action); }, useEditorStateRef: () => ({ current: { currentTime: 0, isPlaying: false } }) },
     useMirrorView: { useMirrorView: () => [mirrored, () => {}] },
-    // 「怎么看」的开关存在本机里；这一页只读「原始站位」。
-    useProjectViewFlag: { useProjectViewFlag: (flag) => [flag === "raw" && rawView, () => {}, true] },
+    // 「怎么看」的开关存在本机里（storage）。只有「原始站位」由 rawView 直接给：它是别的页面开的，进来时已经读到了。
+    get useProjectViewFlag() {
+      const real = load("src/hooks/useProjectViewFlag.ts");
+      return { ...real, useProjectViewFlag: (flag, projectId) => flag === "raw" ? [rawView, () => {}, true] : real.useProjectViewFlag(flag, projectId) };
+    },
     useProjectFileActions: { useProjectFileActions: () => ({ save: async () => {}, saveStatus: "saved" }) },
     Header: { __esModule: true, default: "Header" },
     VideoPanel: { __esModule: true, default: "VideoPanel" },
@@ -160,7 +168,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   const component = load(screen ? "src/screens/FormationEditorScreen.tsx" : "src/components/FormationEditor.tsx").default;
   function render() {
     cursor = 0; effects = [];
-    tree = component({ showToolbar: false, showFooter: false, workspace, onUndo, onRedo, onNotice, undoEnabled, stageNotices, mirrored, onStageRowBusy: (busy) => { rowBusy.push(busy); } });
+    tree = component({ showToolbar: false, showFooter: false, workspace, projectId, onUndo, onRedo, onNotice, undoEnabled, stageNotices, mirrored, onStageRowBusy: (busy) => { rowBusy.push(busy); } });
     effects.forEach(({ slot }) => slot.cleanup?.());
     effects.forEach(({ slot, callback }) => { slot.cleanup = callback(); });
     return tree;
@@ -191,9 +199,12 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
       } };
     },
     waits,
+    /** 正在等的计时器走一次，回调里再排的留到下一次：一次就是「按着又过了一拍」。 */
     flushLongPress() { const callbacks = [...timers.values()]; timers.clear(); callbacks.forEach((callback) => callback()); },
     /** 盖在上面的页收掉、回到这一页。 */
     focus() { focusCallback?.(); },
+    /** 安卓返回键、右滑返回：不经过页面上的返回按钮；页面没拦就走了。 */
+    systemBack() { const go = () => routes.push({ back: true }); if (leaveGuard) leaveGuard({ repeat: go }); else go(); },
     unmount() { slots.forEach((slot) => slot?.cleanup?.()); },
     /** 离开这一页再进来：清理跑一遍，页面自己的状态从头来；模块里记的东西（编辑会话）和作品数据都还在。 */
     remount() { slots.forEach((slot) => slot?.cleanup?.()); slots.length = 0; timers.clear(); return render(); },

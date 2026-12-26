@@ -1,6 +1,33 @@
+import { STAGE_COLORS } from "../constants/theme";
+import { txMark } from "../i18n/tx";
 import type { Formation, FormationDancer } from "../types/formation";
 
-export const DEFAULT_DANCER_COLOR = "#2F80ED";
+/**
+ * 没设过颜色的人用的蓝，和视频上的编号牌同一个蓝：白字压在上面 4.9:1。
+ * 以前是 FORMER_BLUE，白字只有 3.9:1（盲审第十轮 2.21）。
+ */
+export const DEFAULT_DANCER_COLOR = "#1F6FD6";
+/** 以前的蓝。在颜色面板里点过「蓝」的作品还存着它：画的时候当现在的蓝，同一支舞里不会有两种蓝。 */
+const FORMER_BLUE = "#2F80ED";
+
+/**
+ * 颜色面板上能选的十种。七个人也分得过来（盲审第十轮 2.22：以前六种，总有两个人撞色）。
+ * 挑的时候每两种之间、和台面、「待确认 / 位置没把握」的黄圈、出错的红都分得开（tests/dancerAppearance.test.ts 算过）；
+ * 所以没有黄、橙、大红：以前那三种和黄圈、报错的红几乎是同一个颜色。存着它们的作品照旧画。
+ * 粉、绿、紫和走位线的调色板用同一个值：有人选了，routeColorPicker 就不会再把它分给别人。
+ */
+export const DANCER_COLOR_PALETTE: ReadonlyArray<{ color: string; name: string }> = [
+  { color: DEFAULT_DANCER_COLOR, name: txMark("蓝色") },
+  { color: "#8FD3FF", name: txMark("天蓝色") },
+  { color: "#00A6A6", name: txMark("青色") },
+  { color: "#1E7F4F", name: txMark("深绿色") },
+  { color: "#4CD07D", name: txMark("绿色") },
+  { color: "#C9E265", name: txMark("黄绿色") },
+  { color: "#8F5A33", name: txMark("棕色") },
+  { color: "#FF6FB1", name: txMark("粉色") },
+  { color: "#A9359C", name: txMark("紫红色") },
+  { color: "#A77BFF", name: txMark("紫色") },
+];
 
 export function normalizeDancerColor(color: unknown): string | null {
   return typeof color === "string" && /^#[0-9A-Fa-f]{6}$/.test(color)
@@ -11,9 +38,41 @@ export function normalizeDancerColor(color: unknown): string | null {
 /** 没认出来的人（"?"位）的圆点颜色：灰色，不用任何舞者的颜色（cards-snap 设计稿第三节）。 */
 export const UNIDENTIFIED_DANCER_COLOR = "#6B7280";
 
+/** 人给他选过的颜色；没选过（或存的不是颜色）是 null。 */
+function chosenColor(dancer: Pick<FormationDancer, "color">): string | null {
+  const color = normalizeDancerColor(dancer.color);
+  return color === FORMER_BLUE ? DEFAULT_DANCER_COLOR : color;
+}
+
 export function dancerDisplayColor(dancer: FormationDancer): string {
   if (dancer.unidentified) return UNIDENTIFIED_DANCER_COLOR;
-  return normalizeDancerColor(dancer.color) ?? DEFAULT_DANCER_COLOR;
+  return chosenColor(dancer) ?? DEFAULT_DANCER_COLOR;
+}
+
+/** 普通字号的文字至少要这么大的对比（WCAG AA，docs/design-system.md）。 */
+const READABLE_CONTRAST = 4.5;
+
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const value = parseInt(hex.slice(at, at + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/**
+ * 压在圆点上的编号用白字还是深色字：白字看得清就用白的，不然用深的。凡是把编号写在舞者颜色上的地方都用它
+ *（盲审第十轮 2.21：黄色圆点上写白字，隔一米认不出是几号）。fill 是六位的颜色（dancerDisplayColor 的结果）。
+ */
+export function dancerInkColor(fill: string): string {
+  const { markerText: white, markerHalo: dark } = STAGE_COLORS;
+  const onWhite = contrast(fill, white);
+  return onWhite >= READABLE_CONTRAST || onWhite >= contrast(fill, dark) ? white : dark;
 }
 
 /**
@@ -33,14 +92,14 @@ export function routeColorPicker(allDancers: Iterable<Pick<FormationDancer, "col
   const used = new Set<string>();
   for (const dancer of allDancers) {
     if (dancer.unidentified) continue;
-    const color = normalizeDancerColor(dancer.color);
+    const color = chosenColor(dancer);
     if (color) used.add(color);
   }
   const free = ROUTE_COLOR_PALETTE.filter((color) => !used.has(color));
   const choices: readonly string[] = free.length > 0 ? free : ROUTE_COLOR_PALETTE;
   return (dancer) => {
     if (dancer.unidentified) return UNIDENTIFIED_DANCER_COLOR;
-    const own = normalizeDancerColor(dancer.color);
+    const own = chosenColor(dancer);
     if (own) return own;
     const id = Number.isFinite(dancer.id) ? Math.round(dancer.id) : 0;
     const index = (((id - 1) % choices.length) + choices.length) % choices.length;
@@ -56,7 +115,7 @@ export function routeColorKey(allDancers: Iterable<Pick<FormationDancer, "color"
   const used = new Set<string>();
   for (const dancer of allDancers) {
     if (dancer.unidentified) continue;
-    const color = normalizeDancerColor(dancer.color);
+    const color = chosenColor(dancer);
     if (color) used.add(color);
   }
   return [...used].sort().join(",");

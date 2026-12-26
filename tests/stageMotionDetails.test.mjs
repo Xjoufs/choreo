@@ -312,7 +312,7 @@ test("the corner chip calls people by the name they were given; when it does not
   assert.equal(chipOf("4").text, "只看 4 号 ×");
   assert.equal(chipOf("大伟").text, "只看 大伟 ×");
   assert.equal(chipOf("JK").text, "只看 JK ×", "a short name written inside the dot is a name too");
-  assert.equal(chipOf("大伟").spoken, "只看 4 号 大伟 的走位线，点一下恢复全部", "spoken with the number, which is what is written in the dot");
+  assert.equal(chipOf("大伟").spoken, "只看 4 号 大伟的走位线，点一下恢复全部", "spoken with the number, which is what is written in the dot");
   const long = chipOf("亚历山德拉欧文斯", 200);
   assert.equal(long.text, "只看 4 号 亚历山德拉欧文斯 ×");
   assert.deepEqual(long.shrinks, [1, 0], "the end of the name gives way, never the ×");

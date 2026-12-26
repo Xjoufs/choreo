@@ -1696,12 +1696,12 @@ test("overview: only the chosen button is filled; the others are outlined in the
   let tree = openOverview(h);
   assert.ok(everyone(tree).backgroundColor);
   assert.deepEqual([dot(tree, 1).backgroundColor, dot(tree, 2).backgroundColor], [undefined, undefined], "「全部」 is the only filled one");
-  assert.deepEqual([dot(tree, 1).borderColor, dot(tree, 2).borderColor], ["#2F80ED", "#F2C94C"]);
+  assert.deepEqual([dot(tree, 1).borderColor, dot(tree, 2).borderColor], ["#1F6FD6", "#F2C94C"]);
   find(tree, (node) => node.props?.testID === "score-cast-2").props.onPress();
   tree = h.render();
   assert.equal(everyone(tree).backgroundColor, undefined);
   assert.equal(dot(tree, 2).backgroundColor, "#F2C94C", "filled with his own colour, like his dot on the cards");
-  assert.deepEqual([dot(tree, 1).backgroundColor, dot(tree, 1).borderColor], [undefined, "#2F80ED"], "the others keep their colour too");
+  assert.deepEqual([dot(tree, 1).backgroundColor, dot(tree, 1).borderColor], [undefined, "#1F6FD6"], "the others keep their colour too");
 });
 
 // 第八轮推送前的复查：名字是一两个字母或数字时，圆点里写的是名字。视频上写编号的话两边对不上，「5 号的走位」说的还是另一个人。

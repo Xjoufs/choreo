@@ -54,24 +54,29 @@ test("手指按在眼前的那个人上，往右拖就往右走；存下来的�
 test("一点没挪、或只前后挪：左右那个数还是存着的那个，不多出一步撤销", () => {
   const h = open();
   press(h, "舞者"); press(h, "全选"); press(h, "位置");
-  press(h, "向下微调 0.5");
+  press(h, "往前半格");
   assert.deepEqual(stored(h).map(([, x]) => x), THREE.map((d) => d.x));
   assert.equal(h.state.formationEditHistoryPast.length, 1);
   const one = open({ dancers: [person(1, 100, 100)] });
   tap(one, 0, 100);
-  press(one, "位置"); press(one, "向左微调 0.5"); press(one, "向下微调 0.5");
+  press(one, "位置");
+  for (const label of ["往左半格", "往前半格"]) {
+    const button = one.nodes().find((n) => n.props.accessibilityLabel === label);
+    assert.equal(button.props.disabled, true, `${label}：已经在边上，变暗，点了没反应`);
+    button.props.onPress(); one.render();
+  }
   assert.deepEqual(stored(one), [[1, 100, 100]], "眼前已经贴着左边和前边");
   assert.equal(one.state.formationEditHistoryPast.length, 0);
 });
 
-test("微调和坐标：点「向右」就往眼前的右边走，写的数字和看见的一致", () => {
+test("微调和站位说明：点「往右」就往眼前的右边走，写的左右和看见的一致", () => {
   const h = open();
   tap(h, 80, 40); press(h, "位置");
-  const reading = () => texts(h).find((text) => text.startsWith("X "));
-  assert.equal(reading(), "X 80.00 · Y 40.00");
-  press(h, "向右微调 0.5");
-  assert.equal(reading(), "X 80.50 · Y 40.00");
-  assert.deepEqual(stored(h)[0], [1, 19.5, 40]);
+  const reading = () => texts(h).find((text) => text.startsWith("中线"));
+  assert.equal(reading(), "中线右边 3 格\n离前沿 6 格");
+  press(h, "往右半格");
+  assert.equal(reading(), "中线右边 3.5 格\n离前沿 6 格");
+  assert.deepEqual(stored(h)[0], [1, 15, 40]);
 });
 
 test("吸附：落到的是眼前的格线；点舞台放人、笔悬停也在手指底下", () => {
@@ -125,6 +130,13 @@ test("上一队形和原始站位的淡影也在眼前的那一边", () => {
   h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f2" }); h.render(); h.render();
   press(h, "幽灵舞者"); press(h, "显示上一队形");
   assert.deepEqual(inside(h, "formation-ghost-layer").filter((n) => n.type === "DancerMarker").map((n) => Math.round(n.props.dancer.x)), [80, 60, 30]);
+  // 细线从淡的那个连到现在的他（盲审第十轮 3.19）：这个队形里没有的 2 号、3 号没有线。拖着他走，线的那一头跟着。
+  const lines = () => inside(h, "formation-ghost-layer").filter((n) => n.type === "Line").map(({ props }) => [props.x1, props.y1, props.x2, props.y2].map(Math.round));
+  assert.deepEqual(lines(), [[80, 40, 30, 70]]);
+  h.handlers.onPanResponderGrant(h.point(30, 70)); h.render();
+  h.handlers.onPanResponderMove(h.point(50, 80), {}); h.render();
+  assert.deepEqual(lines(), [[80, 40, 50, 80]]);
+  h.handlers.onPanResponderRelease(h.point(50, 80)); h.render(); press(h, "撤销");
   press(h, "显示原始站位");
   assert.deepEqual(inside(h, "formation-raw-ghost-layer").filter((n) => n.type === "DancerMarker").map((n) => n.props.dancer.x), [35]);
 });

@@ -12,6 +12,16 @@ export const DOT_LABEL_RATIO = 1.2;
 const MIN_DOT_RADIUS_PT = 10;
 /** 编辑页的画布更大，圆点画小一些，再按舞台实际大小放大（workspaceMarkerScale）。 */
 export const WORKSPACE_DOT_RADIUS = 2.3;
+/** 编辑页圆点外面那圈光晕的半径。 */
+export const WORKSPACE_HALO_RADIUS = 3;
+/**
+ * 编辑页：站在舞台最边上的人，圆点只在画的时候往里收到整个露出来，位置数据不变。以前圆点有一半画在舞台框外面被切掉。
+ * value 是舞台坐标，scale 是圆点放大的倍数。
+ */
+export function workspaceMarkAt(value: number, scale: number): number {
+  const edge = WORKSPACE_HALO_RADIUS * scale;
+  return Math.min(100 - edge, Math.max(edge, value));
+}
 /** 「前后位置没把握」的虚线圈半径是圆点半径的这么多倍。 */
 export const UNCERTAIN_RING_RATIO = 1.75;
 /** 小图（首页项目卡）：只画圆点，不写编号。 */

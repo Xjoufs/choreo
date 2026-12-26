@@ -3,8 +3,8 @@ import { Circle, G, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
 import { STAGE_COLORS } from "../constants/theme";
-import { dancerDisplayColor, dancerMarkerLabel } from "../utils/dancerAppearance";
-import { COMPACT_DOT_RADIUS, DOT_LABEL_RATIO, DOT_RADIUS, UNCERTAIN_RING_RATIO, WORKSPACE_DOT_RADIUS } from "./stageMarks";
+import { dancerDisplayColor, dancerInkColor, dancerMarkerLabel } from "../utils/dancerAppearance";
+import { COMPACT_DOT_RADIUS, DOT_LABEL_RATIO, DOT_RADIUS, UNCERTAIN_RING_RATIO, WORKSPACE_DOT_RADIUS, WORKSPACE_HALO_RADIUS, workspaceMarkAt } from "./stageMarks";
 
 /* ─── Props ────────────────────────────────────────────── */
 
@@ -16,6 +16,11 @@ interface DancerMarkerProps {
   scale?: number;
   /** 小图：只画圆点，不写编号和名字。 */
   compact?: boolean;
+  /**
+   * 淡色的参考（上一队形、原始站位）：只写圆点里的编号，不写圆点下面的名字。
+   * 他多半就站在现在这个位置旁边，两份名字叠成「佳佳佳佳大伟」，一个也读不出来（盲审第十轮 3.19）。
+   */
+  reference?: boolean;
 }
 
 /**
@@ -27,18 +32,14 @@ interface DancerMarkerProps {
  * memo：拖动时 FormationEditor 每帧重渲染，只有被拖动的舞者拿到新的 dancer
  * 对象，其余舞者的 props 引用不变，整段 SVG 子树可以跳过。
  */
-function DancerMarker({ dancer, isSelected, workspace = false, scale = 1, compact = false }: DancerMarkerProps) {
+function DancerMarker({ dancer, isSelected, workspace = false, scale = 1, compact = false, reference = false }: DancerMarkerProps) {
   const fill = dancerDisplayColor(dancer);
   const stroke = isSelected ? STAGE_COLORS.markerText : workspace ? fill : STAGE_COLORS.markerOutline;
   const baseR = workspace ? WORKSPACE_DOT_RADIUS : DOT_RADIUS;
   const r = workspace ? baseR : isSelected ? 5 : baseR;
   const fontSize = workspace ? 2.1 : r * DOT_LABEL_RATIO;
   const label = dancerMarkerLabel(dancer);
-  // 编辑页：站在舞台最边上的人，圆点只在画的时候往里收到整个露出来（最多挪一个圆点半径），
-  // 位置数据不变。以前圆点有一半画在舞台框外面被切掉。
-  const edge = workspace ? 3 * scale : 0;
-  const at = (value: number) => edge > 0 ? Math.min(100 - edge, Math.max(edge, value)) : value;
-  const shown = workspace && (at(dancer.x) !== dancer.x || at(dancer.y) !== dancer.y) ? { ...dancer, x: at(dancer.x), y: at(dancer.y) } : dancer;
+  const shown = workspace ? { x: workspaceMarkAt(dancer.x, scale), y: workspaceMarkAt(dancer.y, scale) } : dancer;
   const captionSize = workspace ? 1.8 : 3.2;
   const captionY = shown.y + r + captionSize * 1.05;
 
@@ -50,7 +51,7 @@ function DancerMarker({ dancer, isSelected, workspace = false, scale = 1, compac
         <Circle
           cx={shown.x}
           cy={shown.y}
-          r={workspace ? (isSelected ? 3.4 : 3) : 8}
+          r={workspace ? (isSelected ? 3.4 : WORKSPACE_HALO_RADIUS) : 8}
           fill={fill}
           opacity={0.22}
         />
@@ -93,13 +94,13 @@ function DancerMarker({ dancer, isSelected, workspace = false, scale = 1, compac
         x={shown.x}
         y={shown.y + (workspace ? 0.75 : fontSize * 0.36)}
         fontSize={fontSize}
-        fill={STAGE_COLORS.markerText}
+        fill={dancerInkColor(fill)}
         textAnchor="middle"
         fontWeight="bold"
       >
         {label.inside}
       </SvgText>
-      {label.below ? <>
+      {label.below && !reference ? <>
         {/* 名字写在圆点下面：先描一圈深色边再填白字，压在网格线或别的圆点上也读得出。 */}
         <SvgText x={shown.x} y={captionY} fontSize={captionSize} textAnchor="middle" fontWeight="bold"
           fill={STAGE_COLORS.markerHalo} stroke={STAGE_COLORS.markerHalo} strokeWidth={captionSize * 0.28} strokeLinejoin="round">{label.below}</SvgText>
