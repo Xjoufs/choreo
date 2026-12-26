@@ -449,6 +449,12 @@ export default function FormationEditorScreen() {
       : tx("最早只能从 {0} 开始：前一个队形是 {1} 开始的。", clockLabel(found.limit), clockLabel(found.previousStart)) };
     // 开始就填到了下一个队形开始之后：错的是开始，不是没动过的结束（盲审第九轮 1.11）。
     if (found.kind === "after-next" && start >= found.limit - 1e-6) return { field: "start", text: tx("开始（{0}）太晚了：下一个队形 {1} 就开始了。", clockLabel(start), clockLabel(found.limit)) };
+    // 盖过了整个后一个：是想排到它后面去，真正挡住的是再后面那个（盲审第十轮复查：副歌填 0:36–0:56，挡着的是 0:52 的最后副歌）。
+    const beyond = timeline[currentIndex + 2];
+    if (found.kind === "after-next" && beyond && end > beyond.start && planOrderSwap(formations, choreo.autoAnalysis?.segments, videoDuration,
+      { formationId: currentFormation.formationId, startTime: start, endTime: beyond.start })) {
+      return { field: "end", text: tx("最晚只能到 {0}：“{1}”从那时开始。", clockLabel(beyond.start), formationShortName(beyond.name, beyond.index)) };
+    }
     if (found.kind === "after-next") return { field: "end", text: tx("最晚只能到 {0}：下一个队形从那时开始。", clockLabel(found.limit)) };
     return { field: "start", text: tx("没看懂这个时间。可以填 2:14（分:秒），也可以填 134.5（秒）。") };
   };

@@ -140,7 +140,8 @@ export function planOrderSwap(
   const own = timeline[index];
   const earlier = startTime < own.start;
   const other = timeline[earlier ? index - 1 : index + 1];
-  if (!other?.byHand || (earlier ? startTime > other.start + 1e-6 : startTime < other.start - 1e-6 && endTime < wholeEnd(other) - 1e-6)) return null;
+  // 往后排：盖过了它在页面上写着的那一段就算，不必盖到让给走位之前的结束（盲审第十轮复查：页面写 0:51，照着填 0:51 却不问）。
+  if (!other?.byHand || (earlier ? startTime > other.start + 1e-6 : startTime < other.start - 1e-6 && endTime < other.end - 1e-6)) return null;
   const length = wholeEnd(other) - other.start;
   // 两个原来占着的那一段，对调完还是从头站到尾：往前排时另一个顶到这一段的末尾，往后排时顶到开头。起止没定过的就站到空出来的地方。
   const start = earlier ? Math.max(endTime, other.estimated ? own.start : wholeEnd(own) - length) : Math.min(own.start, startTime - length);

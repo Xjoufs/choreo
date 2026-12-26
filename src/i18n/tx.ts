@@ -21,8 +21,20 @@ export function getTxLocale(): TxLocale {
   return current;
 }
 
+/**
+ * 原文里占位后面接着汉字的空格是给数字和字母留的（「队形 3 跟着改到」）。换进来的以汉字结尾时去掉它，前面那个空格也一样：
+ * 自己起的名字以前写成「副歌 跟着改到」（盲审第十轮复查）。只有前面有空格的不动：「只看 2 号 小明」「打开项目 未命名编舞」是特意隔开的。
+ */
+function withoutGapsAfterHan(zh: string, values: ReadonlyArray<string | number>): string {
+  const han = /[\u4e00-\u9fff]/;
+  return zh.replace(/( ?)\{(\d+)\} (?=[\u4e00-\u9fff])/g, (whole, lead, index) => {
+    const value = String(values[Number(index)] ?? "");
+    return han.test(value.slice(-1)) ? `${han.test(value[0]) ? "" : lead}{${index}}` : whole;
+  });
+}
+
 export function tx(zh: string, ...values: Array<string | number>): string {
-  const template = current === "en" ? EN[zh] ?? zh : zh;
+  const template = current === "en" ? EN[zh] ?? zh : withoutGapsAfterHan(zh, values);
   if (values.length === 0) return template;
   return template.replace(/\{(\d+)(?:\|([^|{}]*)\|([^{}]*))?\}/g, (whole, index, one, other) => {
     const value = values[Number(index)];

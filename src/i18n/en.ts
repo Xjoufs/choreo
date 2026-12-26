@@ -614,6 +614,7 @@ export const EN: Record<string, string> = {
   "最早只能从 {0} 开始：前一个队形是 {1} 开始的。": "It can start at {0} at the earliest: the previous formation starts at {1}.",
   "“{0}”的结束填的是 {1}（最后 {2} 秒留给走位）。想更早开始，先把它的结束改早。": "“{0}” was set to end at {1} (the last {2} s are for walking). To start earlier, move its end earlier first.",
   "最早只能从 {0} 开始：前一个队形站到那时。": "It can start at {0} at the earliest: the previous formation holds until then.",
+  "最晚只能到 {0}：“{1}”从那时开始。": "It can end at {0} at the latest: \"{1}\" starts then.",
   "最晚只能到 {0}：下一个队形从那时开始。": "It can end at {0} at the latest: the next formation starts then.",
   "从": "From",
   "到": "to",

@@ -86,7 +86,7 @@ test("flip says whom it flipped, names the two who end up stacked, and flips the
   assert.match(text(h), /只翻转选中的 1 人/, "the panel says what the buttons will act on before they are pressed");
   press(h, "左右翻转");
   assert.deepEqual(positions(h), [[1, 70, 40], [2, 70, 40], [3, 30, 70], [4, 70, 70]]);
-  assert.deepEqual(notices.at(-1), ["只翻转了选中的 1 人：1 号 落在 2 号 的位置上，两个人叠在一起了。可撤销。", true]);
+  assert.deepEqual(notices.at(-1), ["只翻转了选中的 1 人：1 号落在 2 号的位置上，两个人叠在一起了。可撤销。", true]);
   press(h, "撤销");
   assert.deepEqual(positions(h), [[1, 30, 40], [2, 70, 40], [3, 30, 70], [4, 70, 70]]);
 

@@ -36,7 +36,7 @@ test("a refused time followed by a tap on another formation: the page says what 
   assert.match(alertsShown(h).join(), /和“Manual”（0:00–0:08）撞上了。它前面没空了：排到它后面，或先把它往后挪。/, "it starts at 0:00: nothing fits before it");
   // 真机上点别处不一定让输入框先失焦：光标还在框里。
   press(h, "切换到队形 1：Manual"); h.render();
-  assert.match(alertsShown(h).join(), /^开场 的时间没改成 4–20：这段时间和“Manual”（0:00–0:08）撞上了/, "used to disappear without a word");
+  assert.match(alertsShown(h).join(), /^开场的时间没改成 4–20：这段时间和“Manual”（0:00–0:08）撞上了/, "used to disappear without a word");
   const second = h.state.choreography.formations.find((item) => item.formationId === "f2");
   assert.deepEqual([second.startTime, second.endTime], [10, 11]);
   press(h, "切换到队形 3：队形 3"); h.render();

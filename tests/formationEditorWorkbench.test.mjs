@@ -576,7 +576,21 @@ test("想排到紧挨着的手工队形前面：问要不要对调先后，答�
   h.alerts.at(-1)[2].find(button => button.text === "对调").onPress(); h.render();
   assert.deepEqual(h.state.choreography.formations.map(f => [f.name, f.startTime, f.endTime]), [["Manual", 8, 24], ["桥段", 24, 36], ["副歌", 36, 52], ["最后副歌", 52, 70]]);
   assert.equal(h.state.formationEditHistoryPast.length, steps + 1, "撤销一次两个一起回去");
-  assert.ok(texts(h).some(text => /^时间已改为 0:24–0:35，现在是第 2 个队形，最后 1 秒留给大家走到下一个队形，副歌 跟着改到 0:36–0:51/.test(text)), texts(h).join(" | "));
+  assert.ok(texts(h).some(text => /^时间已改为 0:24–0:35，现在是第 2 个队形，最后 1 秒留给大家走到下一个队形，副歌跟着改到 0:36–0:51/.test(text)), texts(h).join(" | "));
+  editorNode(h).props.onUndo(); h.render();
+  // 从前面那个往后挪也一样：照页面上写着的「桥段 0:40–0:51」填 0:51，就问（盲审第十轮复查）。
+  press(h, "切换到队形 2：副歌");
+  typeTime(h, START, "0:36"); typeTime(h, END, "0:51"); press(h, "确定队形时间");
+  assert.equal(h.alerts.at(-1)[1], "“副歌”改到 0:36–0:51，“桥段”就要挪到 0:24–0:35。");
+  confirmLastAlert(h, "cancel");
+  // 填得太长：挡住的是再后面那个，说它，不说「最晚只能到 0:40」。照着改成 0:52 就问了。
+  const before = h.alerts.length;
+  typeTime(h, END, "0:56"); press(h, "确定队形时间");
+  assert.equal(h.alerts.length, before);
+  assert.deepEqual(alertsShown(h), ["最晚只能到 0:52：“最后副歌”从那时开始。"]);
+  typeTime(h, END, "0:52"); press(h, "确定队形时间");
+  h.alerts.at(-1)[2].find(button => button.text === "对调").onPress(); h.render();
+  assert.deepEqual(h.state.choreography.formations.map(f => [f.name, f.startTime, f.endTime]), [["Manual", 8, 24], ["桥段", 24, 36], ["副歌", 36, 52], ["最后副歌", 52, 70]]);
   // 对调也放不下（越过了两个）：说清先怎么办，不说「把它的结束改早」。
   press(h, "切换到队形 4：最后副歌");
   const asked = h.alerts.length;
