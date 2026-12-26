@@ -1512,9 +1512,13 @@ function buildTrackedFrames(options: {
 }): TrackedFrame[] {
   const sortedFrames = [...options.frames].sort((a, b) => a.timestamp - b.timestamp);
   const tall = referenceHeights(sortedFrames);
+  // 点名层会借用邻帧的框。原始检测明确为零时，不能用借来的编号刷新最近露面时间或撑长站定。
+  // 旧数据可能没存原始计数，不能只凭候选框为空判定。
+  const noObservations = (frame: NativePoseFrameDetection) =>
+    frame.rawDetectionCount === 0 && !frame.detectionCount && !frame.detectionCandidates?.length;
   const stableInputFrames: StableDancerInputFrame[] = sortedFrames.map((frame) => ({
     timestamp: frame.timestamp,
-    detections: frame.persons
+    detections: noObservations(frame) ? [] : frame.persons
       .map((person) => nativePersonToStableDetection(person, frame, options.calibration, options.ground, options.stageLateral))
       .filter((item): item is StableCandidate => item !== null),
   }));
@@ -1581,6 +1585,10 @@ function buildTrackedFrames(options: {
       if (legH > 0 && refH > 0) standRatios.push(legH / refH);
     }
 
+    const tooManyMissing = maxHeld > 0
+      ? heldWithoutPosition || (heldDancers > maxHeld && !(heldDancers <= maxFreshHeld && heldIds.every((id) =>
+        stableFrame.timestamp - (lastSeenAt.get(id) ?? -Infinity) <= FRESH_HELD_SECONDS + 1e-6)))
+      : assignedDetections.length < options.expectedPeople;
     return {
       timestamp: stableFrame.timestamp,
       dancers,
@@ -1609,11 +1617,8 @@ function buildTrackedFrames(options: {
       postureRatios,
       standRatio: standRatios.length > 0 ? median(standRatios) : NaN,
       crouchedIds: crouchedDancers(frame, frameRefHeights),
-      // 一路纵队里看不见的人是被挡住了，这一帧照样用。
-      needsReview: motion?.stack ? false : maxHeld > 0
-        ? heldWithoutPosition || (heldDancers > maxHeld && !(heldDancers <= maxFreshHeld && heldIds.every((id) =>
-          stableFrame.timestamp - (lastSeenAt.get(id) ?? -Infinity) <= FRESH_HELD_SECONDS + 1e-6)))
-        : assignedDetections.length < options.expectedPeople,
+      // 一路纵队允许有人被挡住，但也得有实际观测。
+      needsReview: noObservations(frame) || (!motion?.stack && tooManyMissing),
     };
   });
 }

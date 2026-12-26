@@ -16,6 +16,7 @@ import { withRecognisedSize } from "./recognisedSize";
 import { UNCERTAIN_WEIGHT, regularizeFormation } from "./formationShape";
 import { generateTemplate } from "./formationTemplates";
 import { estimateGroundPlane } from "./groundPlane";
+import { round2 } from "../utils/collections";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import type { IdentityLabel, IdentityPrecheck } from "./identity";
 import type { VideoDetectionResult } from "../types/videoDetection";
@@ -388,12 +389,30 @@ export interface AssembledFormationStages {
   run: AutoFormationAnalysisRun;
 }
 
+/**
+ * 仅当每一帧按队形时间精度看都正好落在连续的采样点上，才用这些采样点算窗口。
+ * 否则毫秒抖动会把恰好落在平滑窗或速度窗边界的帧时而算入、时而排除。
+ * 有漏采、变速、不对齐或非整数采样率时保留实际间隔。
+ */
+function holdWindowFrames(frames: NativePoseFrameDetection[], sampleFps: number): NativePoseFrameDetection[] {
+  if (!frames.length || !Number.isInteger(sampleFps) || sampleFps <= 0) return frames;
+  const start = Math.round(frames[0].timestamp * sampleFps);
+  let adjusted = false;
+  for (let i = 0; i < frames.length; i++) {
+    const t = (start + i) / sampleFps;
+    if (round2(frames[i].timestamp) !== t) return frames;
+    if (frames[i].timestamp !== t) adjusted = true;
+  }
+  return adjusted ? frames.map(frame => ({ ...frame, timestamp: round2(frame.timestamp) })) : frames;
+}
+
 /** assembleFormationRunFromFrames 的各步中间结果（回放工具要合并后的结果算指标）。 */
 export function assembleFormationRunStages(options: AssembleFormationRunOptions): AssembledFormationStages {
-  const motion = frameMotionOf(options.frames, options.expectedPeople);
+  const frames = holdWindowFrames(options.frames, options.sampleFps);
+  const motion = frameMotionOf(frames, options.expectedPeople);
   const maxFormations = options.maxFormations ?? MAX_FORMATIONS;
   const buildRun = (stageLateral: StageLateral) => buildAutoFormationAnalysisRun({
-    frames: options.frames,
+    frames,
     expectedPeople: options.expectedPeople,
     sampleFps: options.sampleFps,
     // 合并相邻几乎相同队形在 maxFormations 截断与生成过渡之前进行（R-04 / R-11）。
@@ -416,7 +435,7 @@ export function assembleFormationRunStages(options: AssembleFormationRunOptions)
   });
   // B2：切段、合并按脚点（和派活单 A 一样），最后的队形站位换成髋中点那一份。
   const rawRun = buildRun("foot");
-  const footMerged = mergeSimilarNeighbours(rawRun, options.frames, {
+  const footMerged = mergeSimilarNeighbours(rawRun, frames, {
     maxFormations,
     motion,
     calibration: options.calibration,
@@ -424,9 +443,24 @@ export function assembleFormationRunStages(options: AssembleFormationRunOptions)
   });
   const mergedRun = withBodyLateralPositions(footMerged, buildRun("body"));
   const shaped = withRegularShapes(mergedRun, undefined, options.calibration ?? null);
+  // 切段、归整和缺号卡共用一套窗口。回放、改错和匿名编号仍以原始视频时间戳为准。
+  const sourceTimes = frames === options.frames ? undefined
+    : new Map(frames.map((frame, i) => [frame.timestamp, options.frames[i].timestamp]));
+  const sourceTime = (t: number) => sourceTimes?.get(t) ?? t;
   const run = (options.unidentifiedHolds ?? ENABLE_UNIDENTIFIED_HOLDS)
-    ? addUnidentifiedHolds(shaped, options.calibration, maxFormations, options.minStableSeconds ?? 1.5, motion) : shaped;
-  return { motion, rawRun, mergedRun, run: withRecognisedSize(run) };
+    ? addUnidentifiedHolds(shaped, options.calibration, maxFormations, options.minStableSeconds ?? 1.5, motion, sourceTime) : shaped;
+  const result = withRecognisedSize(run);
+  if (!sourceTimes) return { motion, rawRun, mergedRun, run: result };
+  const original = (stage: AutoFormationAnalysisRun) => {
+    const coverage = stage.targetCoverage;
+    return {
+      ...stage, frames: [...options.frames],
+      ...(coverage?.firstRejectedTime !== undefined
+        ? { targetCoverage: { ...coverage, firstRejectedTime: sourceTime(coverage.firstRejectedTime) } } : {}),
+    };
+  };
+  const sourceMotion = new Map([...motion].map(([t, entry]) => [sourceTime(t), entry]));
+  return { motion: sourceMotion, rawRun: original(rawRun), mergedRun: original(mergedRun), run: original(result) };
 }
 
 /**
