@@ -19,8 +19,20 @@ export function getTxLocale(): TxLocale {
   return current;
 }
 
+/**
+ * 原文里占位两边的空格是给数字和字母留的（「队形 3 跟着改到」）。换进来的那一头是汉字时，挨着汉字的空格去掉：
+ * 自己起的名字以前写成「副歌 跟着改到」（盲审第十轮复查）。
+ */
+function withoutGapsAroundHan(zh: string, values: ReadonlyArray<string | number>): string {
+  const isHan = (char: string | undefined) => char !== undefined && /[\u4e00-\u9fff]/.test(char);
+  const valueAt = (index: string) => String(values[Number(index)] ?? "");
+  return zh
+    .replace(/\{(\d+)\} (?=[\u4e00-\u9fff])/g, (whole, index) => isHan(valueAt(index).slice(-1)) ? `{${index}}` : whole)
+    .replace(/([\u4e00-\u9fff]) \{(\d+)\}/g, (whole, before, index) => isHan(valueAt(index)[0]) ? `${before}{${index}}` : whole);
+}
+
 export function tx(zh: string, ...values: Array<string | number>): string {
-  const template = current === "en" ? EN[zh] ?? zh : zh;
+  const template = current === "en" ? EN[zh] ?? zh : withoutGapsAroundHan(zh, values);
   if (values.length === 0) return template;
   return template.replace(/\{(\d+)\}/g, (whole, index) => {
     const value = values[Number(index)];
