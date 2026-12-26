@@ -116,7 +116,7 @@ test("后面那个挨得近：从正开着的这个的结尾借时间，说清�
   press(h, "添加队形");
   assert.deepEqual(times(h), [0, 8, 10]);
   const ranges = () => h.state.choreography.formations.map(f => [f.startTime, f.endTime]);
-  assert.deepEqual(ranges()[0], [0, 7]);
+  assert.deepEqual(ranges()[0], [0, 8], "存着的还是人填的：新的挪走、删掉，它自己就回来");
   assert.ok(texts(h).some(text => /^已加在“Manual”后面（0:08），Manual 跟着改到 0:07 结束。这里只够站 1 秒/.test(text)), `实际：${texts(h).join(" | ")}`);
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   assert.deepEqual(times(h), [0, 10]);
@@ -525,22 +525,21 @@ test("改时间动到了别的，提示里说清：自己最后 1 秒留给走�
 });
 
 // 第九轮合并后复查：站在队形 2 点「添加」，它让出 1 秒；又把新的删掉，它停在让出后的时间，播放时大家比视频早走，用户没改过它。
-test("加了又删：前一个队形让出去的时间还回来，提示里说一声；它之后又改过时间的不动", () => {
+test("加了又删：前一个队形让出去的时间自己回来，提示里说一声；它自己改过的时间不动", () => {
   const h = recognisedPiece();
   press(h, "切换到队形 2：队形 2 · 一排");
   withVideo(h);
   h.editorState.currentTime = 9;
   press(h, "添加队形");
-  assert.deepEqual(spanOf(h, "f2").map(v => Math.round(v * 10) / 10), [6.8, 10.8], "让出过时间");
+  assert.ok(texts(h).some(text => /队形 2 跟着改到 0:10.8 结束/.test(text)), texts(h).join(" | "));
+  assert.deepEqual(spanOf(h, "f2"), [undefined, undefined], "只是画的时候让，存着的不改");
   const added = h.state.choreography.formations[2];
   press(h, "删除这个队形"); confirmLastAlert(h);
   assert.equal(h.state.choreography.formations.length, 3);
-  assert.deepEqual(spanOf(h, "f2"), [undefined, undefined], "又按识别出来的起止算");
   assert.equal(h.state.choreography.formations[1].videoTime, 9.5);
   assert.ok(texts(h).some(text => /^已删除“队形 3.*”，队形 2 的时间改回来了$/.test(text)), texts(h).join(" | "));
   editorNode(h).props.onUndo(); h.render();
-  assert.ok(h.state.choreography.formations.some(f => f.formationId === added.formationId), "撤销删除：两件一起回去");
-  assert.deepEqual(spanOf(h, "f2").map(v => Math.round(v * 10) / 10), [6.8, 10.8]);
+  assert.ok(h.state.choreography.formations.some(f => f.formationId === added.formationId), "撤销删除");
   h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f2", startTime: 7, endTime: 10 } });
   h.dispatch({ type: "DELETE_FORMATION", payload: added.formationId });
   assert.deepEqual(spanOf(h, "f2"), [7, 10], "人自己改过的不动");
@@ -554,6 +553,36 @@ test("拦在前一个队形让出走位之前的结束上：说清它填的是�
   press(h, "切换到队形 3：队形 3 · 一排");
   typeTime(h, START, "0:13"); press(h, "确定队形时间");
   assert.ok(alertsShown(h).includes("“队形 2”的结束填的是 0:13.8（最后 1 秒留给走位）。想更早开始，先把它的结束改早。"), alertsShown(h).join(" | "));
+});
+
+// 盲审第十轮 2.2：桥段想排到副歌前面，两边互相挡着，先改哪一个都被拒绝，照提示先把副歌的结束改早也没有用。
+test("想排到紧挨着的手工队形前面：问要不要对调先后，答应了一步改两个；不答应什么都不动", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 8, endTime: 24 } });
+  for (const [id, name, start, end] of [["f2", "副歌", 24, 40], ["f3", "桥段", 40, 52], ["f4", "最后副歌", 52, 70]]) {
+    h.dispatch({ type: "ADD_FORMATION", payload: formation(id, name, start) });
+    h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: id, startTime: start, endTime: end } });
+  }
+  h.render();
+  press(h, "切换到队形 3：桥段");
+  const steps = h.state.formationEditHistoryPast.length;
+  // 只改开始：长短照现在的，不用再去改结束。
+  typeTime(h, START, "0:24"); press(h, "确定队形时间");
+  assert.deepEqual(h.alerts.at(-1).slice(0, 2), ["两个队形对调先后？", "“桥段”改到 0:24–0:35，“副歌”就要挪到 0:36–0:51。"]);
+  confirmLastAlert(h, "cancel");
+  assert.equal(h.state.formationEditHistoryPast.length, steps, "不答应就不动");
+  assert.equal(alertsShown(h).length, 1, "为什么改不成还写在框下面");
+  press(h, "确定队形时间");
+  h.alerts.at(-1)[2].find(button => button.text === "对调").onPress(); h.render();
+  assert.deepEqual(h.state.choreography.formations.map(f => [f.name, f.startTime, f.endTime]), [["Manual", 8, 24], ["桥段", 24, 36], ["副歌", 36, 52], ["最后副歌", 52, 70]]);
+  assert.equal(h.state.formationEditHistoryPast.length, steps + 1, "撤销一次两个一起回去");
+  assert.ok(texts(h).some(text => /^时间已改为 0:24–0:35，现在是第 2 个队形，最后 1 秒留给大家走到下一个队形，副歌 跟着改到 0:36–0:51/.test(text)), texts(h).join(" | "));
+  // 对调也放不下（越过了两个）：说清先怎么办，不说「把它的结束改早」。
+  press(h, "切换到队形 4：最后副歌");
+  const asked = h.alerts.length;
+  typeTime(h, START, "0:24"); typeTime(h, END, "0:30"); press(h, "确定队形时间");
+  assert.equal(h.alerts.length, asked);
+  assert.ok(alertsShown(h).some(text => text === "“桥段”站在这里（0:24–0:35）。想排到它前面，先把它挪到一段空着的时间。"), alertsShown(h).join(" | "));
 });
 
 test("站位从排在后面的队形复制来：提示里的编号按加完以后的数，和下面的队形条对得上", () => {

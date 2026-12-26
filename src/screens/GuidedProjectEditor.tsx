@@ -680,13 +680,13 @@ export default function GuidedProjectEditor() {
       Alert.alert(tx("这里加不了队形"), tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
       return;
     }
-    if (plan.placement === "insert") choreoDispatch({ type: "INSERT_FORMATION", payload: plan.formation, shorten: plan.shorten });
+    if (plan.placement === "insert") choreoDispatch({ type: "INSERT_FORMATION", payload: plan.formation });
     else choreoDispatch({ type: "ADD_FORMATION", payload: plan.formation });
     // 没加在视频停的那一刻，或者前一个队形定好的结束时间提前了：当场说清加到了哪、动了谁。
-    if (plan.after || plan.shorten) {
+    const after = withFormationAdded(formations, plan.formation, ranges);
+    const effect = addedFormationEffect(ranges, after, holds, duration, plan.formation.formationId);
+    if (plan.after || effect.neighbours.some((change) => !change.estimated)) {
       const source = shownSource ?? nearestInTime(formations, plan.formation.videoTime)!;
-      const after = withFormationAdded(formations, plan.formation, plan.shorten);
-      const effect = addedFormationEffect(ranges, after, holds, duration, plan.formation.formationId);
       Alert.alert(tx("已添加队形"), addedFormationText(plan, effect, formationShortName, displayFormationName(source.name, 1 + after.findIndex((formation) => formation.formationId === source.formationId))));
     }
     // 作品里的第一个队形不算：撤掉它，编辑页就没有东西可改了。
