@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import { AppState } from "react-native";
 
+import { setActiveDraftMediaPaths } from "../services/activeDraftMedia";
 import { cleanupUnusedProjectVideos } from "../services/projectStorage";
-import { mediaPathsOfDraftState, setActiveDraftMediaPaths } from "./activeDraftMedia";
 import { hasProjectContent, hasUnsavedProjectChanges } from "./projectDraft";
 import { persistProjectDraft, setProjectSaveStatus } from "./projectSaveService";
 import { useChoreography } from "./useChoreography";
@@ -15,6 +15,7 @@ const SAVED_STATUS_RESET_MS = 2000;
  * 全局唯一的自动保存器：挂在根布局的 ChoreographyProvider + EditorProvider 之内。
  * - 内容改动后按 AUTO_SAVE_DELAY_MS 节流静默写盘（不因连续拖动/播放无限推迟）。
  * - 切到后台 / inactive 时立刻落盘。
+ * - 登记当前草稿引用的视频（全 App 只在这里登记），清理孤儿视频时不会删到它。
  * - 换视频（RELINK_VIDEO / REPLACE_VIDEO）导致草稿引用的视频路径变化时，清理孤儿视频文件。
  */
 export default function ProjectAutoSaver() {
@@ -37,14 +38,10 @@ export default function ProjectAutoSaver() {
     saveRequest.current += 1;
   }
 
-  // Keep active draft mediaPath registered even when mounted standalone in tests.
   const activeVideoMediaPath = choreography.videoInfo?.mediaPath;
   const activeMetaMediaPath = choreography.videoMetadata?.mediaPath;
   useEffect(() => {
-    setActiveDraftMediaPaths(mediaPathsOfDraftState({
-      videoInfo: activeVideoMediaPath ? { mediaPath: activeVideoMediaPath } : null,
-      videoMetadata: activeMetaMediaPath ? { mediaPath: activeMetaMediaPath } : null,
-    }));
+    setActiveDraftMediaPaths([activeVideoMediaPath, activeMetaMediaPath]);
   }, [activeVideoMediaPath, activeMetaMediaPath]);
 
   // When relinking/replacing video swaps out a mediaPath on an unsaved draft, sweep unreferenced files.
@@ -65,6 +62,7 @@ export default function ProjectAutoSaver() {
       autoSaveTimer.current = null;
       if (resetTimer.current) clearTimeout(resetTimer.current);
       resetTimer.current = null;
+      setActiveDraftMediaPaths([]);
     };
   }, []);
 

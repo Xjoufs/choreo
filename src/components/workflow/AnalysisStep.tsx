@@ -9,19 +9,11 @@ import {
   STUDIO_TYPE,
 } from "../../constants/theme";
 import { useChoreography } from "../../state/useChoreography";
-import { displayProjectTitle } from "../../i18n/displayNames";
+import { displayProjectTitle } from "../../text/displayNames";
 import { tx } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
-import { confirmAsync } from "../../utils/confirm";
-
-export type AnalysisStage = "detecting" | "preparing" | "identifying";
-
-/** 分析被系统打断（App 进过后台、原生检测停了）。 */
-export interface AnalysisInterruption {
-  stage: AnalysisStage;
-  /** 逐帧找人的结果还在：重新开始时直接点名，不重跑逐帧找人。 */
-  hasDetectionCache: boolean;
-}
+// 阶段和「被打断」的形状只在识别的 hook 里定义一处，这里照着显示。
+import type { AnalysisInterruption, AnalysisStage } from "../../hooks/useAutoFormationAnalysis";
 
 export interface AnalysisStepProps {
   /** 识别引擎名（调试信息，页面上不再显示；留着给日志和设置页）。 */
@@ -29,6 +21,17 @@ export interface AnalysisStepProps {
   stage?: AnalysisStage | null;
   /** 逐帧找人的进度 0..1；还没有时为 null。 */
   progress?: number | null;
+  /**
+   * 逐帧找人已经做完。识别停下来等用户回答（填人数、中途的提示）时没有阶段，
+   * 这一页仍在后面：靠它知道第 1 段已经完成，不把进度画回「逐帧找人」。
+   */
+  detected?: boolean;
+  /**
+   * 逐帧找人做完后问「几位舞者？」，用户把那张卡收起了：给了就在这一页放「填舞者人数」，点了再打开那张卡
+   * （主人 2026-12-25：点取消只关面板，识别留着）。
+   */
+  onAskPeople?: () => void;
+  /** 点了「取消识别」。要不要先问一句、问的时候识别又往前走了怎么办，由页面管（它还要管人数卡什么时候出）。 */
   onCancel: () => void;
   interrupted?: AnalysisInterruption | null;
   onRestart?: () => void;
@@ -45,6 +48,7 @@ export function describeAnalysisProgress(
       : tx("正在逐帧找人…");
   }
   if (stage === "preparing") return tx("正在准备点名画面…");
+  if (stage === "checking") return tx("正在核对这几次点名够不够，通常十几秒");
   if (stage === "identifying") return tx("正在推断每个人的编号，通常十几秒");
   return tx("识别进行中");
 }
@@ -55,29 +59,22 @@ function percentOf(progress: number): number {
 
 export type PhaseState = "done" | "active" | "todo";
 
-/** 三段进度条：逐帧找人 → 点名 → 推断编号。准备点名画面时，第 1 段已完成、第 2 段进行中。 */
-export function analysisPhases(stage: AnalysisStepProps["stage"]): Array<{ label: string; state: PhaseState }> {
-  const active = stage === "identifying" ? 2 : stage === "preparing" ? 1 : 0;
+/** 三段进度条：逐帧找人 → 点名 → 推断编号。准备点名画面时，第 1 段已完成、第 2 段进行中；人找完了在等用户回答时也是。 */
+export function analysisPhases(stage: AnalysisStepProps["stage"], detected = false): Array<{ label: string; state: PhaseState }> {
+  const active = stage === "identifying" ? 2 : stage === "preparing" || stage === "checking" || (!stage && detected) ? 1 : 0;
   return [tx("逐帧找人"), tx("点名"), tx("推断编号")].map((label, index) => ({
     label,
     state: index < active ? "done" : index === active ? "active" : "todo",
   }));
 }
 
-/** "取消识别"前确认框的说明（设计稿第七节确认表）。 */
-export function cancelAnalysisMessage(stage: AnalysisStepProps["stage"], progress: number | null | undefined): string {
-  if (stage === "preparing" || stage === "identifying") {
-    return tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
-  }
-  return typeof progress === "number" && Number.isFinite(progress)
-    ? tx("逐帧找人已完成 {0}%，取消后要从头再来。", percentOf(progress))
-    : tx("正在逐帧找人，取消后要从头再来。");
-}
-
-/** 被打断提示卡的说明和按钮。 */
-export function interruptionCopy(interrupted: AnalysisInterruption): { message: string; restartLabel: string } {
+/** 被打断提示卡的说明和按钮。savedNamings：已经点完、存在作品里的点名次数。 */
+export function interruptionCopy(interrupted: AnalysisInterruption, savedNamings = 0): { message: string; restartLabel: string } {
   const reason = tx("刚才切到别的 App、接电话或锁屏时，系统暂停了识别。");
   const afterNaming = interrupted.stage !== "detecting";
+  if (afterNaming && savedNamings > 0) {
+    return { message: `${reason}${tx("已经点完的 {0} 次点名都留着。", savedNamings)}`, restartLabel: tx("接着识别") };
+  }
   return {
     message: afterNaming ? `${reason}${tx("已经点好的编号没有保留。")}` : reason,
     restartLabel: interrupted.hasDetectionCache ? tx("重新点名") : tx("重新开始识别"),
@@ -87,6 +84,8 @@ export function interruptionCopy(interrupted: AnalysisInterruption): { message: 
 export default function AnalysisStep({
   stage,
   progress,
+  detected = false,
+  onAskPeople,
   onCancel,
   interrupted = null,
   onRestart,
@@ -97,19 +96,8 @@ export default function AnalysisStep({
   const duration = state.videoInfo?.duration;
   const heading = typeof duration === "number" && duration > 0 ? `${title} · ${formatTime(duration, { padMinutes: true })}` : title;
 
-  const askCancel = async () => {
-    const leave = await confirmAsync({
-      title: tx("放弃这次识别？"),
-      message: cancelAnalysisMessage(stage, progress),
-      cancelText: tx("继续识别"),
-      confirmText: tx("放弃识别"),
-      destructive: true,
-    });
-    if (leave) onCancel();
-  };
-
   if (interrupted) {
-    const copy = interruptionCopy(interrupted);
+    const copy = interruptionCopy(interrupted, state.unfinishedNaming?.clicks.length);
     return (
       <ScrollView contentContainerStyle={styles.container}>
         <Text numberOfLines={1} style={styles.heading}>{heading}</Text>
@@ -130,7 +118,7 @@ export default function AnalysisStep({
     );
   }
 
-  const phases = analysisPhases(stage);
+  const phases = analysisPhases(stage, detected);
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text numberOfLines={1} style={styles.heading}>{heading}</Text>
@@ -150,13 +138,24 @@ export default function AnalysisStep({
         ))}
       </View>
 
+      {onAskPeople ? (
+        // 等用户填人数：没有东西在转，说清停在哪、下一步点什么。
+        <View style={styles.waiting}>
+          <Text style={styles.progressText}>{tx("逐帧找人已经做完，结果留着。填上有几位舞者，就接着点名。")}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("填舞者人数")} onPress={onAskPeople}
+            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+            <Text style={styles.primaryText}>{tx("填舞者人数")}</Text>
+          </Pressable>
+        </View>
+      ) : (
       <View style={styles.progressRow}>
         <ActivityIndicator color={STUDIO_COLORS.accent} />
         <View style={styles.progressCopy}>
           <Text style={styles.progressText}>{describeAnalysisProgress(stage, progress)}</Text>
-          {stage === "detecting" || !stage ? <Text style={styles.progressNote}>{tx("通常 1 分钟左右，视频越长越久")}</Text> : null}
+          {stage === "detecting" || (!stage && !detected) ? <Text style={styles.progressNote}>{tx("通常 1 分钟左右，视频越长越久")}</Text> : null}
         </View>
       </View>
+      )}
 
       <Text style={styles.subtitle}>{tx("识别期间屏幕会保持亮着，请留在这个页面。找完人以后要你来点名：一般 3–5 次，容易认错的视频最多 8 次。")}</Text>
 
@@ -164,7 +163,7 @@ export default function AnalysisStep({
         accessibilityRole="button"
         accessibilityLabel={tx("取消识别")}
         style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
-        onPress={() => void askCancel()}
+        onPress={onCancel}
       >
         <Text style={styles.cancelText}>{tx("取消识别")}</Text>
       </Pressable>
@@ -188,6 +187,7 @@ const styles = StyleSheet.create({
   phaseLabelActive: { color: STUDIO_COLORS.text },
   progressRow: { minHeight: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.sm },
   progressCopy: { flex: 1, gap: 2 },
+  waiting: { gap: STUDIO_SPACE.sm },
   progressText: { color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.body, fontWeight: "700" },
   progressNote: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption },
   card: {

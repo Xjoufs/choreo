@@ -1,6 +1,6 @@
 import type { MirrorExclusion, NativePoseBBox, NativePosePoint as Point } from "../types";
 import { anchorBoxesAt, type IdentityVideo, type AnchorClicks } from "./identity";
-import type { VideoDetectionResult } from "../native/videoDetection";
+import type { VideoDetectionResult } from "../types/videoDetection";
 
 const corners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
 function cross(a: Point, b: Point, p: Point) {
@@ -20,12 +20,31 @@ export function extendLine(a: Point, b: Point): [Point, Point] | null {
 export function inMirror(point: Point, mirror: MirrorExclusion): boolean {
   return cross(mirror.a, mirror.b, point) * cross(mirror.a, mirror.b, mirror.sidePoint) > 0;
 }
-export function boxInMirror(box: NativePoseBBox, size: {width:number;height:number}, mirror: MirrorExclusion) {
-  return inMirror({ x: (box.x1 + box.x2) / (2 * size.width), y: box.y2 / size.height }, mirror);
+declare const normalizedUnit: unique symbol;
+/**
+ * 归一化的人框（0–1，和镜子线、点名的点同一套坐标）。字段和像素框一模一样，所以单独打个记号：
+ * 盲测 1.2 是划线页把归一化框连同像素尺寸一起交给分侧判断，框又被除了一次，全缩到左上角，
+ * 「是不是选反了」正好说反。现在要像素尺寸的那条路不对外，归一化这条路只收带记号的框。
+ */
+export type NormalizedBox = NativePoseBBox & { readonly [normalizedUnit]: true };
+type ImageSize = { width: number; height: number };
+
+/** 人站在哪一侧只看脚下（框底边中点）；单位跟着框走，两种框都从这里取。 */
+function feet(box: NativePoseBBox): Point {
+  return { x: (box.x1 + box.x2) / 2, y: box.y2 };
+}
+/** 归一化框在不在镜子那一侧（点名页、划线页画出来的框）。 */
+export function boxInMirror(box: NormalizedBox, mirror: MirrorExclusion) {
+  return inMirror(feet(box), mirror);
+}
+/** 检测结果里的像素框在不在镜子那一侧：先按画面尺寸换成 0–1 再判。 */
+function pixelBoxInMirror(box: NativePoseBBox, size: ImageSize, mirror: MirrorExclusion) {
+  const at = feet(box);
+  return inMirror({ x: at.x / size.width, y: at.y / size.height }, mirror);
 }
 export function filterMirrorDetections(data: VideoDetectionResult, mirror: MirrorExclusion | null): VideoDetectionResult {
   if (!mirror) return data;
-  return { ...data, frames: data.frames.map(f => ({ ...f, detections: f.detections.filter(d => !boxInMirror(d.bbox, data.imageSize, mirror)) })) };
+  return { ...data, frames: data.frames.map(f => ({ ...f, detections: f.detections.filter(d => !pixelBoxInMirror(d.bbox, data.imageSize, mirror)) })) };
 }
 export function suggestMirrorSide(data: VideoDetectionResult, expectedPeople: number): "left" | "right" | null {
   let left = 0, right = 0;
@@ -48,20 +67,22 @@ export function mirrorSideTooThin(m: MirrorExclusion) {
   const area = Math.abs(poly.reduce((sum,p,i)=>{const q=poly[(i+1)%poly.length];return sum+p.x*q.y-p.y*q.x},0))/2;
   return cross(m.a,m.b,m.sidePoint) === 0 || Math.min(area,1-area)<.03-1e-9;
 }
-export function mirrorCoversMost(boxes: NativePoseBBox[], size: {width:number;height:number}, mirror: MirrorExclusion) {
-  return !boxes.length || boxes.filter(b=>boxInMirror(b,size,mirror)).length > boxes.length/2;
+/** 选的这一侧框住了画面里一半以上的人（多半选反了）。画面里一个框都没有时说不上「大部分人」。 */
+export function mirrorCoversMost(boxes: NormalizedBox[], mirror: MirrorExclusion) {
+  return boxes.filter(b=>boxInMirror(b,mirror)).length > boxes.length/2;
 }
 
 function classifiedBoxes(raw: VideoDetectionResult, time: number, line: MirrorExclusion | null) {
   if (!line || !raw.frames.length) return [];
   const frame = raw.frames.reduce((a,b) => Math.abs(a.timestamp-time) <= Math.abs(b.timestamp-time) ? a : b);
   const size = raw.imageSize;
-  return frame.detections.map(({bbox:b}) => ({ inMirror:boxInMirror(b,size,line),
+  // 灰框必须正好是 filterMirrorDetections 去掉的那些，所以和它走同一条像素的路。
+  return frame.detections.map(({bbox:b}) => ({ inMirror:pixelBoxInMirror(b,size,line),
     x1:b.x1/size.width, x2:b.x2/size.width, y1:b.y1/size.height, y2:b.y2/size.height
-  }));
+  } as NormalizedBox & { inMirror: boolean }));
 }
 
-export function mirrorBoxes(raw: VideoDetectionResult, time: number, line: MirrorExclusion | null) {
+export function mirrorBoxes(raw: VideoDetectionResult, time: number, line: MirrorExclusion | null): NormalizedBox[] {
   return classifiedBoxes(raw,time,line).filter(b=>b.inMirror);
 }
 
@@ -77,12 +98,12 @@ export function onlyMirrorHit(point: Point, boxes: (NativePoseBBox & {inMirror?:
 export function normalizeBoxes(
   boxes: Array<{ bbox: [number, number, number, number] }>,
   imageSize: { width: number; height: number },
-): NativePoseBBox[] {
+): NormalizedBox[] {
   if (!(imageSize.width > 0) || !(imageSize.height > 0)) return [];
   return boxes.map(({ bbox }) => ({
     x1: bbox[0] / imageSize.width, y1: bbox[1] / imageSize.height,
     x2: bbox[2] / imageSize.width, y2: bbox[3] / imageSize.height,
-  }));
+  } as NormalizedBox));
 }
 
 /**

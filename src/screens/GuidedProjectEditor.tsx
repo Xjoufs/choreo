@@ -1,6 +1,8 @@
-import { FORMATION_MIN_GAP } from "../state/ChoreographyContext";
+import { addedFormationName, FORMATION_MIN_GAP, nearestInTime, planAddedFormation } from "../utils/addFormation";
+import { buildFormationTimeline } from "../cv/formationTimeline";
+import { addedFormationEffect, withFormationAdded } from "../cv/planFormationRange";
 import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
-import { formatTime } from "../utils/formatTime";
+import { clockLabel, formatTime } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,26 +25,49 @@ import {
   STUDIO_COLORS,
   STUDIO_SPACE,
 } from "../constants/theme";
-import { DEFAULT_COLOUR_CUES, useAutoFormationAnalysis } from "../hooks/useAutoFormationAnalysis";
+import { DEFAULT_COLOUR_CUES, useAutoFormationAnalysis, type AnalysisStage } from "../hooks/useAutoFormationAnalysis";
 import { DEFAULT_TRACKING_MODE, type TrackingMode } from "../cv/identity";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import { useLeaveGuard } from "../hooks/useLeaveGuard";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
 import { useVideoPicker } from "../hooks/useVideoPicker";
+import type { ChoreographyState } from "../state/ChoreographyContext";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
-import type { Formation } from "../types/formation";
 import type { StagePoint } from "../types";
 import { withoutFormation } from "../cv/runCorrections";
-import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
+import { deriveGuidedProjectPhase, deriveGuidedProjectStep } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
-import { tx, txMark } from "../i18n/tx";
-import { displayFormationName, displayProjectTitle } from "../i18n/displayNames";
+import { tx, txList, txMark } from "../i18n/tx";
+import { displayFormationName, displayFormationNameIn, displayProjectTitle } from "../text/displayNames";
+import { addedFormationText } from "../text/formationTimeText";
 
 /** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
 const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先用「对调」或「补点名」改好再手动编辑。手动改过的队形之后不会被自动重算，编号一变会标成待确认。");
+
+/**
+ * 「取消识别」前确认框的说明（设计稿第七节确认表）。
+ * 不写「逐帧找人已完成百分之几」：框开着的时候识别还在往下跑，系统框里的字改不了，数字一出来就是旧的。
+ */
+function cancelRecognitionMessage(stage: AnalysisStage | null, waitingForPeople: boolean, savedNamings: number): string {
+  if (stage === "preparing" || stage === "checking" || stage === "identifying") {
+    if (savedNamings > 0) return tx("已经点完的 {0} 次点名会留着，回到视频页可以接着做。", savedNamings);
+    return tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
+  }
+  // 逐帧找人做完了、还没填人数（「几位舞者？」被收起）：找人的结果留着，不是从头再来。
+  if (waitingForPeople) return tx("逐帧找人的结果会留着：回到视频页再点「开始识别」，不用重新等。");
+  return tx("正在逐帧找人，取消后要从头再来。");
+}
+
+/**
+ * 还没换上的新识别结果，而且里面有队形。再识别一次，出结果时它会被新的替换，在它上面确认、对调、删掉、补点名的都找不回来
+ * （reducer 的 SET_AUTO_FORMATION_ANALYSIS）。项目里现在的队形不在此列：新结果只放在一边，点「换成新的」才替换。
+ */
+function hasUnappliedResult(state: Pick<ChoreographyState, "analysisPreview">): boolean {
+  return state.analysisPreview?.applicationStatus === "preview" && state.analysisPreview.formations.length > 0;
+}
 
 export default function GuidedProjectEditor() {
   const editorDispatch = useEditorDispatch();
@@ -61,12 +86,17 @@ export default function GuidedProjectEditor() {
   const { cancelPendingProjectChange } = projectActions;
   const latestChoreo = useRef(choreo);
   latestChoreo.current = choreo;
+  // 这一次识别从开始到出结果 / 取消 / 失败 / 被打断之间，作品里一直记着它的请求号：等用户填人数、点名、
+  // 回答中途的提示时 analysis.status 是 idle，但识别没有结束。页面停在哪一步、离开要不要问，都看这一个值。
+  const recognitionInFlight = choreo.activeAnalysisRequestId !== null;
   // 右滑返回和左上角返回都要经过保存；分析、点名、停在预检卡时离开会全部作废，先问一句（两处用同一套文字）。
   // 已经被打断（提示卡上）时分析其实已经停了，离开不用再问一遍（审查 C-05）。
-  // 找完人、等填人数时状态是 idle，但找人的结果只在内存里，离开同样白做：也算进行中（审查 41-1a 建议 3）。
-  const analysisBusy = !analysis.interrupted &&
-    (analysis.status === "running" || Boolean(analysis.anchorNaming) || Boolean(analysis.peopleRequest));
-  const leaveBusyMessage = tx("现在离开会中止识别，已经点好的编号不会保留。");
+  // 找完人、等填人数时找人的结果只在内存里，离开同样白做：也算进行中（审查 41-1a 建议 3）。复核页补点名不算一次识别，单列。
+  const analysisBusy = recognitionInFlight || Boolean(analysis.anchorNaming);
+  // 点完的每一次点名都已经存进作品（主人 2026-12-25）；复核页补的那一次没有。
+  const leaveBusyMessage = analysis.savedNamings > 0 && !analysis.anchorNaming?.repair
+    ? tx("现在离开会中止识别。已经点完的 {0} 次点名会留着，下次打开可以接着做。", analysis.savedNamings)
+    : tx("现在离开会中止识别，已经点好的编号不会保留。");
   // 根布局收到外部打开的 .dance 时据此先问一句（设计稿 R-28）。
   useEffect(() => { setAnalysisBusy(analysisBusy); return () => setAnalysisBusy(false); }, [analysisBusy]);
   // 编排谱压在这一页上面时，它的返回键也用这一页的「返回作品库」（见 pendingFormationOpen.ts）。
@@ -76,6 +106,30 @@ export default function GuidedProjectEditor() {
     save: projectActions.save,
     busyMessage: analysisBusy ? leaveBusyMessage : null,
   });
+  // 「放弃这次识别？」开着的时候识别照样往下跑，而系统框在 iPhone 上没法从代码里收掉（2026-12 盲审 2.9：
+  // 逐帧找人跑完，「几位舞者？」叠在了它上面）。所以它开着时人数卡先不出，答完再出；回答怎么算见 cancelRecognition。
+  // 记个数而不是真假：「取消识别」和左上角返回各问一句时，要两句都答完才算没在问。
+  const [abandonQuestions, setAbandonQuestions] = useState(0);
+  const askAbandon = async (message: string, confirmText: string) => {
+    setAbandonQuestions((open) => open + 1);
+    try {
+      return await confirmAsync({ title: tx("放弃这次识别？"), message, cancelText: tx("继续识别"), confirmText, destructive: true });
+    } finally {
+      setAbandonQuestions((open) => open - 1);
+    }
+  };
+  /** 「正在识别」页的「取消识别」：先问一句。 */
+  const cancelRecognition = async () => {
+    const asked = latestChoreo.current.activeAnalysisRequestId;
+    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage, Boolean(analysis.peopleRequest) && analysis.hasDetectionCache, analysis.savedNamings), tx("放弃识别"));
+    // 问的是点下去时的那一次识别。回答时它可能已经出了结果、失败、被打断，或者换成了另一次：那就什么都不做，
+    // 出来的结果不丢，也不误伤后来的那一次。它还在（比如逐帧找人跑完、正等着问人数）才放弃。
+    if (abandon && latestChoreo.current.activeAnalysisRequestId === asked) analysis.cancel();
+  };
+  // 逐帧找人做完后问「几位舞者？」，点了「取消」：只把卡片收起（主人 2026-12-25，盲审第五轮 2.8）。这次识别还等着，
+  // 「正在识别」页上的「填舞者人数」再打开；真要放弃走「取消识别」。换了一次提问（重新识别）就重新出卡片。
+  const [peopleSheetClosed, setPeopleSheetClosed] = useState(false);
+  useEffect(() => { setPeopleSheetClosed(false); }, [analysis.peopleRequest]);
   // 点名页改人数：卡片开着时为 true；提交失败的原因显示在卡片里。
   const [changingPeople, setChangingPeople] = useState(false);
   const [changePeopleError, setChangePeopleError] = useState<string | null>(null);
@@ -94,7 +148,7 @@ export default function GuidedProjectEditor() {
     const proceed = await confirmAsync({
       title: tx("放弃点名？"),
       message: earlier > 0
-        ? tx("前面已完成的 {0} 次点名都会丢掉。留在这一页重新开始，不用再等逐帧找人。", earlier)
+        ? tx("前面点完的 {0} 次会留着，回到视频页可以接着点；这一次点的不留。", earlier)
         : tx("这次点好的编号会丢掉。留在这一页重新开始，不用再等逐帧找人。"),
       cancelText: tx("继续点名"),
       confirmText: tx("放弃点名"),
@@ -145,13 +199,30 @@ export default function GuidedProjectEditor() {
     processedAt: (choreo.reviewSource === "preview" ? choreo.analysisPreview : choreo.autoAnalysis)?.processedAt,
   };
 
-  const phase = deriveGuidedProjectPhase({
+  const projectProgress = {
     hasVideo: choreo.videoStatus === "loaded" && choreo.videoInfo !== null,
     analysisStatus: analysis.status,
+    recognitionInFlight,
     hasAnalysis: choreo.autoAnalysis !== null || choreo.analysisPreview !== null,
     hasFormations: choreo.choreography.formations.length > 0,
+  };
+  /** 项目里已经有识别结果或队形（不是第一次识别）。 */
+  const hasResult = projectProgress.hasAnalysis || projectProgress.hasFormations;
+  // 第一次识别时，人数卡里可以顺手去标地面：标的时候借视频页，卡片先收起。已有队形的项目在「视频与识别」页上标。
+  const canCalibrateFromSheet = Boolean(analysis.peopleRequest) && !hasResult;
+  // 「视频与识别」页按钮上方的那句话：再识别一次，原有的队形会怎样。什么都还没有的新项目不说。
+  const formationCount = choreo.choreography.formations.length;
+  const existingWorkNote = !hasResult ? undefined
+    : formationCount === 0 ? tx("项目里还没有队形，识别出的队形会直接用上。")
+    : hasUnappliedResult(choreo) ? tx("现在的 {0} 个队形不会动。上一次新识别的结果还没换上，重新识别出结果后会替换它。", formationCount)
+    : tx("现在的 {0} 个队形不会动。新识别的结果先放在一边，对比后点「换成新的」才会替换。", formationCount);
+  // 步骤条只看项目走到哪一步；页面主体另外看要不要借视频页（见 guidedProjectFlow.ts）。
+  const step = deriveGuidedProjectStep(projectProgress);
+  const phase = deriveGuidedProjectPhase({
+    ...projectProgress,
     // 复核页「此处补点名」不离开复核页：点名页盖在上面，复核页一直挂着，回来还停在原处（审查 41-7）。
-    isPreparingVideo: isPreparingVideo || Boolean(analysis.anchorNaming && !analysis.anchorNaming.repair) || Boolean(analysis.identityNotice),
+    isPreparingVideo: isPreparingVideo || Boolean(analysis.anchorNaming && !analysis.anchorNaming.repair) || Boolean(analysis.identityNotice) ||
+      (calibrationMode && canCalibrateFromSheet),
   });
   const repairNaming = analysis.anchorNaming?.repair ? analysis.anchorNaming : null;
 
@@ -186,6 +257,31 @@ export default function GuidedProjectEditor() {
     editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
     setIsPreparingVideo(false);
     void analysis.run(videoInfo, undefined, { colourCues, tracking });
+  };
+  // 「丢掉还没换上的识别结果？」开着的时候再点，不排第二次起跑。
+  const askingRerun = useRef(false);
+  /**
+   * 页面上的「开始识别 / 重新识别」按钮都先过这里（2026-12 盲审 2.8，依据见 tests/rerunRecognition.test.mjs）。
+   * 只在有东西会被悄悄替换时才问（见 hasUnappliedResult）；其余时候再识别一次不动项目里的任何东西，直接开始。
+   */
+  const startFromButton = async (start: () => void) => {
+    if (!hasUnappliedResult(latestChoreo.current)) { start(); return; }
+    if (askingRerun.current) return;
+    askingRerun.current = true;
+    try {
+      const kept = latestChoreo.current.choreography.formations.length;
+      const proceed = await confirmAsync({
+        title: tx("丢掉还没换上的识别结果？"),
+        message: tx("上一次新识别的结果还没换上。重新识别出结果后会替换它，在它上面确认、对调、删掉、补点名的内容都找不回来。") +
+          (kept > 0 ? tx("现在的 {0} 个队形不受影响。", kept) : ""),
+        cancelText: tx("先不识别"),
+        confirmText: tx("重新识别"),
+        destructive: true,
+      });
+      if (proceed) start();
+    } finally {
+      askingRerun.current = false;
+    }
   };
 
   // 首页"手工创建 / 示例"进来：挂载后直接进那个队形的编辑页（审查 D-01）。
@@ -255,9 +351,9 @@ export default function GuidedProjectEditor() {
   const rejectFormation = (formationId: string) => {
     const preview = choreo.reviewSource === "preview" ? choreo.analysisPreview : null;
     const inPreview = Boolean(preview && preview.applicationStatus === "preview");
-    const storedName = (inPreview ? preview!.formations : choreo.choreography.formations)
-      .find((formation) => formation.formationId === formationId)?.name;
-    const name = displayFormationName(storedName) || tx("这个队形");
+    const shown = inPreview ? preview!.formations : choreo.choreography.formations;
+    const rejected = shown.find((formation) => formation.formationId === formationId);
+    const name = (rejected && displayFormationNameIn(rejected, shown)) || tx("这个队形");
     const remove = () => {
       if (inPreview) {
         const next = withoutFormation(preview!, formationId);
@@ -319,26 +415,46 @@ export default function GuidedProjectEditor() {
     const plan = planMomentSave(run, preview ? preview.formations : choreo.choreography.formations, choreo.calibration, time, FORMATION_MIN_GAP);
     if ("failure" in plan) { explain(plan.failure); return; }
     if (plan.kind === "replace") {
-      const { target, dancers } = plan;
+      const { target, dancers, omitted } = plan;
+      const name = displayFormationNameIn(target, preview ? preview.formations : choreo.choreography.formations);
       const replace = () => {
         // 弹窗开着时结果可能已经变了（预览被重算、队形被删）：只改弹窗问的那一份。
         const latest = latestChoreo.current;
+        let undo: () => void;
         if (preview) {
           if (latest.analysisPreview !== preview) return;
-          choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: withFormationDancers(preview, target.formationId, dancers) });
+          const next = withFormationDancers(preview, target.formationId, dancers);
+          choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: next });
+          // 预览不走编辑历史：撤销就是把替换之前的这份识别结果放回去（期间没有别的改动时）。
+          undo = () => { if (latestChoreo.current.analysisPreview === next) choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: preview }); };
         } else {
           if (!latest.choreography.formations.some((formation) => formation.formationId === target.formationId)) return;
+          const depth = latest.formationEditHistoryPast.length;
           choreoDispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: target.formationId, dancers } });
+          undo = () => { if (latestChoreo.current.formationEditHistoryPast.length === depth + 1) choreoDispatch({ type: "UNDO_FORMATION_EDIT" }); };
         }
         select?.(target.formationId);
+        // 复核页没有撤销按钮，编辑页的撤销只管进编辑页以后的改动：换完当场给一条撤销的路（盲审第五轮 3.7）。
+        Alert.alert(
+          tx("“{0}”已换成此刻的站位", name),
+          tx("换错了可以马上撤销。"),
+          [{ text: tx("好"), style: "cancel" }, { text: tx("撤销"), onPress: undo }],
+        );
       };
       Alert.alert(
         tx("用此刻的站位替换这个队形？"),
-        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，名字和颜色不变。", formatTime(time), displayFormationName(target.name)) +
+        // 「名字和颜色」说的是舞者的：队形名字里的形状会跟着新站位变（盲审第六轮 3.2）。
+        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，手动摆过的位置也会换掉；舞者的名字和颜色不变。", formatTime(time), name) +
+          (omitted.length > 0 ? tx("你去掉的 {0} 号不会加回来。", txList(omitted)) : "") +
           tx("要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。"),
         [{ text: tx("取消"), style: "cancel" }, { text: tx("替换"), onPress: replace }],
       );
       return;
+    }
+    // 视频里没有的人（自己加的）也照前后队形放进来了：位置是照搬的，当场说一声。
+    const { carried } = plan;
+    if (carried.length > 0) {
+      Alert.alert(tx("已存下此刻的队形"), tx("{0} 号不在视频里，先照旁边队形的位置放好了，请看一眼对不对。", txList(carried)));
     }
     if (preview) {
       const result = withMomentInserted(preview, plan);
@@ -346,13 +462,11 @@ export default function GuidedProjectEditor() {
       select?.(result.formationId);
       return;
     }
-    const minutes = Math.floor(time / 60);
-    const label = plan.formation.name.split(" · ")[1];
     const formationId = `form-${Date.now()}`;
     choreoDispatch({ type: "INSERT_FORMATION", payload: {
       ...plan.formation,
       formationId,
-      name: `新队形 ${minutes}:${String(Math.floor(time - minutes * 60)).padStart(2, "0")}${label ? ` · ${label}` : ""}`,
+      name: addedFormationName(time, plan.formation.name.split(" · ")[1]),
     } });
     // 离已有队形不到 FORMATION_MIN_GAP 秒的时刻上面已经走了替换，reducer 不会再因为撞时刻而静默不收。
     select?.(formationId);
@@ -361,39 +475,42 @@ export default function GuidedProjectEditor() {
   const createManualFormation = () => {
     analysis.cancel();
     setIsPreparingVideo(false);
-    const existing = choreo.choreography.formations;
-    const videoTime = editorState.current.currentTime;
-    const formationId = `form-${Date.now()}`;
-    if (existing.length === 0) {
-      const formation: Formation = {
-        formationId, name: "队形 1", videoTime, dancers: [], isAIGenerated: false, isManuallyEdited: true,
-      };
-      choreoDispatch({ type: "ADD_FORMATION", payload: formation });
-      openFormation(formationId);
-      return;
-    }
-    // 已经有队形：新队形放在视频此刻，带上时间上最近的那个队形的全部舞者和站位（同一批人，改位置即可）。
-    const clash = existing.find((formation) => Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP);
-    if (clash) {
-      Alert.alert(tx("这个时刻已经有队形了"), tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", displayFormationName(clash.name)), [
+    // 放在哪、叫什么由 planAddedFormation 定，和编辑器的「添加队形」是同一套：有视频加在视频此刻，
+    // 带上时间上最近那个队形的舞者和站位；没有视频（手工项目）接在末尾。
+    const { formations } = choreo.choreography;
+    const holds = choreo.autoAnalysis?.segments;
+    const duration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
+    const ranges = buildFormationTimeline(formations, holds, duration);
+    const plan = planAddedFormation({
+      formations,
+      ranges,
+      videoUri: choreo.videoInfo?.uri,
+      videoTime: editorState.current.currentTime,
+      videoDuration: duration,
+      formationId: `form-${Date.now()}`,
+    });
+    if (plan.kind === "no-room") {
+      const { previous, next } = plan;
+      Alert.alert(tx("这个时刻已经有队形了"), tx("{0} 就在这个时刻，它和 {1} 中间放不下另一个（走过来、站住、走开至少要 3 秒）。要改它请直接编辑；要另加一个，先把后一个往后挪。",
+        displayFormationNameIn(previous, formations), displayFormationNameIn(next, formations)), [
         { text: tx("知道了"), style: "cancel" },
-        { text: tx("编辑这个队形"), onPress: () => openFormation(clash.formationId) },
+        { text: tx("编辑这个队形"), onPress: () => openFormation(previous.formationId) },
       ]);
       return;
     }
-    const source = existing.reduce((best, formation) =>
-      Math.abs(formation.videoTime - videoTime) < Math.abs(best.videoTime - videoTime) ? formation : best);
-    const minutes = Math.floor(videoTime / 60);
-    const formation: Formation = {
-      formationId,
-      name: `新队形 ${minutes}:${String(Math.floor(videoTime - minutes * 60)).padStart(2, "0")}`,
-      videoTime,
-      dancers: source.dancers.map((dancer) => ({ ...dancer })),
-      isAIGenerated: false,
-      isManuallyEdited: true,
-    };
-    choreoDispatch({ type: "INSERT_FORMATION", payload: formation });
-    openFormation(formationId);
+    if (plan.kind === "out-of-range") {
+      Alert.alert(tx("这里加不了队形"), tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
+      return;
+    }
+    if (plan.placement === "insert") choreoDispatch({ type: "INSERT_FORMATION", payload: plan.formation });
+    else choreoDispatch({ type: "ADD_FORMATION", payload: plan.formation });
+    // 没加在视频停的那一刻，或者前一个队形定好的结束时间提前了：当场说清加到了哪、动了谁。
+    const effect = addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, ranges), holds, duration, plan.formation.formationId);
+    if (plan.after || effect.neighbours.some((change) => !change.estimated)) {
+      const source = nearestInTime(formations, plan.formation.videoTime)!;
+      Alert.alert(tx("已添加队形"), addedFormationText(plan, effect, displayFormationName, displayFormationNameIn(source, formations)));
+    }
+    openFormation(plan.formation.formationId);
   };
 
   const relinkVideo = async () => {
@@ -451,13 +568,7 @@ export default function GuidedProjectEditor() {
 
   /** 返回作品库：左上角返回用；编排谱自动打开时它的返回键也走这里。 */
   const leaveToLibrary = async () => {
-    if (analysisBusy && !(await confirmAsync({
-      title: tx("放弃这次识别？"),
-      message: leaveBusyMessage,
-      cancelText: tx("继续识别"),
-      confirmText: tx("放弃并离开"),
-      destructive: true,
-    }))) return;
+    if (analysisBusy && !(await askAbandon(leaveBusyMessage, tx("放弃并离开")))) return;
     if (!(await projectActions.confirmProjectChange())) return;
     allowLeave();
     projectActions.cancelPendingImport();
@@ -487,7 +598,7 @@ export default function GuidedProjectEditor() {
             autoFocus selectTextOnFocus returnKeyType="done" placeholder={tx("作品名称")} placeholderTextColor={STUDIO_COLORS.muted}
             onChangeText={setTitleDraft} onSubmitEditing={saveTitle} onBlur={saveTitle} />
         )}
-        <ProjectOverflowMenu actions={projectActions} />
+        <ProjectOverflowMenu actions={projectActions} replacedCount={analysis.replacedCount} onBringBackReplaced={analysis.bringBackReplaced} />
       </View>
 
       {projectActions.saveStatus === "error" && Platform.OS !== "web" ? (
@@ -498,12 +609,12 @@ export default function GuidedProjectEditor() {
       ) : null}
       <PoseDebugBar />
       {/* 手工 / 示例项目没有视频也没有识别：「视频 → 分析 → 复核」不是它走的路，不显示三步进度。 */}
-      {phase === "review" && choreo.videoStatus === "none" && !choreo.videoInfo && !choreo.videoMetadata && !choreo.videoError &&
+      {step === "review" && choreo.videoStatus === "none" && !choreo.videoInfo && !choreo.videoMetadata && !choreo.videoError &&
         !choreo.autoAnalysis && !choreo.analysisPreview &&
         choreo.choreography.formations.every((formation) => !formation.isAIGenerated && !formation.needsReview)
         ? null
-        // 点名和预检卡属于「分析」这一步：以前这时进度条退回到「1 视频」，分析中途来回跳。
-        : <WorkflowProgress phase={analysis.anchorNaming || analysis.identityNotice ? "analysis" : phase} />}
+        // 亮哪一步只由 deriveGuidedProjectStep 定：以前这里按「在不在点名」另判一次，问人数和中途的提示漏在外面，进度条就退回「1 视频」。
+        : <WorkflowProgress phase={step} />}
       {inputError ? <View accessibilityRole="alert" style={styles.inputError}>
         <Text style={styles.inputErrorText}>{inputError}</Text>
       </View> : null}
@@ -528,14 +639,14 @@ export default function GuidedProjectEditor() {
           analysisError={analysis.error}
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
-          onStartAnalysis={startRecognition}
+          onStartAnalysis={() => void startFromButton(startRecognition)}
+          recognisedBefore={projectProgress.hasAnalysis}
+          existingWorkNote={existingWorkNote}
           colourCues={colourCues}
           onToggleColourCues={setColourCues}
           tracking={tracking}
           onChangeTracking={setTracking}
-          onReviewFormations={choreo.autoAnalysis || choreo.analysisPreview || choreo.choreography.formations.length > 0
-            ? () => setIsPreparingVideo(false)
-            : undefined}
+          onReviewFormations={hasResult ? () => setIsPreparingVideo(false) : undefined}
           onCreateManually={createManualFormation}
           onRelinkVideo={() => void relinkVideo()}
           onToggleCalibration={() => {
@@ -558,7 +669,9 @@ export default function GuidedProjectEditor() {
           engineLabel={analysis.engineLabel}
           stage={analysis.stage}
           progress={analysis.progress}
-          onCancel={analysis.cancel}
+          detected={analysis.hasDetectionCache}
+          onAskPeople={analysis.peopleRequest && peopleSheetClosed ? () => setPeopleSheetClosed(false) : undefined}
+          onCancel={() => void cancelRecognition()}
           interrupted={analysis.interrupted}
           onRestart={analysis.restart}
           onBackToVideo={analysis.cancel}
@@ -584,17 +697,18 @@ export default function GuidedProjectEditor() {
           pendingApplication={choreo.reviewSource === "preview" && choreo.analysisPreview !== null}
           onSelectReviewSource={(source) => choreoDispatch({ type: "SET_REVIEW_SOURCE", payload: source })}
           analysisError={analysis.error}
-          onRetryAnalysis={() => {
+          onRetryAnalysis={() => void startFromButton(() => {
             editorDispatch({ type: "SET_PLAYING", payload: false });
             editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
             void analysis.retry();
-          }}
+          })}
           onPrepareVideo={() => setIsPreparingVideo(true)}
           onApplyAnalysis={analysis.apply}
           onSwapDancers={analysis.swapDancersFrom}
-          lastSwapKeptManual={analysis.lastSwapKeptManual}
+          lastSwap={analysis.lastSwap}
           onAddNamingAt={analysis.canAddNaming ? analysis.addNamingAt : undefined}
           repairing={analysis.repairing}
+          busyText={analysis.busyText}
           onSwapDancersInFormation={analysis.swapDancersInFormation}
           onUndoSwap={analysis.undoSwap}
           canUndoSwap={analysis.canUndoSwap}
@@ -637,10 +751,10 @@ export default function GuidedProjectEditor() {
       {/* 填人数（点"开始识别"后）和点名页改人数共用一张底部卡片。 */}
       <ExpectedPeopleSheet
         // 标地面只在视频页上做得完也取消得了：只有那时才把卡片收起，别处残留的标地面状态不挡卡片（审查 41-1a 建议 2）。
-        visible={(Boolean(analysis.peopleRequest) && !(calibrationMode && phase === "video")) || changingPeople}
+        visible={(Boolean(analysis.peopleRequest) && !peopleSheetClosed && abandonQuestions === 0 && !(calibrationMode && phase === "video")) || changingPeople}
         requestKey={analysis.peopleRequest}
-        // 标地面挪到这里做次要入口：只有视频页在后面（第一次识别）时才给，标的时候这张卡先收起。
-        onCalibrate={analysis.peopleRequest && phase === "video" && choreo.videoStatus === "loaded"
+        // 标地面挪到这里做次要入口：只在第一次识别时给，标的时候这张卡先收起、借视频页来标。
+        onCalibrate={canCalibrateFromSheet && choreo.videoStatus === "loaded"
           ? () => { setInputError(null); setCalibrationPoints([]); setCalibrationMode(true); } : undefined}
         calibrated={choreo.calibration?.calibrated === true}
         mode={analysis.peopleRequest ? "start" : "change"}
@@ -654,7 +768,9 @@ export default function GuidedProjectEditor() {
           else void submitChangedPeople(people);
         }}
         onCancel={() => {
-          if (analysis.peopleRequest) analysis.peopleRequest.cancel();
+          // 找完人以后问的：收起卡片，识别留着。还没找人就问的（模拟检测要先知道人数）没有东西可留，照旧取消这次识别。
+          if (analysis.peopleRequest && analysis.hasDetectionCache) setPeopleSheetClosed(true);
+          else if (analysis.peopleRequest) analysis.peopleRequest.cancel();
           setChangingPeople(false);
           setChangePeopleError(null);
         }}

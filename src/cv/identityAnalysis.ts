@@ -12,12 +12,13 @@ import {
   type StageLateral,
 } from "./autoFormationAnalysis";
 import { addUnidentifiedHolds, ENABLE_UNIDENTIFIED_HOLDS } from "./unidentifiedHolds";
+import { withRecognisedSize } from "./recognisedSize";
 import { UNCERTAIN_WEIGHT, regularizeFormation } from "./formationShape";
 import { generateTemplate } from "./formationTemplates";
 import { estimateGroundPlane } from "./groundPlane";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import type { IdentityLabel, IdentityPrecheck } from "./identity";
-import type { VideoDetectionResult } from "../native/videoDetection";
+import type { VideoDetectionResult } from "../types/videoDetection";
 import type { StageCalibration } from "../types";
 import type { Formation, FormationReviewReason } from "../types/formation";
 import type { AutoFormationAnalysisRun, AutoFormationSegment, IdentityRunMeta, NativePoseAnalysisDiagnostics, NativePoseFrameDetection, NativePosePoint } from "../types/nativePose";
@@ -125,6 +126,7 @@ function hasWideObservedFormation(frames: NativePoseFrameDetection[], segment: A
 
 /**
  * 把每个队形吸附到标准队形模板上（formationTemplates.ts，居中到舞台正中）并写上形状名；只动位置，不动编号。
+ * 这一步出来的是模板的固定大小，宽和深照识别到的画在 recognisedSize.ts（装配的最后一步）。
  * 先把原始站位存进 rawDancers，再写吸附后的 dancers。最好的模板也不像的：dancers 保持原样，记作自由队形，
  * 标「形状待确认」（reviewReasons 里 kind = "shape"，排在其它原因后面）。
  * 位置不可靠的人（丢失、整段兜底）只降权（0.25），被挡 / 蹲下的降权（0.6），不再因为有把握的人少就整段不归整。
@@ -424,7 +426,7 @@ export function assembleFormationRunStages(options: AssembleFormationRunOptions)
   const shaped = withRegularShapes(mergedRun, undefined, options.calibration ?? null);
   const run = (options.unidentifiedHolds ?? ENABLE_UNIDENTIFIED_HOLDS)
     ? addUnidentifiedHolds(shaped, options.calibration, maxFormations, options.minStableSeconds ?? 1.5, motion) : shaped;
-  return { motion, rawRun, mergedRun, run };
+  return { motion, rawRun, mergedRun, run: withRecognisedSize(run) };
 }
 
 /**

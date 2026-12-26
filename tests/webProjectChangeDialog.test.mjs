@@ -262,7 +262,100 @@ test("failed save resolves false and leaves visible feedback on the unchanged pr
   assert.equal(h.disk, null);
   assert.equal(h.render().pendingProjectChange, false);
   const error = all(h.dialog(), (node) => node.props.accessibilityRole === "alert")[0];
-  assert.match(text(error), /保存失败/);
+  assert.match(text(error), /未能保存/);
+});
+
+// 盲测第 3 轮 4.8：选了「不保存继续」回到首页，顶上还挂着红字「保存失败，当前项目未离开…」，重开 App 才消失。
+// 红字说的是「眼前这份修改还没存上」：人真的离开、这份草稿作废以后就没有这回事了，不跟到首页，也不跟到下次打开。
+// 第 4 轮复查：选了不保存、接着的动作却没做成（关掉了选文件的窗口），人还在项目里、修改还在屏幕上，红字不能跟着消失。
+for (const platform of ["web", "ios"]) {
+  test(`${platform}: the save error stays while the unsaved edits are still on screen, and goes once the person has left`, async (t) => {
+    const h = harness(t, platform);
+    const request = h.render().confirmProjectChange(); await settle();
+    assert.equal(h.render().saveStatus, "error", "the silent save before leaving failed");
+    if (platform === "web") button(h, "不保存继续").props.onPress();
+    else h.alerts[0][2][1].onPress();
+    assert.equal(await request, true);
+    assert.equal(h.render().saveStatus, "error", "chose not to save, but has not left yet");
+    if (platform === "web") assert.ok(all(h.dialog(), (node) => node.props.accessibilityRole === "alert")[0], "the strip is still there");
+    const { discardProjectDraft } = h.load("src/state/projectSaveService.ts");
+    const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
+    discardProjectDraft(h.state, (action) => { h.state = choreographyReducer(h.state, action); });
+    assert.equal(h.render().saveStatus, "idle");
+    if (platform === "web") assert.equal(h.dialog(), null, "no error strip is left on the page the user lands on");
+  });
+}
+
+// 存盘服务里记着的「保存失败」是按项目记的：同一个项目重新从存储里读出来（没有没存的修改）时，不能把上一回的红字带回来。
+test("a project with nothing unsaved never shows a save error left over from earlier", async (t) => {
+  const h = harness(t);
+  h.failWrites = 1;
+  assert.equal(await h.render().save({ silent: true }), false);
+  assert.equal(h.render().saveStatus, "error");
+  h.state = { ...h.state, savedRevision: h.state.revision };
+  assert.equal(h.render().hasUnsavedChanges, false);
+  assert.equal(h.render().saveStatus, "idle");
+  assert.equal(h.dialog(), null);
+});
+
+// 盲测第 4 轮：「不保存继续」离开后回到首页，再点开同一个项目，又弹一次「未能保存」（做了两遍都一样）。
+// 离开时返回守卫会把这份草稿记成「不再算没存的修改」（tests/leaveGuard.test.mjs），这里用真的 reducer 和真的存盘服务走一遍后半段。
+test("after leaving without saving, opening a project again neither asks nor writes", async (t) => {
+  const h = harness(t);
+  h.failWrites = 99;
+  const first = h.render().confirmProjectChange(); await settle();
+  button(h, "不保存继续").props.onPress();
+  assert.equal(await first, true);
+  const { discardProjectDraft } = h.load("src/state/projectSaveService.ts");
+  const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
+  discardProjectDraft(h.state, (action) => { h.state = choreographyReducer(h.state, action); });
+  assert.equal(h.render().hasUnsavedChanges, false);
+  const again = h.render().confirmProjectChange(); await settle();
+  assert.equal(await settled(again), true, "no second question");
+  assert.equal(h.render().pendingProjectChange, false);
+  assert.equal(h.dialog(), null);
+  assert.equal(h.disk, null, "the discarded edits are not written later either");
+});
+
+test("a draft that was not saved counts as unsaved again as soon as it is edited", async (t) => {
+  const h = harness(t);
+  const { discardProjectDraft } = h.load("src/state/projectSaveService.ts");
+  const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
+  const dispatch = (action) => { h.state = choreographyReducer(h.state, action); };
+  dispatch({ type: "DISCARD_UNSAVED_CHANGES", payload: { projectId: h.state.projectId, revision: h.state.revision + 1 } });
+  assert.equal(h.render().hasUnsavedChanges, true, "a decision about an older or newer version of the draft does not apply");
+  dispatch({ type: "DISCARD_UNSAVED_CHANGES", payload: { projectId: "someone-else", revision: h.state.revision } });
+  assert.equal(h.render().hasUnsavedChanges, true);
+  discardProjectDraft(h.state, dispatch);
+  assert.equal(h.render().hasUnsavedChanges, false);
+  dispatch({ type: "RENAME_PROJECT", payload: "Edited again" });
+  assert.equal(h.render().hasUnsavedChanges, true);
+});
+
+test("cancelling keeps the save error visible, because the changes are still unsaved", async (t) => {
+  const h = harness(t);
+  const request = h.render().confirmProjectChange(); await settle();
+  button(h, "取消").props.onPress();
+  assert.equal(await request, false);
+  assert.equal(h.render().saveStatus, "error");
+});
+
+// 盲测第 3 轮 4.9：自动保存失败时（没有人要离开项目）红字写「当前项目未离开。请重试保存，或再次选择不保存继续。」，
+// 上面没有任何能点的东西。网页上和 iPhone 上说同一句话，点一下就是重试。
+test("the web save-error strip says what happened and retries when pressed", async (t) => {
+  const h = harness(t);
+  h.failWrites = 1;
+  assert.equal(await h.render().save({ silent: true }), false);
+  const strip = all(h.dialog(), (node) => node.props.accessibilityRole === "alert")[0];
+  assert.equal(strip.type, "Pressable");
+  assert.equal(strip.props.accessibilityLabel, "未能保存到本机，点此重试");
+  assert.match(text(strip), /最近的修改还没存上/);
+  assert.doesNotMatch(text(strip), /未离开|不保存继续/);
+  assert.equal(h.writes, 0);
+  strip.props.onPress(); await settle();
+  assert.ok(h.writes > 0, "pressing the strip saves again");
+  assert.notEqual(h.render().saveStatus, "error");
+  assert.equal(h.dialog(), null);
 });
 
 test("Modal close request (Escape) cancels without editing or saving", async (t) => {

@@ -9,7 +9,7 @@ import {
   exportProjectJSON,
   importProjectJSON,
 } from "../services/projectStorage";
-import type { SavedAsCopyEvent } from "../state/ChoreographyContext";
+import type { ChoreographyState, SavedAsCopyEvent } from "../state/ChoreographyContext";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import {
@@ -26,6 +26,8 @@ import {
   type ProjectSaveStatus,
 } from "../state/projectSaveService";
 import { tx } from "../i18n/tx";
+import { describeSaveError } from "../text/saveErrorText";
+import { describeShareError } from "../text/shareErrorText";
 
 export type ProjectChangeDecision = "cancel" | "discard" | "save";
 
@@ -79,6 +81,7 @@ export function useProjectFileActions({
   const [saveStatus, setSaveStatus] = useState<ProjectSaveStatus>(() => getProjectSaveStatus(choreography.projectId));
   const [pendingProjectChange, setPendingProjectChange] = useState(false);
   const pendingChange = useRef<PendingProjectChange | null>(null);
+  const confirming = useRef<{ state: ChoreographyState; promise: Promise<boolean> } | null>(null);
   const currentProject = useRef(choreography.projectId);
   const lastSavedProjectId = useRef<string | null>(null);
   const saveRequest = useRef(0);
@@ -164,7 +167,13 @@ export function useProjectFileActions({
     }
     try {
       const result = await persistProjectDraft(choreography, editor);
-      if (!isCurrent()) return { ok: false, savedProjectId: null };
+      if (!isCurrent()) {
+        // 存上了，只是期间同一个项目又来了更新的保存请求：如实报「存上了」，标记和状态留给后来那次。
+        // 项目本身换了才算这次保存作废。
+        return currentProject.current === projectId
+          ? { ok: true, savedProjectId: result.savedProjectId }
+          : { ok: false, savedProjectId: null };
+      }
       if (result.savedProjectId !== projectId) {
         currentProject.current = result.savedProjectId;
         lastSavedProjectId.current = result.savedProjectId;
@@ -187,12 +196,12 @@ export function useProjectFileActions({
         }
       }, 2000);
       return { ok: true, savedProjectId: result.savedProjectId };
-    } catch {
+    } catch (caught) {
       if (!isCurrent()) return { ok: false, savedProjectId: null };
       // 自动保存失败不弹窗打断，但一定要让界面看得到（saveStatus = "error"，可点重试）。
       setSaveStatus("error");
       setProjectSaveStatus("error", projectId);
-      if (!silent) Alert.alert(tx("保存失败"), tx("项目保存失败"));
+      if (!silent) Alert.alert(tx("保存失败"), describeSaveError(caught));
       return { ok: false, savedProjectId: null };
     }
   }, [dispatch, editorState]);
@@ -219,10 +228,7 @@ export function useProjectFileActions({
     finishProjectChange(request, saved && request.isCurrent());
   }, [finishProjectChange, save]);
 
-  const confirmProjectChange = useCallback(async () => {
-    cancelPendingProjectChange();
-    const state = latest.current.choreography;
-    if (!hasUnsavedProjectChanges(state) || !hasProjectContent(state)) return true;
+  const confirmUnsavedChange = useCallback(async (state: ChoreographyState, saveSettled: () => void) => {
     const fallbackFingerprint = typeof state.revision === "number"
       ? undefined
       : projectDraftFingerprint(state);
@@ -232,7 +238,7 @@ export function useProjectFileActions({
       isSameDraftRevision(state, latest.current.choreography, expectedProjectId, fallbackFingerprint);
     // 项目是自动保存的：离开前先把最后这点改动存上，存上了就直接走，不打扰用户。
     // 只有存不上（磁盘满、存储损坏）才问：重试，还是不保存离开。
-    const firstAttempt = await saveWithDetails({ silent: true });
+    const firstAttempt = await saveWithDetails({ silent: true }).finally(saveSettled);
     if (firstAttempt.ok) {
       if (firstAttempt.savedProjectId) expectedProjectId = firstAttempt.savedProjectId;
       return isCurrent();
@@ -260,10 +266,29 @@ export function useProjectFileActions({
       if (retry.savedProjectId) expectedProjectId = retry.savedProjectId;
     }
     return isCurrent();
-  }, [cancelPendingProjectChange, saveWithDetails]);
+  }, [saveWithDetails]);
+
+  const confirmProjectChange = useCallback(async () => {
+    const state = latest.current.choreography;
+    // 上一次确认还在存盘、草稿也没再变：连点的这一次跟着它走（同一个结果），不另存一遍、不另问一遍。
+    // 已经在问「未能保存」时再来的请求照旧：取消前一个，自己重新走一遍。
+    const running = confirming.current;
+    if (running && isSameDraftRevision(running.state, state)) return running.promise;
+    cancelPendingProjectChange();
+    if (!hasUnsavedProjectChanges(state) || !hasProjectContent(state)) return true;
+    const entry: { state: ChoreographyState; promise: Promise<boolean> } = {
+      state,
+      promise: confirmUnsavedChange(state, () => { if (confirming.current === entry) confirming.current = null; }),
+    };
+    confirming.current = entry;
+    return entry.promise;
+  }, [cancelPendingProjectChange, confirmUnsavedChange]);
 
   const exportProject = useCallback(async () => {
     try {
+      // 网页上 expo-file-system 是空壳，写不出要分享的文件，一定失败：照「这里用不了分享」说，
+      // 不让它抛出一句看不懂的技术报错（盲测 3.28 的弹窗就是这么来的）。
+      if (Platform.OS === "web") throw Object.assign(new Error("Sharing a file is not available on web"), { code: "ERR_UNAVAILABLE" });
       const json = exportProjectJSON(choreography, editorState.current);
       const file = new File(Paths.cache, `${shareFileName(choreography.choreography.title)}.dance`);
       file.create({ overwrite: true });
@@ -278,8 +303,8 @@ export function useProjectFileActions({
         mimeType: "application/json",
         UTI: "com.choreostage.dance",
       });
-    } catch {
-      Alert.alert(tx("错误"), tx("导出失败"));
+    } catch (caught) {
+      Alert.alert(tx("项目副本没有分享出去"), describeShareError(caught));
     }
   }, [choreography, editorState]);
 
@@ -359,7 +384,10 @@ export function useProjectFileActions({
   }, [beginImportGuard, restoreProjectFromUri]);
 
   return {
-    saveStatus,
+    // 「保存失败」说的是眼前这份修改还没存上：没有没存的修改，就没有这回事。
+    // 存盘服务按项目记着上一回的状态：人选了不保存并离开（草稿作废）、或者同一个项目重新从存储里读出来以后，
+    // 不能把那一回的红字带到首页或带回项目里（盲测第 3 轮 4.8）。选了不保存却没走成的，修改还在屏幕上，红字照旧留着。
+    saveStatus: saveStatus === "error" && !hasUnsavedChanges ? "idle" : saveStatus,
     save,
     hasUnsavedChanges,
     lastSaveCreatedCopy: choreography.savedAsCopyEvent ?? null,

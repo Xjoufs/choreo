@@ -157,7 +157,9 @@ test("confirming a formation clears its flag on every linked surface ", () => {
   assert.equal(confirmed.choreography.formations[0].needsReview, false);
   assert.equal(confirmed.autoAnalysis?.formations[0].needsReview, false);
   assert.equal(confirmed.autoAnalysis?.segments[0].needsReview, false);
-  assert.deepEqual(confirmed.choreography.formations[0].dancers, state.choreography.formations[0].dancers);
+  // 确认不挪人；只是「位置没把握」的圈跟着去掉（主人 2026-12-25，见下面那条测试）。
+  assert.deepEqual(confirmed.choreography.formations[0].dancers,
+    state.choreography.formations[0].dancers.map((dancer) => ({ ...dancer, depthUncertain: false })));
   const undone = choreographyReducer(confirmed, { type: "UNDO_FORMATION_EDIT" });
   assert.equal(undone.choreography.formations[0].needsReview, true);
   assert.equal(undone.autoAnalysis?.segments[0].needsReview, true);
@@ -224,3 +226,103 @@ test("guided confirmation clears a pending formation and a pending transition", 
   assert.match(guided, /type: "CONFIRM_FORMATION_REVIEW"/);
   assert.match(guided, /type: "CONFIRM_TRANSITION_REVIEW"/);
 });
+
+// 主人 2026-12-25 分两次定（盲审第五轮 4.6；第六轮 1.3、4.11）：确认过的队形不再标「位置没把握」。
+// 先定的是「人摆过并确认之后去掉这个圈」；当天又定：只点了「正确」、没动手摆过的队形，圈也全部去掉。
+// 没变的一条：只摆过、没确认的，圈还在（亲手改过不算确认）。
+test("位置没把握的圈：队形点过「正确」就全部去掉；只摆过没确认的还在", () => {
+  const base = createState();
+  // 这个队形存着两份站位（标准队形、原始站位），两份里 2 号都带着圈；1 号也带一个，他没被人摆过。
+  const ringed: Formation = {
+    ...pendingFormation,
+    dancers: pendingFormation.dancers.map((dancer) => ({ ...dancer, depthUncertain: true })),
+    rawDancers: pendingFormation.dancers.map((dancer) => ({ ...dancer, x: dancer.x + 3, depthUncertain: true })),
+  };
+  const state: ChoreographyState = {
+    ...base,
+    choreography: { ...base.choreography, formations: [ringed] },
+    autoAnalysis: { ...base.autoAnalysis!, formations: [ringed] },
+  };
+  const rings = (formation: Formation) => [
+    formation.dancers.filter((d) => d.depthUncertain).map((d) => d.id),
+    (formation.rawDancers ?? []).filter((d) => d.depthUncertain).map((d) => d.id),
+  ];
+  const shown = (next: ChoreographyState) => rings(next.choreography.formations[0]);
+  const drag = (from: ChoreographyState, id: number, x: number, y: number) => choreographyReducer(from, { type: "UPDATE_FORMATION_DANCERS", payload: {
+    formationId: "f-1", dancers: from.choreography.formations[0].dancers.map((d) => d.id === id ? { ...d, x, y } : d) } });
+  const confirm = (from: ChoreographyState) => choreographyReducer(from, { type: "CONFIRM_FORMATION_REVIEW", payload: "f-1" });
+  assert.deepEqual(shown(state), [[1, 2], [1, 2]], "fixture: 两个人都带着圈，队形待确认");
+
+  // 只点「正确」、谁也没摆过：圈全部去掉，标准队形和原始站位两种看法里都没有。
+  const settled = confirm(state);
+  assert.deepEqual(shown(settled), [[], []]);
+  assert.equal(settled.choreography.formations[0].needsReview, false);
+  assert.deepEqual(rings(settled.autoAnalysis!.formations[0]), [[], []], "识别结果里的那一份一样（预览里看的就是它）");
+  // 位置一个都没动。
+  assert.deepEqual(settled.choreography.formations[0].dancers.map((d) => [d.x, d.y]), ringed.dancers.map((d) => [d.x, d.y]));
+  // 只摆过、没确认：圈还在（亲手改过不算确认）。
+  const dragged = drag(state, 2, 64, 52);
+  assert.deepEqual(shown(dragged)[0], [1, 2]);
+  assert.equal(dragged.choreography.formations[0].needsReview, true);
+  // 摆过再确认：也是全部去掉。
+  assert.deepEqual(shown(confirm(dragged)), [[], []]);
+  // 撤销确认：圈回来。
+  assert.deepEqual(shown(choreographyReducer(settled, { type: "UNDO_FORMATION_EDIT" })), [[1, 2], [1, 2]]);
+
+  // 还没采用的识别结果（预览）里点「正确」：看的是预览那一份，圈同样去掉；作品里的不受影响。
+  const previewing: ChoreographyState = {
+    ...state, reviewSource: "preview",
+    analysisPreview: { ...base.autoAnalysis!, applicationStatus: "preview", formations: [ringed] },
+  };
+  const inPreview = choreographyReducer(previewing, { type: "CONFIRM_FORMATION_REVIEW", payload: "f-1", target: { source: "preview" } });
+  assert.deepEqual(rings(inPreview.analysisPreview!.formations[0]), [[], []]);
+  assert.equal(inPreview.analysisPreview!.formations[0].needsReview, false);
+  assert.deepEqual(shown(inPreview), [[1, 2], [1, 2]]);
+});
+
+// 不用确认的队形（识别时就没标待确认）里的圈不归上面这条管：照旧，人去挪了谁，谁的圈去掉。
+test("位置没把握的圈：不用确认的队形里，挪了谁就去掉谁的", () => {
+  const base = createState();
+  const settled: Formation = { ...pendingFormation, needsReview: false,
+    dancers: pendingFormation.dancers.map((dancer) => ({ ...dancer, depthUncertain: true })) };
+  const state: ChoreographyState = { ...base, choreography: { ...base.choreography, formations: [settled] } };
+  const moved = choreographyReducer(state, { type: "UPDATE_FORMATION_DANCERS", payload: {
+    formationId: "f-1", dancers: settled.dancers.map((d) => d.id === 2 ? { ...d, x: 64, y: 52 } : d) } });
+  assert.deepEqual(moved.choreography.formations[0].dancers.map((d) => [d.id, d.depthUncertain]), [[1, true], [2, false]]);
+});
+
+// 盲审第六轮 3.3：「整支舞都去掉」1 号以后，检查页的黄字还写「1、6 号当时在画面里明显变矮…」。
+// 人离开队形以后，这个队形的待确认原因里不再点他的名；点了名的原因，人都不在了就整条去掉。
+test("去掉人以后，待确认原因里不再提他", () => {
+  const base = createState();
+  const formation: Formation = {
+    ...pendingFormation,
+    dancers: [...pendingFormation.dancers, { id: 3, name: "3", x: 50, y: 40 }],
+    reviewReasons: [
+      { kind: "posture", dancerIds: [1, 3] },
+      { kind: "occluded", dancerIds: [1], wholeDancerIds: [1], whole: true },
+      { kind: "shape", dancerIds: [] },
+    ],
+  };
+  const state: ChoreographyState = { ...base, choreography: { ...base.choreography, formations: [formation] } };
+  const without = (from: ChoreographyState, id: number, type: "REFIT_FORMATIONS" | "UPDATE_FORMATION_DANCERS") => {
+    const dancers = from.choreography.formations[0].dancers.filter((dancer) => dancer.id !== id);
+    return choreographyReducer(from, type === "REFIT_FORMATIONS"
+      ? { type, payload: { patches: [{ formationId: "f-1", dancers }] } }
+      : { type, payload: { formationId: "f-1", dancers } });
+  };
+  const reasons = (next: ChoreographyState) => next.choreography.formations[0].reviewReasons;
+
+  for (const type of ["REFIT_FORMATIONS", "UPDATE_FORMATION_DANCERS"] as const) {
+    const removed = without(state, 1, type);
+    assert.deepEqual(reasons(removed), [{ kind: "posture", dancerIds: [3] }, { kind: "shape", dancerIds: [] }],
+      `${type}: 1 号的名字去掉；只说他一个人的那条整条去掉；不点名的那条不动`);
+    assert.equal(removed.choreography.formations[0].needsReview, true, "还是待确认：别的原因还在");
+    assert.deepEqual(reasons(choreographyReducer(removed, { type: "UNDO_FORMATION_EDIT" })), formation.reviewReasons, "撤销：原因回来");
+  }
+  // 只是挪了人、没人离开：原因原样（同一个数组）。
+  const moved = choreographyReducer(state, { type: "UPDATE_FORMATION_DANCERS", payload: {
+    formationId: "f-1", dancers: formation.dancers.map((dancer) => dancer.id === 1 ? { ...dancer, x: 35 } : dancer) } });
+  assert.equal(reasons(moved), formation.reviewReasons);
+});
+

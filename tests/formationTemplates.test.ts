@@ -3,10 +3,11 @@ import test from "node:test";
 
 import {
   describeRowCounts, generateTemplate, hungarian, LEGACY_TWO_ONE_TWO_LABEL, matchTemplate, snapToTemplate, templateInfo, templateLibrary,
+  templateVariantLabel,
   TWO_ONE_TWO_LABEL,
 } from "../src/cv/formationTemplates";
 import { regularizeFormation, shapeLabelOf, withShapeOfDancers } from "../src/cv/formationShape";
-import { displayFormationName, displayShapeLabel } from "../src/i18n/displayNames";
+import { displayFormationName, displayShapeLabel } from "../src/text/displayNames";
 import { setTxLocale } from "../src/i18n/tx";
 import type { Formation } from "../src/types/formation";
 import { noisyTemplate, representativeTemplates, sameGeometry, scatter, seededRandom } from "../tools/replay/templateSynthetic";
@@ -251,6 +252,21 @@ test("审查 2-C1：2-1-2 叫「2-1-2（前后错开）」（英文 2-1-2 (stagg
   assert.equal(displayFormationName("队形 19 · 2-1-2（前后错开）"), "队形 19 · 2-1-2（前后错开）");
 });
 
+test("英文界面：模板库每个模板的形状名和同名摆法的区分都有英文", () => {
+  setTxLocale("en");
+  try {
+    for (let n = 2; n <= 15; n += 1) {
+      for (const id of templateLibrary(n)) {
+        for (const text of [templateInfo(id, n)!.label, templateVariantLabel(id) ?? ""]) {
+          assert.doesNotMatch(displayShapeLabel(text), /[\u4e00-\u9fff]/, `${id}: ${text}`);
+        }
+      }
+    }
+  } finally {
+    setTxLocale("zh");
+  }
+});
+
 test("收尾 F5：旧项目里存着的自动名「队形 N · 2-1-2」显示时换成「2-1-2（前后错开）」——只换自动名后缀，存着的名字和用户起的名字不动", () => {
   assert.equal(LEGACY_TWO_ONE_TWO_LABEL, "2-1-2");
   // 中文界面：自动名、新加的队形、副本都换后缀。
@@ -258,7 +274,7 @@ test("收尾 F5：旧项目里存着的自动名「队形 N · 2-1-2」显示时
   assert.equal(displayFormationName("新队形 3:05 · 2-1-2"), "新队形 3:05 · 2-1-2（前后错开）");
   assert.equal(displayFormationName("队形 19 · 2-1-2 (副本)"), "队形 19 · 2-1-2（前后错开） (副本)");
   // 别的自动名、没有后缀的、用户自己起的名字原样（包括名字里带 2-1-2 但不是自动名后缀的）。
-  for (const name of ["队形 3 · 前 3 后 2", "队形 3 · 2-3-2", "队形 4", "新队形 3:05", "2-1-2", "我的 2-1-2", "队形 3 · 2-1-2 变体", "副歌 · 2-1-2"]) {
+  for (const name of ["队形 3 · 前 3 后 2", "队形 3 · 4-3-4-3", "队形 4", "新队形 3:05", "2-1-2", "我的 2-1-2", "队形 3 · 2-1-2 变体", "副歌 · 2-1-2"]) {
     assert.equal(displayFormationName(name), name, name);
   }
   // 存着的名字不改写：显示是现算的。

@@ -242,7 +242,7 @@ test("C-01 (1a): orphan cleanup does not delete a video while preparePickedVideo
   const h = createHarness({ platform: "ios" });
   const videoStorage = h.load("src/services/projectVideoStorage.ts");
   const storage = h.load("src/services/projectStorage.ts");
-  const activeDraft = h.load("src/state/activeDraftMedia.ts");
+  const activeDraft = h.load("src/services/activeDraftMedia.ts");
 
   const orphanMedia = "choreostage-media/video-1000.mov";
   h.disk.set(`file:///documents/${orphanMedia}`, "orphan");
@@ -308,7 +308,7 @@ test("C-01 (1b): orphan cleanup does not delete a legacy video while resolveProj
   const h = createHarness({ platform: "ios" });
   const videoStorage = h.load("src/services/projectVideoStorage.ts");
   const storage = h.load("src/services/projectStorage.ts");
-  const activeDraft = h.load("src/state/activeDraftMedia.ts");
+  const activeDraft = h.load("src/services/activeDraftMedia.ts");
 
   const orphanMedia = "choreostage-media/video-2000.mp4";
   h.disk.set(`file:///documents/${orphanMedia}`, "orphan");
@@ -361,7 +361,7 @@ test("C-01 (2): cleanupUnusedProjectVideos queues behind pending saveProject so 
   const h = createHarness({ platform: "ios" });
   h.load("src/services/projectVideoStorage.ts");
   const storage = h.load("src/services/projectStorage.ts");
-  const { setActiveDraftMediaPaths } = h.load("src/state/activeDraftMedia.ts");
+  const { setActiveDraftMediaPaths } = h.load("src/services/activeDraftMedia.ts");
 
   const mediaA = "choreostage-media/video-5001.mov";
   const mediaB = "choreostage-media/video-5002.mov";

@@ -3,9 +3,10 @@ import { useCallback, useEffect, useMemo, useState, type ComponentProps, type Re
 import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../../constants/theme";
-import { buildFormationTimeline, describePlayheadAway, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
-import { describeIdentityCoverage, describeStagePositions } from "../../cv/precheckVerdict";
-import { identityDoubtEvents, identityDoubts, nextConfirmationTime } from "../../cv/runCorrections";
+import { buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
+import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
+import { describePlayheadAway } from "../../text/stageMomentText";
+import { dancersInDance, doubtsAmong, identityDoubtEvents, identityDoubts, swapRangeAt } from "../../cv/runCorrections";
 import { describeReviewReason } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { formationsForView, useProjectViewFlag } from "../../hooks/useProjectViewFlag";
@@ -22,11 +23,14 @@ import ReviewTransport from "./ReviewTransport";
 import { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceModel";
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOverlay";
 import { tx } from "../../i18n/tx";
-import type { AddNamingOutcome } from "../../hooks/useAutoFormationAnalysis";
+import type { AddNamingOutcome, SwapSettled } from "../../hooks/useAutoFormationAnalysis";
 import { describeAddNaming } from "./addNamingText";
 import { describeUnidentified, type UnidentifiedContext } from "./unidentifiedText";
 import { maxNamingsFor } from "../../cv/anchorChoice";
-import { displayFormationName } from "../../i18n/displayNames";
+import { displayFormationName } from "../../text/displayNames";
+
+/** 「没有人没把握」：用同一个空数组，下面的 useMemo 才不会每次重画都重算。 */
+const NOBODY: number[] = [];
 
 export interface ReviewStepProps {
   pendingApplication: boolean;
@@ -37,12 +41,14 @@ export interface ReviewStepProps {
   onApplyAnalysis: () => void;
   /** 改错：从 time 起对调两个编号（只对 3 次点名的识别预览有效）。 */
   onSwapDancers?: (time: number, a: number, b: number, endTime?: number) => boolean;
-  /** 上一次对调里手动改过、没重算的队形数。 */
-  lastSwapKeptManual?: () => number;
+  /** 上一次对调算完的结果（改错条等它才说「已对调」）。 */
+  lastSwap?: SwapSettled | null;
   /** 「此处补点名」（设计稿 R-2）；不能补时不传。 */
   onAddNamingAt?: (time: number) => Promise<AddNamingOutcome>;
   /** 补点名后正在重新认人。 */
   repairing?: boolean;
+  /** 对调或补点名正在算时写给用户看的那句话；null = 没在算。 */
+  busyText?: string | null;
   /** 只在一个队形里对调两人。 */
   onSwapDancersInFormation?: (formationId: string, a: number, b: number) => boolean;
   onUndoSwap?: () => boolean;
@@ -121,9 +127,11 @@ function ReviewVideo({
 }
 
 /** 视频此刻不在站定的队形上时的一句提醒。单独订阅播放位置；这一行始终占位，出现和消失都不挤动队形图。 */
-function PlayheadNote({ timeline, canSnapshot = false }: { timeline: TimelineBlock[]; canSnapshot?: boolean }) {
+function PlayheadNote({ timeline, canSnapshot = false, shownId }: { timeline: TimelineBlock[]; canSnapshot?: boolean; shownId?: string }) {
   const { state: editor } = useEditor();
-  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot);
+  // 下面画的是页面选中的那个队形：提示里的「下面是队形几」照它写，不自己另算。
+  const shown = timeline.find((block) => block.formationId === shownId)?.index ?? null;
+  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot, shown);
   return <Text accessibilityLiveRegion="polite" numberOfLines={1} style={styles.playheadNote}>{note ?? ""}</Text>;
 }
 
@@ -150,9 +158,10 @@ export default function ReviewStep({
   onPrepareVideo,
   onApplyAnalysis,
   onSwapDancers,
-  lastSwapKeptManual,
+  lastSwap = null,
   onAddNamingAt,
   repairing = false,
+  busyText = null,
   onSwapDancersInFormation,
   onUndoSwap,
   canUndoSwap,
@@ -215,7 +224,8 @@ export default function ReviewStep({
     [formations, videoDuration],
   );
   const holds = displayedAnalysis?.segments;
-  const timeline = useMemo(() => buildFormationTimeline(formations, holds), [formations, holds]);
+  const removed = displayedAnalysis?.identity?.removedSpans;
+  const timeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration, removed), [formations, holds, videoDuration, removed]);
   const duration = timelineDuration(timeline, videoDuration);
   const reference = useDancerReference(identityAnalysis, hasPlayableVideo ? state.videoInfo?.uri : null);
   const pendingTransitionCount = transitions.filter((transition) => transition.needsReview).length;
@@ -286,11 +296,17 @@ export default function ReviewStep({
     pendingInbound.has(formation.formationId);
   // 编号没把握的人：只在还待确认的队形上提示（已确认的说明用户看过了）。
   const doubts = useMemo(() => identityDoubts(identityAnalysis), [identityAnalysis]);
-  const doubtful = selectedFormation && isPending(selectedFormation) ? doubts.get(selectedFormation.formationId) ?? [] : [];
+  const recognisedDoubtful = selectedFormation && isPending(selectedFormation) ? doubts.get(selectedFormation.formationId) ?? NOBODY : NOBODY;
   // 没把握的人在哪一刻挤到一起过（修串号第 2 步）：改错条写原因，时刻可点。
-  const doubtEvents = useMemo(() => selectedFormation && doubtful.length > 0
+  const recognisedDoubtEvents = useMemo(() => selectedFormation && recognisedDoubtful.length > 0
     ? identityDoubtEvents(identityAnalysis, selectedFormation.formationId) : [],
-  [identityAnalysis, selectedFormation, doubtful.length]);
+  [identityAnalysis, selectedFormation, recognisedDoubtful.length]);
+  // 这些提示只对眼下这个队形里还在的人说；「几号是谁」的小图只列这支舞里还有的人（盲审第六轮 3.3：去掉的人还在小图和提示里）。
+  const { doubtful, events: doubtEvents } = useMemo(
+    () => doubtsAmong(selectedFormation?.dancers.map((dancer) => dancer.id) ?? [], recognisedDoubtful, recognisedDoubtEvents),
+    [selectedFormation, recognisedDoubtful, recognisedDoubtEvents],
+  );
+  const roster = useMemo(() => identityAnalysis ? dancersInDance(identityAnalysis, storedFormations) : [], [identityAnalysis, storedFormations]);
 
   /** 选中队形之后（转一圈）第一个还待确认的队形；没有就是 null。 */
   const nextPendingItem = (): ReviewSequenceItem | null => {
@@ -593,6 +609,7 @@ export default function ReviewStep({
           <View style={styles.padded}>
             <IdentityCorrectionBar
               expectedPeople={identityAnalysis.expectedPeople}
+              roster={roster}
               correctionCount={identityAnalysis.identity?.corrections?.length ?? 0}
               onSwap={onSwapDancers ?? (() => false)}
               onUndo={onUndoSwap}
@@ -603,15 +620,16 @@ export default function ReviewStep({
                 ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
               doubtful={doubtful}
               doubtEvents={doubtEvents}
-              endFor={correctableRun ? (time, a, b) => nextConfirmationTime(correctableRun, time, a, b) : undefined}
+              startFor={correctableRun ? (time, a, b) => swapRangeAt(correctableRun, time, a, b, timeline).start : undefined}
+              endFor={correctableRun ? (time, a, b) => swapRangeAt(correctableRun, time, a, b, timeline).end : undefined}
               onSeek={(time) => {
                 editorDispatch({ type: "SET_PLAYING", payload: false });
                 editorDispatch({ type: "SET_CURRENT_TIME", payload: time });
               }}
               onPick={setPickedIds}
               large={area.width >= 700}
-              lastKeptManual={lastSwapKeptManual}
-              busyText={repairing ? tx("正在按补点重新认人…") : null}
+              lastSwap={lastSwap}
+              busyText={busyText}
               onAddNaming={onAddNamingAt ? async (time) => describeAddNaming(time, await onAddNamingAt(time), maxNamings) : undefined}
             />
           </View>
@@ -623,7 +641,7 @@ export default function ReviewStep({
           {selectedFormation ? (
             <View style={styles.caption}>
               <Text numberOfLines={1} style={styles.captionName}>
-                {selectedIndex + 1}/{sequence.length} · {displayFormationName(selectedFormation.name)}
+                {selectedIndex + 1}/{sequence.length} · {displayFormationName(selectedFormation.name, selectedIndex + 1)}
               </Text>
               {selectedFormation.dancers.some((dancer) => dancer.depthUncertain) ? (
                 <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝前后位置没把握")}</Text>
@@ -649,9 +667,6 @@ export default function ReviewStep({
               ))}
             </View>
           ) : null}
-          {selectedFormation && rawView && selectedFormation.isManuallyEdited && selectedFormation.rawDancers ? (
-            <Text numberOfLines={2} style={styles.viewSwitchNote}>{tx("这个队形手动改过，显示的是你改的站位。")}</Text>
-          ) : null}
           {/* 为什么待确认（被挡住、蹲下弯腰）：一行，确认后不再显示（设计稿 R-01、R-02）。 */}
           {/* 有"?"位的卡（cards-snap 设计稿第六节）：这句排在其它待确认原因前面；已确认的卡上"?"也照样能点。 */}
           {selectedFormation && describeUnidentified(selectedFormation, unidentifiedContext, maxNamings) ? (
@@ -659,7 +674,7 @@ export default function ReviewStep({
           ) : selectedFormation && selectedFormation.needsReview === true && describeReviewReason(selectedFormation.reviewReasons) ? (
             <Text numberOfLines={2} style={styles.reviewReason}>{describeReviewReason(selectedFormation.reviewReasons)}</Text>
           ) : null}
-          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} /> : null}
+          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} shownId={selectedFormation?.formationId} /> : null}
           {formations.length > 0 ? (
             <FormationReviewSequence
               formations={formations}
@@ -915,7 +930,6 @@ const styles = StyleSheet.create({
   viewSwitchItemOn: { backgroundColor: STUDIO_COLORS.accentSoft },
   viewSwitchText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
   viewSwitchTextOn: { color: STUDIO_COLORS.text },
-  viewSwitchNote: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
   captionLegend: { color: "#f2a122", fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
   statePill: { paddingHorizontal: STUDIO_SPACE.xs, paddingVertical: 2, borderRadius: 10 },
   statePending: { backgroundColor: "rgba(241,198,109,0.16)" },

@@ -8,11 +8,56 @@ import type { AppearanceContext } from "./appearance";
 import type { AnchorInfo } from "./anchors";
 import { applyCuts, mergeSamples } from "./combo";
 import type { ComboResult } from "./combo";
-import type { FeaturePathParams } from "./featurePath";
-import { splitTrackletsAt } from "./pipeline";
-import type { FrozenResult } from "./pipeline";
 import type { IdentityVideo } from "./prepare";
 import type { TrackSet } from "./stitch";
+import type { TrackMergeEvent } from "./tracker";
+
+/** 把事件里继续存在的轨迹在事件那一帧切开（那一帧起是新轨迹），返回新的轨迹划分（按第一条检测排序）。 */
+export function splitTrackletsAt(
+  video: IdentityVideo,
+  tracklets: Int32Array[],
+  events: TrackMergeEvent[],
+): { tracklets: Int32Array[]; trackletOf: Int32Array } {
+  const cutsOf = new Map<number, number[]>();
+  for (const e of events) {
+    for (let i = 0; i < e.kept.length; i += 1) {
+      const det = e.dets[e.lost.length + i];
+      if (det < 0) continue;
+      const t = video.trackletOf[det];
+      if (t < 0) continue;
+      const list = cutsOf.get(t);
+      if (list) list.push(e.pos);
+      else cutsOf.set(t, [e.pos]);
+    }
+  }
+  const parts: Int32Array[] = [];
+  tracklets.forEach((refs, t) => {
+    const cuts = cutsOf.get(t);
+    if (!cuts) {
+      parts.push(refs);
+      return;
+    }
+    const sorted = Array.from(new Set(cuts)).sort((a, b) => a - b);
+    let current: number[] = [];
+    let k = 0;
+    for (let i = 0; i < refs.length; i += 1) {
+      const pos = video.detPos[refs[i]];
+      while (k < sorted.length && pos >= sorted[k]) {
+        if (current.length) parts.push(Int32Array.from(current));
+        current = [];
+        k += 1;
+      }
+      current.push(refs[i]);
+    }
+    if (current.length) parts.push(Int32Array.from(current));
+  });
+  parts.sort((a, b) => a[0] - b[0]);
+  const trackletOf = new Int32Array(video.detectionCount).fill(-1);
+  parts.forEach((refs, id) => {
+    for (let i = 0; i < refs.length; i += 1) trackletOf[refs[i]] = id;
+  });
+  return { tracklets: parts, trackletOf };
+}
 
 export interface AtomSet {
   /** 原子段（升序的全局检测号），按第一条检测排序 */
@@ -38,6 +83,18 @@ export function buildAtoms(video: IdentityVideo, anchors: AnchorInfo[]): AtomSet
     }
   }
   return { atoms: split.tracklets, atomOf: split.trackletOf, anchorOf, clash };
+}
+
+/** 原子段否决的门槛（默认值见 FEATURE_PATH_DEFAULTS）。 */
+export interface VetoParams {
+  /** 否决门槛：max z(别的号) − z(传来的号) ≥ vetoBeta（z 分余量，按视频、按模型各自标定过）。 */
+  vetoBeta: number;
+  /** 存疑下限：vetoWeak ≤ 余量 < vetoBeta 时号保留，但标成没把握（IdentityLabel.mergeTime）。 */
+  vetoWeak: number;
+  /** 原子段至少这么长（秒）才验：框数 ≥ round(vetoMinSeconds × hz)。 */
+  vetoMinSeconds: number;
+  /** 原子段至少有这么多张外观样本才验。 */
+  vetoMinSamples: number;
 }
 
 export type VetoVerdict = "veto" | "doubt" | "ok" | "untested" | "confirmed";
@@ -122,8 +179,8 @@ export function majorityLabel(refs: Int32Array, final: ComboResult): number | nu
 export function vetoChecks(
   video: IdentityVideo,
   atoms: AtomSet,
-  pass: Pick<FrozenResult, "final" | "numbers">,
-  fp: Pick<FeaturePathParams, "vetoBeta" | "vetoWeak" | "vetoMinSeconds" | "vetoMinSamples">,
+  pass: { final: ComboResult; numbers: number[] },
+  fp: VetoParams,
 ): VetoCheck[] {
   const ctx = video as AppearanceContext;
   const { final, numbers } = pass;

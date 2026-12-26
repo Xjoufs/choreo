@@ -9,7 +9,7 @@
 export interface FormationReviewReason {
   unidentifiedCount?: number;
   /**
-   * renumbered：编号在 time 秒被改过（对调 / 补点名），这个手动改过的队形没有跟着重算，请用户核对 dancerIds。
+   * renumbered：编号在 time 秒被改过（对调 / 补点名），请用户核对 dancerIds。手动改过的队形没有跟着重算；updated 的已经跟着换了。
    * identity：这几个人在这段里有时没认准——没认出来、靠旧位置顶上，或者编号是排除法补的、挤成一团后推断的
    * （审查第 2 轮 S7、S8：这些待确认原来不写原因）。只用来显示，不降配准权重、不参与合并挑胜者。
    * shape：站位不太像常见的标准队形，按识别到的原样显示（形状待确认）。
@@ -26,21 +26,34 @@ export interface FormationReviewReason {
   wholeDancerIds?: number[];
   /** 仅 renumbered：编号从哪一刻起改的（秒）。 */
   time?: number;
+  /** 仅 renumbered：这个原来已确认的队形，站位已经按新编号换过了（识别出来的重算过，视频放完以后的直接换了两人）。 */
+  updated?: boolean;
 }
 
 /**
- * 队形的形状。row 一排 / column 一列 / diagonal 斜线 / triangle 三角形（含金字塔）/ v、inverted-v V 字 /
+ * 队形的形状。row 一排 / column 一列 / diagonal 斜线 / triangle 三角形（含金字塔）/ v 倒 V 字（尖朝后台）、inverted-v V 字（尖朝观众，图上看就是 V；
+ * 编号是早先按相反的叫法起的，存在作品里，不改）/
  * rows 多排（含交错）/ grid 对齐方阵 / diamond 菱形 / arc 弧形 / circle 圆形 / free 自由队形。
  */
 export type FormationShape =
   | "row" | "column" | "diagonal" | "triangle" | "v" | "inverted-v" | "rows"
   | "grid" | "diamond" | "arc" | "circle" | "free";
 
-/** 一个队形：时间点上的舞者站位快照 */
+/**
+ * 一个队形：一段时间里的站位（2026-12-25 主人定：「一个队形应该是多少秒到多少秒，这不是摆 pose，是在队形里跳舞」）。
+ * 从几秒到几秒一律取 buildFormationTimeline（src/cv/formationTimeline.ts）算出来的 start / end，不要拿 videoTime 当「这个队形的时间」。
+ */
 export interface Formation {
   formationId: string;
   name: string;              // 如 "开场队形"、"副歌 V 字"
-  videoTime: number;         // 视频时间点（秒）
+  /** 代表画面时刻（秒）：检查时对着看的那一帧，总在这个队形的起止时间之内。 */
+  videoTime: number;
+  /**
+   * 人亲手定的起止时间（秒），两个一起给才算数（SET_FORMATION_RANGE 写）。
+   * 没有时按识别出来的站定段算；手工队形没有站定段，按相邻队形的时间推算。旧项目没有这两个字段，原样打开。
+   */
+  startTime?: number;
+  endTime?: number;
   dancers: FormationDancer[];
   isAIGenerated: boolean;    // AI 是否生成
   isManuallyEdited: boolean; // 是否被手动修正过
@@ -61,6 +74,16 @@ export interface Formation {
   needsReview?: boolean;
   /** 待确认的具体原因（遮挡 / 蹲伏弯腰等），用户确认后清空。 */
   reviewReasons?: FormationReviewReason[];
+  /** 上一次去掉人时记下的站位：之后加人，新来的人顶上空位用（见 cv/vacatedSpots）。旧作品没有。 */
+  vacated?: VacatedSpots;
+}
+
+/** 去掉人时记下的站位（主人 2026-12-25：换队员时新来的人直接站到走的人的位置，其他人不动）。 */
+export interface VacatedSpots {
+  /** 去掉之前每个人（含被去掉的人）站在哪。 */
+  before: FormationDancer[];
+  /** 去掉之后剩下的人站在哪。之后只要有人不在这里了（被手动挪过、又增减过别的人），这份记录就作废。 */
+  after: Array<{ id: number; x: number; y: number }>;
 }
 
 export type DancerDepthLayer = "back" | "middle" | "front";

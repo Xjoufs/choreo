@@ -21,6 +21,11 @@ export function describeReviewReason(reasons: FormationReviewReason[] | undefine
   const renumbered = reasons.find((reason) => reason.kind === "renumbered");
   if (renumbered) {
     const who = whoText(renumbered.dancerIds);
+    if (renumbered.updated) {
+      return who
+        ? tx("{0} 号的编号改过，队形已经跟着换了，请核对一下。", who)
+        : tx("编号重新认过，队形已经跟着换了，请核对各人编号。");
+    }
     return who
       ? tx("编号改过，这个手动改的队形没有自动更新，请核对 {0} 号。", who)
       : tx("编号重新认过，这个手动改的队形没有自动更新，请核对各人编号。");
@@ -36,12 +41,15 @@ export function describeReviewReason(reasons: FormationReviewReason[] | undefine
       ? tx("{0} 号一直被挡住，站位可能不准，请核对一下。", who)
       : tx("{0} 号当时被挡住了，位置是按相邻时刻补的，请核对一下。", who);
   }
+  // posture 量到的只是「这个人这一刻的身高估计不到他自己前后 5 秒里最高那一档的 0.75」（groupLayout.crouchedDancers），
+  // 蹲下、刚退到后排（离镜头远了）、被挡住一部分都会这样，原因里也没记是哪一种。原来写「当时在蹲下或弯腰」，
+  // 人只是站到后排时用户对着视频找不到蹲下的人（盲测第 2 轮 2.2）：只说量到的事，可能的原因放在括号里。
   const posture = reasons.find((reason) => reason.kind === "posture" && reason.dancerIds.length > 0);
   if (posture) {
     const who = whoText(posture.dancerIds);
     return who
-      ? tx("{0} 号当时在蹲下或弯腰，站位可能偏，请核对一下。", who)
-      : tx("多名舞者当时在蹲下或弯腰，站位可能偏，请核对一下。");
+      ? tx("{0} 号当时在画面里明显变矮（可能是蹲下、退到后面或被挡住一部分），站位可能偏，请核对一下。", who)
+      : tx("多名舞者当时在画面里明显变矮（可能是蹲下、退到后面或被挡住一部分），站位可能偏，请核对一下。");
   }
   // 最像的标准队形也不够像：没有整理，按识别到的原样显示（设计稿第四节）。排在认人没把握前面（收尾 F4）。
   if (reasons.some((reason) => reason.kind === "shape")) return tx("站位不太像常见队形，按原样显示，请核对一下。");
@@ -54,12 +62,13 @@ export function describeReviewReason(reasons: FormationReviewReason[] | undefine
       : tx("多名舞者当时没认准，编号或站位是推断的，请核对一下。");
   }
   // 合并进来的相邻几段里被挡 / 蹲下过，显示的这一刻没问题（收尾 F4）：不说「当时」，免得和显示的站位对不上。
+  // 「蹲下过」和上面 posture 是同一个量法，同样只说量到的事（盲测第 2 轮 2.2）。
   const nearby = reasons.find((reason) => reason.kind === "nearby" && reason.dancerIds.length > 0);
   if (nearby) {
     const who = whoText(nearby.dancerIds);
     return who
-      ? tx("{0} 号在前后几秒里被挡住或蹲下过，这里显示的是看得清的那一刻，请核对一下。", who)
-      : tx("多名舞者在前后几秒里被挡住或蹲下过，这里显示的是看得清的那一刻，请核对一下。");
+      ? tx("{0} 号在前后几秒里被挡住或在画面里明显变矮过，这里显示的是看得清的那一刻，请核对一下。", who)
+      : tx("多名舞者在前后几秒里被挡住或在画面里明显变矮过，这里显示的是看得清的那一刻，请核对一下。");
   }
   return null;
 }

@@ -6,7 +6,7 @@ import type { IdentityLabel } from "../src/cv/identity";
 import { ANALYSIS_SAMPLE_FPS, buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
 import { staticEdgeGhosts } from "../src/cv/identityFrames";
 import { frameMotionOf } from "../src/cv/holdSegmentation";
-import type { VideoDetectionResult } from "../src/native/videoDetection";
+import type { VideoDetectionResult } from "../src/types/videoDetection";
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * Math.max(0, Math.min(1, k));
 

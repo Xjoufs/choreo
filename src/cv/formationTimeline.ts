@@ -1,7 +1,4 @@
 import type { Formation, FormationDancer } from "../types/formation";
-import { formatTime, formatTimeRange } from "../utils/formatTime";
-import { tx } from "../i18n/tx";
-import { displayFormationName } from "../i18n/displayNames";
 import {
   MAX_ENDPOINT_SHIFT, MIN_OWN_MOVE_SECONDS, anchoredPath, hasUsableTrajectory, ownMoveWindow, pathSpan, samplePath,
   transitionActiveSpans, transitionKey,
@@ -59,19 +56,35 @@ export const MAX_MOVE_SECONDS = 3;
 export const MIN_HOLD_SECONDS = 1;
 /** 手工队形之间没有分段信息：相邻两个队形的间隔里拿这一部分走位（不超过 MAX_MOVE_SECONDS），其余时间站定。 */
 export const MANUAL_MOVE_FRACTION = 0.5;
+/** 人把两个队形改得首尾相接时，至少留这么多秒给大家走过去（见 buildFormationTimeline）。 */
+const MIN_WALK_SECONDS = 1;
 /** 位移小于这个距离（舞台 0–100 坐标，大约一个圆点的半径）的人不画位移路径。 */
 export const MOVE_EPSILON = 4;
+
+type Span = { start: number; end: number };
 
 export interface TimelineBlock {
   formationId: string;
   /** 从 1 开始的序号。 */
   index: number;
+  /** 存着的名字原样带出；显示时用 displayFormationName(name, index) 换成当前界面语言和现在的序号。 */
   name: string;
   /** 站定的起止时间（秒）。 */
   start: number;
   end: number;
   /** true：站定段不是识别出来的，是按相邻队形的时间推算的（手工队形，或时间被改到原站定段之外）。 */
   estimated: boolean;
+  /** true：没有识别出来的站定段（手工队形）：起止和排在第几都由人定，改时间可以越过别的队形（见 formationRangeProblem）。 */
+  byHand?: boolean;
+  /** true：起止是人亲手定的（Formation.startTime / endTime）。它的结束就是大家开始走的时刻（见 moveStartTime）。 */
+  ownRange?: boolean;
+  /** 人把开始 / 结束改到了识别出来的站定段之外或之内（差得看得出来）：量出来的走位要跟着改（见 shownWindow）。 */
+  startMoved?: boolean;
+  endMoved?: boolean;
+  /** 给后一个队形让出了时间（走位的 1 秒，或后一个就加在它站着的那一段里），结束提前了；这里是原来的结束（人填的，或识别出来的）。 */
+  endBeforeWalk?: number;
+  /** true：它和前一个队形之间有一个队形被人删掉了，从前一个直接走过来（见 moveStartTime、transitionPaths）。 */
+  afterDeleted?: boolean;
   /** 这个队形的代表画面时刻。 */
   time: number;
   dancers: FormationDancer[];
@@ -80,26 +93,137 @@ export interface TimelineBlock {
 
 export interface HoldSpan { linkedFormationId: string; startTime: number; endTime: number }
 
+/** 起止时间差不到这么多秒就算没改：页面上按 0.1 秒显示和填写，识别出来的时刻更细。 */
+const SAME_TIME_SECONDS = 0.1;
+/** 一个队形最短这么长（秒）：比这还短就不成一段了。 */
+const MIN_RANGE_SECONDS = 0.1;
+/**
+ * 推算出来的结束时间落在十分之一秒上：识别出来的时刻和页面填进来的都是这么细，除以二会多出一位
+ * （盲审第八轮复查：0:54.9 加的队形，时间框里结束写成 0:57.45）。只往早取，不会伸进下一个队形；会塌成一个点时照原样。
+ */
+function onTenth(end: number, start: number): number {
+  const tenth = Math.floor(end * 10 + 1e-6) / 10;
+  return tenth - start >= MIN_RANGE_SECONDS - 1e-9 ? tenth : end;
+}
+
+/** 后一个队形从 nextStart 开始，从 start 站起的这一个要在哪一刻结束，大家才走得过去。 */
+export function endMakingWay(start: number, nextStart: number): number {
+  return onTenth(nextStart - Math.min(MIN_WALK_SECONDS, (nextStart - start) / 2), start);
+}
+
+/**
+ * 每个队形至少要留住到哪一刻，别的队形不能在那之前开始。结束只是推算的（手工队形）会跟着让，只要不早过它自己的开始；
+ * 给走位让出的 1 秒不算没了；后一个已经占着它结尾的，按现在让到哪里算。
+ */
+export function keptUntil<T extends Pick<TimelineBlock, "start" | "end" | "estimated" | "endBeforeWalk">>(timeline: readonly T[]): (block: T) => number {
+  return (block) => {
+    if (block.estimated) return block.start + MIN_RANGE_SECONDS;
+    const next = timeline[timeline.indexOf(block) + 1];
+    const whole = block.endBeforeWalk ?? block.end;
+    return next && whole > next.start + 1e-6 ? block.end : whole;
+  };
+}
+
+/** 人亲手定的起止时间（两个都是数、而且结束晚于开始才算数）。 */
+export function ownRangeOf(formation: Pick<Formation, "startTime" | "endTime">): { start: number; end: number } | null {
+  const { startTime, endTime } = formation;
+  return typeof startTime === "number" && typeof endTime === "number" && Number.isFinite(startTime) && Number.isFinite(endTime) &&
+    startTime >= 0 && endTime - startTime >= MIN_RANGE_SECONDS - 1e-9 ? { start: startTime, end: endTime } : null;
+}
+
+type FormationRangeProblem =
+  /** 不是数，或开始早于 0。 */
+  | { kind: "invalid" }
+  /** 结束不晚于开始（或短于 MIN_RANGE_SECONDS）。 */
+  | { kind: "too-short" }
+  /**
+   * 伸进了前一个队形：最早只能从 limit 开始。带 previousStart 的，前一个队形的结束时间只是推算的、会让开，
+   * 拦住的是它的开始：说「前一个队形站到那时」就和列表上写的结束时间对不上（盲审第七轮复查 16）。
+   */
+  | { kind: "before-previous"; limit: number; previousStart?: number }
+  /** 伸进了后一个队形：最晚只能到 limit。 */
+  | { kind: "after-next"; limit: number };
+
+/**
+ * 这个队形能不能改成从 start 到 end：别的队形的起止时间不动，所以不能和它们重叠（两个队形之间留出来的时间是换位）。
+ * - 识别出来的队形只能在前后两个队形之间改：它在视频里就是第几个，走位也是照着前后两个量的。
+ * - 手工队形（byHand）只要那一段空着就行，可以越过别的队形，先后跟着时间走
+ *   （盲审第八轮 4.1、2.1：填了一段空着的时间，却被「前一个队形站到那时」拦下来，想把两段对调只能删了重摆）。
+ * 两段可以首尾相接（「一个八拍一个队形」就是这么填的）：走过去的 1 秒由时间线从前一个的结尾让出来（endBeforeWalk），
+ * 界限仍按让之前的算；后一个本来就占着它结尾的（「添加」放不下时借的时间），按现在让到哪里算。
+ * 能改返回 null；不能改返回原因和界限（界面拿去写成一句话）。timeline 是改之前的 buildFormationTimeline 结果。
+ * 视频多长不管：队形可以排到视频结束之后，视频放完以后只播队形（主人 2026-12-25，盲审第六轮 2.1）。
+ */
+export function formationRangeProblem(
+  timeline: ReadonlyArray<Pick<TimelineBlock, "formationId" | "start" | "end" | "estimated" | "byHand" | "endBeforeWalk">>,
+  formationId: string,
+  start: number,
+  end: number,
+): FormationRangeProblem | null {
+  const index = timeline.findIndex((block) => block.formationId === formationId);
+  if (index < 0 || !Number.isFinite(start) || !Number.isFinite(end) || start < 0) return { kind: "invalid" };
+  // 原样确认不算改：页面自己给出的起止不该被拦下来（盲审第六轮 2.7：时间框不改直接点「确定」也报错）。
+  if (Math.abs(start - timeline[index].start) < 1e-6 && Math.abs(end - timeline[index].end) < 1e-6) return null;
+  if (end - start < MIN_RANGE_SECONDS - 1e-9) return { kind: "too-short" };
+  const kept = keptUntil(timeline);
+  const beforePrevious = (block: typeof timeline[number]): FormationRangeProblem => block.estimated
+    ? { kind: "before-previous", limit: kept(block), previousStart: block.start }
+    : { kind: "before-previous", limit: kept(block) };
+  if (!timeline[index].byHand) {
+    const previous = timeline[index - 1];
+    const next = timeline[index + 1];
+    if (previous && start < kept(previous) - 1e-6) return beforePrevious(previous);
+    if (next && end > next.start + 1e-6) return { kind: "after-next", limit: next.start };
+    return null;
+  }
+  const hit = timeline.findIndex((block, i) => i !== index && start < kept(block) - 1e-6 && end > block.start + 1e-6);
+  if (hit < 0) return null;
+  const block = timeline[hit];
+  // 按现在的先后说。挪到前面去、只是结尾伸进了某一个里面的，在新的位置上它就是「后一个」。
+  const entersFromBefore = start < block.start - 1e-6 && end <= kept(block) + 1e-6;
+  return hit < index && !entersFromBefore ? beforePrevious(block) : { kind: "after-next", limit: block.start };
+}
+
+/**
+ * duration：视频长度（知道的时候给）。最后一个队形是在视频里面开始的，推算出来的结束时间就不超过视频末尾：视频拖到最后
+ * 加的队形，原来写成 0:47.87–0:48.87，比 0:48 的视频还长（盲审第六轮 2.7）。排在视频结束之后的队形不受这个限制
+ *（主人 2026-12-25：视频放完后还能接着加队形）。
+ * 人把两个队形改得首尾相接（或只差零点几秒）、或把一个队形加在前一个站着的那一段里时，前一个提前结束，留 MIN_WALK_SECONDS
+ * 给大家走过去；前一个太短就让出一半。以前照填的算，换位的时间是 0，所有人一下跳过去，路线和目标圈也没了（盲审第九轮 3.2）。
+ * 存着的起止不改：后一个挪走或删掉，前一个自己就回到原来的结束（盲审第十轮 2.4）。让不让只看时间，不看站位：
+ * 以前站位一样就不让，拖一下后一个队形里的人，前一个填好的结束就悄悄早了 1 秒（盲审第十轮 2.1）。
+ * 识别出来的两段本来就挨得近的不动，那是视频里真的走得快。
+ * removed：人删掉的队形原来占的时段（run.identity.removedSpans）；前后两个队形之间夹着这样一段的，后一个标 afterDeleted。
+ */
 export function buildFormationTimeline(
   formations: Formation[],
   holds: HoldSpan[] | undefined,
+  duration?: number | null,
+  removed?: readonly Span[],
 ): TimelineBlock[] {
   const spans = new Map((holds ?? []).map((hold) => [hold.linkedFormationId, hold]));
+  const differs = (mine: number, measured: number) => Math.abs(mine - measured) > SAME_TIME_SECONDS;
   const blocks = formations
     .filter((formation) => Number.isFinite(formation.videoTime))
-    .map((formation) => {
-      const span = spans.get(formation.formationId);
+    .map((formation): TimelineBlock & { detached: boolean } => {
+      // 人亲手定过起止时间的，以它为准；否则用识别出来的站定段。
+      const own = ownRangeOf(formation);
+      const recognised = spans.get(formation.formationId);
+      const span = own ? { startTime: own.start, endTime: own.end } : recognised;
       const valid = span && Number.isFinite(span.startTime) && Number.isFinite(span.endTime) &&
         span.startTime <= formation.videoTime + 1e-6 && span.endTime >= formation.videoTime - 1e-6;
       return {
         formationId: formation.formationId,
         index: 0,
-        // 时间线只用来显示：名字在这里换成当前界面语言（存着的名字不动）。
-        name: displayFormationName(formation.name),
+        name: formation.name,
         // 没有可用的站定段（手工队形，或手动改过时间、已经不在原来的站定段里）：先只认它自己的时刻，下面再推算。
         start: valid ? span.startTime : formation.videoTime,
         end: valid ? span.endTime : formation.videoTime,
         estimated: !valid,
+        ...(recognised ? {} : { byHand: true }),
+        ...(valid && own ? { ownRange: true } : {}),
+        ...(valid && own && recognised && differs(own.start, recognised.startTime) ? { startMoved: true } : {}),
+        ...(valid && own && recognised && differs(own.end, recognised.endTime) ? { endMoved: true } : {}),
         // 有分段记录但时间被改到段外的队形，只保留最短站定时长，不替识别结果多报站定时间。
         detached: !valid && span !== undefined,
         time: formation.videoTime,
@@ -112,31 +236,62 @@ export function buildFormationTimeline(
   blocks.forEach((block, i) => {
     if (!block.estimated) return;
     const next = blocks[i + 1];
-    if (!next) { block.end = block.start + MIN_HOLD_SECONDS; return; }
+    if (!next) {
+      // 后面没有队形了：站最短的一段；在视频里面开始的不超过视频末尾（离末尾太近时也至少留出能成一段的长度）。
+      const limit = duration != null && duration > 0 && block.start < duration - 1e-6
+        ? Math.max(duration, block.start + MIN_RANGE_SECONDS) : Number.POSITIVE_INFINITY;
+      block.end = onTenth(Math.min(block.start + MIN_HOLD_SECONDS, limit), block.start);
+      return;
+    }
     const gap = Math.max(0, next.start - block.start);
     const move = Math.min(MAX_MOVE_SECONDS, gap * MANUAL_MOVE_FRACTION);
-    block.end = block.detached ? block.start + Math.min(MIN_HOLD_SECONDS, gap) : block.start + gap - move;
+    // 时刻被改到下一个队形的站定段里面时 gap 是 0：先给最短站定时长，下面「不重叠」那一步在两个代表时刻的中点分开，
+    // 不让它塌成 0 秒（盲审第五轮 3.2：队形 2 改到 0:14，显示成「0:14–0:14」）。
+    block.end = onTenth(block.start + (!block.detached ? gap - move : gap > 0 ? Math.min(MIN_HOLD_SECONDS, gap) : MIN_HOLD_SECONDS), block.start);
   });
-  // 相邻两段不重叠：有重叠时在两个代表时刻的中点分开。
+  // 相邻两段不重叠：这个间隔是人定的，前一个让；否则在两个代表时刻的中点分开。
   for (let i = 1; i < blocks.length; i += 1) {
     const previous = blocks[i - 1];
     const current = blocks[i];
-    if (previous.end > current.start) {
+    // 这个间隔是人定的：有一个是手工队形，或者识别出来的那个，挨着的这一头亲手改过。
+    const byHand = (block: TimelineBlock, moved: boolean | undefined) => block.byHand === true || (block.ownRange === true && moved === true);
+    const leave = endMakingWay(previous.start, current.start);
+    if (!previous.estimated && current.start > previous.start + 1e-6 && (byHand(previous, previous.endMoved) || byHand(current, current.startMoved))) {
+      if (previous.end > leave + 1e-6) {
+        previous.endBeforeWalk = previous.end;
+        previous.end = leave;
+        if (!previous.byHand) previous.endMoved = true;
+      }
+    } else if (previous.end > current.start) {
       const middle = (previous.time + current.time) / 2;
       previous.end = Math.min(previous.end, middle);
       current.start = Math.max(current.start, middle);
+    }
+    if (removed?.some((span) => Math.min(span.end, current.start) - Math.max(span.start, previous.end) > SAME_TIME_SECONDS)) {
+      current.afterDeleted = true;
     }
   }
   return blocks.map(({ detached: _detached, ...block }, index) => ({ ...block, index: index + 1 }));
 }
 
-/** 从 previous 换到 current 的走位从哪一刻开始：只占 current 站定前的最后 MAX_MOVE_SECONDS 秒。 */
+/**
+ * 从 previous 换到 current 的走位从哪一刻开始（没有真实轨迹可用时）。
+ * - previous 的结束是人亲手定的：就从那一刻开始，一直走到 current 开始。一个队形是从几秒到几秒的一段（主人 2026-12-25），
+ *   人写的「到 0:08」就是大家开始走的时刻（盲审第六轮 2.4：原来人停到 0:17 才动，中间标成「空档…没有识别到站定的队形」）。
+ * - 两个队形之间有一个队形被人删掉了：也从 previous 结束一直走到 current 开始。那一段不是「没有识别到」，
+ *   是人不要那个队形，空出来的时间都用来走（盲审第七轮 2.11）。
+ * - 否则（识别出来的站定段）：只占 current 站定前的最后 MAX_MOVE_SECONDS 秒，前面那一段是没识别到站定队形的空档。
+ */
 export function moveStartTime(previous: TimelineBlock, current: TimelineBlock): number {
-  return Math.max(previous.end, current.start - MAX_MOVE_SECONDS);
+  return previous.ownRange || current.afterDeleted ? previous.end : Math.max(previous.end, current.start - MAX_MOVE_SECONDS);
 }
 
-/** 这段过渡的真实轨迹（有可用的才返回）。 */
+/**
+ * 这段过渡的真实轨迹（有可用的才返回）。两个队形之间有一个队形被人删掉了就不用：量到的路线会先走到被删的位置站几秒，
+ * 再走去下一个（盲审第七轮 2.1），删掉的就是这一次。
+ */
 function transitionPaths(trajectories: TrajectoryMap | undefined, previous: TimelineBlock, current: TimelineBlock): ReadonlyMap<number, TrajectoryPath> | null {
+  if (current.afterDeleted) return null;
   const paths = trajectories?.get(transitionKey(previous.formationId, current.formationId));
   return paths && hasUsableTrajectory(paths) ? paths : null;
 }
@@ -157,18 +312,49 @@ export interface TimelineViewOptions {
  */
 export const MIN_DANCER_MOVE_SECONDS = MIN_OWN_MOVE_SECONDS;
 
-type Span = { start: number; end: number };
-
 /**
  * 一段过渡怎么播：
  * - linear：没有可用的真实轨迹，或默认模式下没人有走动段——空档 + 最后 MAX_MOVE_SECONDS 秒直线换位（原来的做法）；
  * - full：「完整路线」——整段都是换位，有轨迹的人按完整路线走；
- * - active（默认）：全组走动区间 window 里换位；spans 是其中真正有人在走的几段（时间条画换位线，段与段之间画「原地」）。
+ * - active（默认）：全组走动区间里换位；spans 是其中真正有人在走的几段（时间条画换位线，段与段之间画「原地」）。
+ * 后两种的 clock 把画面上的时刻和量到的时刻对起来（人改过起止时两者不同，见 retime）；spans 是量到的时刻。
  */
 type TransitionPlan =
   | { mode: "linear"; moveStart: number }
-  | { mode: "full"; paths: ReadonlyMap<number, TrajectoryPath> }
-  | { mode: "active"; paths: ReadonlyMap<number, TrajectoryPath>; window: Span; spans: Span[] };
+  | { mode: "full"; paths: ReadonlyMap<number, TrajectoryPath>; clock: Clock }
+  | { mode: "active"; paths: ReadonlyMap<number, TrajectoryPath>; clock: Clock; spans: Span[] };
+
+/** 量到的 measured 这一段在画面上占 shown 这一段；没改过时间的过渡两段相同。 */
+interface Clock { measured: Span; shown: Span }
+
+/** 把时刻 t 从 from 这一段按比例换到 to 这一段（两段相同时原样返回，段外按同样的比例往外推）。 */
+function mapTime(t: number, from: Span, to: Span): number {
+  if (from.start === to.start && from.end === to.end) return t;
+  if (Math.abs(t - from.end) < 1e-9) return to.end;
+  return to.start + (t - from.start) * (to.end - to.start) / (from.end - from.start);
+}
+
+/**
+ * 人把上一个队形的结束或下一个队形的开始改了：量到的走位跟着改到新的时间里，路线不变。
+ * - 结束改到哪一刻，大家就从那一刻开始走（主人 2026-12-25：一个队形是从几秒到几秒的一段）；开始改到哪一刻，大家就在那一刻到位；
+ * - 没改的那一头留在量到的时刻：提前结束时多出来的时间都用在走位上；推迟结束时先保住原来的走位用时，放得下就往后顺延。
+ * 盲审第七轮 2.2：三角形的结束从 0:40.4 改到 0:37，人还是站到 0:40 才走，标着「未换位」；改晚了又先跳到半路上再赶去下一个。
+ */
+function retime(previous: TimelineBlock, current: TimelineBlock, measured: Span): Clock {
+  const length = measured.end - measured.start;
+  let { start, end } = measured;
+  if (current.startMoved) end = current.start;
+  if (previous.endMoved) start = previous.end;
+  else if (current.startMoved) start = Math.max(previous.end, Math.min(start, end - length));
+  if (previous.endMoved && !current.startMoved) end = Math.min(current.start, Math.max(end, start + length));
+  return { measured, shown: end > start && length > 0 ? { start, end } : measured };
+}
+
+/** 量到的轨迹覆盖哪一段（同一段过渡里每个人的轨迹起止相同）。 */
+function measuredRange(paths: ReadonlyMap<number, TrajectoryPath>): Span | null {
+  for (const path of paths.values()) if (path.points.length >= 2) return pathSpan(path);
+  return null;
+}
 
 /** 同一段过渡的走动时段按轨迹表缓存：播放中每 0.1 秒算一次舞台，不重复合并。 */
 const spansCache = new WeakMap<ReadonlyMap<number, TrajectoryPath>, { key: string; spans: Span[] }>();
@@ -184,11 +370,16 @@ function activeSpans(paths: ReadonlyMap<number, TrajectoryPath>, start: number, 
 
 function transitionPlan(previous: TimelineBlock, current: TimelineBlock, trajectories?: TrajectoryMap, options?: TimelineViewOptions): TransitionPlan {
   const paths = transitionPaths(trajectories, previous, current);
-  if (paths && options?.fullPaths) return { mode: "full", paths };
   if (paths) {
-    const spans = activeSpans(paths, previous.end, current.start);
-    // 全组走动区间 W = 第一段开始到最后一段结束（同 transitionActiveWindow）。
-    if (spans.length > 0) return { mode: "active", paths, window: { start: spans[0].start, end: spans[spans.length - 1].end }, spans };
+    const between = { start: previous.end, end: current.start };
+    // 起止没改过时，量到的就是两个队形之间这一段。
+    const measured = (previous.endMoved || current.startMoved ? measuredRange(paths) : null) ?? between;
+    if (options?.fullPaths) return { mode: "full", paths, clock: { measured, shown: between } };
+    const spans = activeSpans(paths, measured.start, measured.end);
+    // 全组走动区间 = 第一段开始到最后一段结束（同 transitionActiveWindow）。
+    if (spans.length > 0) {
+      return { mode: "active", paths, clock: retime(previous, current, { start: spans[0].start, end: spans[spans.length - 1].end }), spans };
+    }
   }
   return { mode: "linear", moveStart: moveStartTime(previous, current) };
 }
@@ -199,7 +390,7 @@ function transitionPlan(previous: TimelineBlock, current: TimelineBlock, traject
  */
 export function transitionStartTime(previous: TimelineBlock, current: TimelineBlock, trajectories?: TrajectoryMap, options?: TimelineViewOptions): number {
   const plan = transitionPlan(previous, current, trajectories, options);
-  return plan.mode === "full" ? previous.end : plan.mode === "active" ? plan.window.start : plan.moveStart;
+  return plan.mode === "full" ? previous.end : plan.mode === "active" ? plan.clock.shown.start : plan.moveStart;
 }
 
 /**
@@ -254,9 +445,11 @@ export function timelineSegments(timeline: TimelineBlock[], duration: number, tr
       if (plan.mode === "active") {
         let cursor = previous.end;
         plan.spans.forEach((span) => {
-          push("still", cursor, span.start, previous, block);
-          push("move", span.start, span.end, previous, block);
-          cursor = span.end;
+          const start = mapTime(span.start, plan.clock.measured, plan.clock.shown);
+          const end = mapTime(span.end, plan.clock.measured, plan.clock.shown);
+          push("still", cursor, start, previous, block);
+          push("move", start, end, previous, block);
+          cursor = end;
         });
         push("still", cursor, block.start, block, null);
       } else {
@@ -275,15 +468,16 @@ export function timelineSegments(timeline: TimelineBlock[], duration: number, tr
 /**
  * 图例里和时间条有关的两项要不要列（审查第 2 轮 A6）：按时间条同一套时段（timelineSegments，同样的 fullPaths）看实际有没有。
  * 「完整路线」开着时，没有轨迹（或全退直线）的过渡照样是「空档 + 最后 3 秒换位」，空档也要列。
- * 不用真实轨迹（直线走位、手工项目）时照旧列「空档」、不列「原地」。
+ * 不用真实轨迹（直线走位、手工项目）时不列「原地」；「空档」也看时间条上实际有没有
+ *（盲审第六轮 2.4：手工项目的时间条上没有空档，图例却列着「空档：没有识别到站定的队形」）。
  */
 export function legendTrackKinds(
   timeline: TimelineBlock[],
   options: { realPaths: boolean; fullPaths?: boolean; trajectories?: TrajectoryMap },
 ): { still: boolean; gap: boolean } {
-  if (!options.realPaths) return { still: false, gap: true };
-  const kinds = new Set(timelineSegments(timeline, 0, options.trajectories, { fullPaths: options.fullPaths }).map((segment) => segment.kind));
-  return { still: kinds.has("still"), gap: kinds.has("gap") };
+  const kinds = new Set(timelineSegments(timeline, 0, options.realPaths ? options.trajectories : undefined, { fullPaths: options.fullPaths })
+    .map((segment) => segment.kind));
+  return { still: options.realPaths && kinds.has("still"), gap: kinds.has("gap") };
 }
 
 /** 每种时段一共多少秒。 */
@@ -358,8 +552,11 @@ export function stageAtTime(timeline: TimelineBlock[], time: number, trajectorie
       continue;
     }
     const plan = transitionPlan(previous, current, trajectories, options);
-    if (plan.mode === "active") return activeMoment(previous, current, plan.paths, plan.window, plan.spans, t);
+    if (plan.mode === "active") {
+      return activeMoment(previous, current, plan.paths, plan.clock.measured, plan.spans, mapTime(t, plan.clock.shown, plan.clock.measured));
+    }
     const paths = plan.mode === "full" ? plan.paths : null;
+    const measuredTime = plan.mode === "full" ? mapTime(t, plan.clock.shown, plan.clock.measured) : null;
     const linearStart = moveStartTime(previous, current);
     const moveStart = paths ? previous.end : linearStart;
     if (t < moveStart) return still("gap", previous, previous, current);
@@ -374,7 +571,7 @@ export function stageAtTime(timeline: TimelineBlock[], time: number, trajectorie
       const origin = before.get(dancer.id);
       if (!origin || dancer.unidentified || origin.unidentified) return dancer;
       const path = paths?.get(dancer.id);
-      const onPath = path ? positionOnPath(path, origin, dancer, t) : null;
+      const onPath = path && measuredTime !== null ? positionOnPath(path, origin, dancer, measuredTime) : null;
       if (onPath && path) {
         const { points: drawn, travelled } = drawnPath(path, origin, dancer);
         if (Math.hypot(dancer.x - origin.x, dancer.y - origin.y) > MOVE_EPSILON || travelled > 1.5 * MOVE_EPSILON) {
@@ -409,6 +606,7 @@ function sampleRoute(points: TrajectoryPoint[], t: number): { x: number; y: numb
 /**
  * 默认模式下两个队形之间的时刻 t（有真实轨迹、有人有走动段）：
  * - t 在全组走动区间 window 之前：pre，舞台停在上一个队形；之后：arrived，已经是下一个队形的站位；
+ * - 时刻都是量到的时刻：人改过起止的过渡，调用的地方先用 clock 换算过来；
  * - window 里：每人按自己的走动区间（dancerMoveWindow：不足 1 秒的扩到 1 秒，扩出的这一秒在走动时段里）沿 activePoints 按时间走，
  *   之前停在起点、之后停在终点；
  *   没有 activePoints 的人（原地不动、退直线、端点差太多）起止不同就只在 spans（真正有人在走的几段）里直线挪过去，
@@ -483,38 +681,6 @@ export function timelineDuration(timeline: TimelineBlock[], videoDuration?: numb
   return Math.max(Number.isFinite(videoDuration) && videoDuration ? videoDuration : 0, last, 0);
 }
 
-/** 舞台上方那一行字：站定时是队形名和起止时间；换位、空档、开场前、结束后各有各的说法。 */
-export function describeMoment(moment: StageMoment): string {
-  if (moment.phase === "before" && moment.next) return tx("还没到第一个队形（{0} 开始）", formatTime(moment.next.start));
-  if (moment.phase === "empty" || !moment.block) return tx("还没有队形");
-  if (moment.phase === "move" && moment.next) {
-    return tx("换位中：队形 {0} → 队形 {1}", moment.block.index, moment.next.index);
-  }
-  if (moment.phase === "gap") return tx("空档：队形 {0} 之后，这段没有识别到站定的队形", moment.block.index);
-  if (moment.phase === "pre") return tx("队形 {0}（未换位）", moment.block.index);
-  if (moment.phase === "arrived") return tx("队形 {0}（已到位）", moment.block.index);
-  if (moment.phase === "after") return tx("最后一个队形之后（队形 {0} 到 {1} 结束）", moment.block.index, formatTime(moment.block.end));
-  const block = moment.block;
-  return block.end > block.start ? `${block.name}　${formatTimeRange(block.start, block.end)}` : block.name;
-}
-
-/**
- * 复核页队形图上方的一句提醒：视频此刻不在任何一个站定的队形上时，说明下面画的是哪个队形、为什么和画面对不上。
- * 站定在队形里（或没有队形）时返回 null。
- */
-export function describePlayheadAway(moment: StageMoment, canSnapshot = false): string | null {
-  if (moment.phase === "hold" || moment.phase === "empty") return null;
-  if (moment.phase === "before") return moment.next ? tx("视频还没到第一个队形（{0} 开始），下面先显示它", formatTime(moment.next.start)) : null;
-  if (!moment.block) return null;
-  if (moment.phase === "move" && moment.next) return tx("视频此刻正在换位（队形 {0} → 队形 {1}），下面仍是队形 {2}", moment.block.index, moment.next.index, moment.block.index);
-  // 能「存此刻」时提示一句（审查 C-13：短到小屏一行放得下；不能存的项目不提不存在的按钮）。
-  if (moment.phase === "gap") return canSnapshot ? tx("此刻没有站定的队形，可点「存此刻」记下") : tx("视频此刻没有站定的队形，下面仍是队形 {0}", moment.block.index);
-  // pre / arrived 只在给了真实轨迹时出现（复核页现在不给），这里也给一句，不漏分支。
-  if (moment.phase === "pre") return tx("视频此刻还没开始换位，下面仍是队形 {0}", moment.block.index);
-  if (moment.phase === "arrived") return tx("视频此刻已经换到队形 {0}，还没站定", moment.block.index);
-  return tx("视频已经在最后一个队形之后，下面仍是队形 {0}", moment.block.index);
-}
-
 /**
  * 上一个 / 下一个队形：换位、空档、未换位途中，"上一个"回到出发的队形，"下一个"去要到的队形；
  * 已到位（arrived）时 block 已经是要到的队形，和站定在它上面一样按编号前后找。
@@ -548,11 +714,17 @@ export function trackPointerX(nativeEvent: { locationX?: number; clientX?: numbe
  * 点在队形块里就留在原处；点在块外、离最近的块不超过 tolerance 秒，就落到那个队形的代表时刻。
  * 给了时间条的时段时，点在换位线（move 段）上也留在原处，方便停下来看一次两秒的换位；
  * 点在同一段过渡里两段走动之间的「原地」（前后都是 move 的 still 段）也留在原处（审查第 1 轮建议 1）。
+ * 第一个队形之前、最后一个队形之后的空白里，点得离时间条那一头（开头 / 结尾）更近也留在原处：那是要回开头、去结尾
+ *（盲审第六轮 3.4：第一个队形从 0:02 开始时，这段空白只有十几个点宽，点最左端也被吸到 0:04）。结尾在哪要给了时段才知道。
  */
 export function snapTimeToBlock(timeline: TimelineBlock[], time: number, tolerance: number, segments?: readonly TimelineSegment[]): number {
   const inside = (segment: TimelineSegment) => time >= segment.start && time <= segment.end;
   if (segments?.some((segment, i) => inside(segment) && (segment.kind === "move" ||
       (segment.kind === "still" && segments[i - 1]?.kind === "move" && segments[i + 1]?.kind === "move")))) return time;
+  const first = timeline[0];
+  if (first && time < first.start && time < first.start - time) return time;
+  const after = segments?.find((segment) => segment.kind === "after" && inside(segment));
+  if (after && after.end - time < time - after.start) return time;
   let best: TimelineBlock | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (const block of timeline) {

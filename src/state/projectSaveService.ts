@@ -1,7 +1,6 @@
 import type { ChoreographyState, SavedAsCopyPayload } from "./ChoreographyContext";
 import type { EditorState } from "../types";
-import { createLocalProjectIdentity } from "./projectIdentity";
-import { DEMO_COPY_TITLE, DEMO_PROJECT_TITLE } from "./projectDraft";
+import { createLocalProjectIdentity, DEMO_COPY_TITLE, DEMO_PROJECT_TITLE } from "../services/projectIdentity";
 import { saveProject } from "../services/projectStorage";
 
 export type ProjectSaveStatus = "idle" | "saving" | "saved" | "error";
@@ -29,6 +28,20 @@ export function subscribeProjectSaveStatus(listener: SaveStatusListener): () => 
   return () => {
     statusListeners.delete(listener);
   };
+}
+
+/**
+ * 存不上、用户选了不保存，并且真的离开了这个项目：这一版草稿不再算「还没存的修改」，保存失败的状态也收掉。
+ * 不这样的话它还留在内存里被当作没存的修改：回到首页再点开同一个项目会再问一遍「未能保存」（盲测第 4 轮），
+ * 切到后台时自动保存还会再试着把说好不存的修改写回去。
+ * 只在真的离开时调（useLeaveGuard）：选了不保存却没走成（比如接着取消了选文件），修改还在眼前，仍然算没存。
+ */
+export function discardProjectDraft(
+  state: Pick<ChoreographyState, "projectId" | "revision">,
+  dispatch: (action: { type: "DISCARD_UNSAVED_CHANGES"; payload: { projectId: string; revision: number } }) => void,
+): void {
+  dispatch({ type: "DISCARD_UNSAVED_CHANGES", payload: { projectId: state.projectId, revision: state.revision } });
+  if (getProjectSaveStatus(state.projectId) === "error") setProjectSaveStatus("idle", state.projectId);
 }
 
 export interface PersistProjectDraftResult {
@@ -85,12 +98,46 @@ export function prepareProjectForSave(state: ChoreographyState): {
   return { stateToSave, savedAsCopy };
 }
 
-export async function persistProjectDraft(
+/**
+ * 正在写盘的那一次保存。同一份草稿的同一个修订号再来请求（自动保存、返回、重试按钮同时到）就共用它：
+ * 只写一次盘，几个请求拿到同一个结果，不会有谁因为「被后来的请求顶掉」而报失败。
+ */
+let inFlightSave: {
+  projectId: string;
+  sourceRevision: number;
+  revision: number;
+  promise: Promise<PersistProjectDraftResult>;
+} | null = null;
+
+export function persistProjectDraft(
   state: ChoreographyState,
   editor: EditorState,
 ): Promise<PersistProjectDraftResult> {
-  const originalProjectId = state.projectId;
   const revision = typeof state.revision === "number" ? state.revision : undefined;
+  if (
+    revision !== undefined && inFlightSave &&
+    inFlightSave.projectId === state.projectId &&
+    inFlightSave.sourceRevision === state.sourceRevision &&
+    inFlightSave.revision === revision
+  ) {
+    return inFlightSave.promise;
+  }
+  const promise = writeProjectDraft(state, editor, revision);
+  if (revision !== undefined) {
+    const entry = { projectId: state.projectId, sourceRevision: state.sourceRevision, revision, promise };
+    inFlightSave = entry;
+    const release = () => { if (inFlightSave === entry) inFlightSave = null; };
+    promise.then(release, release);
+  }
+  return promise;
+}
+
+async function writeProjectDraft(
+  state: ChoreographyState,
+  editor: EditorState,
+  revision: number | undefined,
+): Promise<PersistProjectDraftResult> {
+  const originalProjectId = state.projectId;
   const { stateToSave, savedAsCopy } = prepareProjectForSave(state);
 
   try {

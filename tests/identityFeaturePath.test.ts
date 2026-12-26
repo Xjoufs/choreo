@@ -6,8 +6,6 @@ import test from "node:test";
 
 import {
   FEATURE_PATH_DEFAULTS,
-  HIST_BINS,
-  HIST_REGIONS,
   SAMPLE_PLAN_DEFAULTS,
   planAppearanceSamples,
   prepareIdentityVideo,
@@ -23,14 +21,14 @@ import { calibrate, makeSamples, pickByBins, shotGrades, zScore, type Appearance
 import { linspaceIndices } from "../src/cv/identity/numeric";
 import { appearanceMargins, buildAtoms, cutVetoed, vetoChecks } from "../src/cv/identity/atoms";
 import { competingAppearance, drain, runCombo } from "../src/cv/identity/combo";
-import { runFeaturePathSteps } from "../src/cv/identity/featurePath";
+import { runFeaturePathSteps, type FeaturePathRun } from "../src/cv/identity/featurePath";
 import { eventsWithDancers, inferredMergeTimes } from "../src/cv/identity/crowding";
 import { excludeUnnamedChains, resolveAnchors, runFrozen, unifyVideo } from "../src/cv/identity/pipeline";
 import { SAMPLE_PLAN_BUDGETS } from "../src/cv/identity/samplePlan";
 import { RECLAIM_DEFAULTS, secondClaim, type ClaimChain } from "../src/cv/identity/secondClaim";
 import { chainTrackSet, mapSeeds, stitch } from "../src/cv/identity/stitch";
 import { buildIdentityPoseFrames, fillUnlabelledByElimination } from "../src/cv/identityFrames";
-import type { VideoDetectionResult } from "../src/native/videoDetection";
+import { HIST_BINS, HIST_REGIONS, type VideoDetectionResult } from "../src/types/videoDetection";
 import { attachEmbeddings, decodeSidecar } from "../tools/pose-eval/osnetSidecar";
 import { perturbSamplePlan } from "../tools/pose-eval/planPerturbation";
 
@@ -937,7 +935,7 @@ test("独立外观分配不被未来并框追溯降级；已发生的并框仍�
 
 test("存疑只降低原来的传播号，不降低后来分的外观号或不同的编号", () => {
   const { main } = buildScene(12, () => [{ cx: 300, who: 0 }]);
-  const run = runFrozen(main, 1, []);
+  const run: FeaturePathRun = runFrozen(main, 1, []);
   const g = main.tracklets[0][0], pid = run.final.pieces.pidOfDet[g];
   run.veto = { cut: 0, doubt: 1, reverted: 0, unresolved: 0, atoms: [main.tracklets[0]], checks: [{
     atom: 0, start: 0, end: 1.1, label: 1, other: 2, z: 0.2, zOther: 0.4, m: 0.2, samples: 5, verdict: "doubt",

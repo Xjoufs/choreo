@@ -9,21 +9,9 @@ import { promisify } from "node:util";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const execFileAsync = promisify(execFile);
-const workflowScripts = [
-  "typecheck",
-  "test:product-boundary",
-  "test:recognition-evaluation",
-  "test:guided-workflow",
-  "test:video-reference",
-  "test:video-playback",
-  "test:project-lifecycle",
-];
-const iosScripts = [
-  "test:native-evaluation-config",
-  "test:ios-native-check",
-  "check:ios-native",
-  "test:metro-hermes",
-];
+// `test` runs every test file by glob, so a new test file can never be missing from verification.
+const workflowScripts = ["typecheck", "test"];
+const iosScripts = ["check:ios-native"];
 
 function npmCommand(script) {
   const npmCli = process.env.npm_execpath;
@@ -36,7 +24,7 @@ function npmCommand(script) {
     : { id: script, file: "npm", args: ["run", script], label: `npm run ${script}` };
 }
 
-function commandsFor(mode, rootDir) {
+export function commandsFor(mode, rootDir = ROOT) {
   const commands = workflowScripts.map(npmCommand);
   if (mode === "ios-input") {
     commands.push(...iosScripts.map(npmCommand));

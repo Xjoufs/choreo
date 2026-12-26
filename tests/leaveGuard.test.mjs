@@ -18,10 +18,12 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 // confirmAsync 在确认框关掉后用 setTimeout 隔一拍才交还结果（审查 C-05）：等它走完。
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-function harness({ saveResult = true, busyMessage = null } = {}) {
+function harness({ saveResult = true, busyMessage = null, state = dirtyState(), saveStatus = "idle" } = {}) {
   const router = { prevented: false, onPrevented: null, left: 0, dispatched: 0, disabled: 0 };
   const alerts = [];
   const saves = [];
+  const actions = [];
+  const status = { value: saveStatus, projectId: state.projectId };
   let cursor = 0;
   const slots = [];
   const react = {
@@ -40,7 +42,14 @@ function harness({ saveResult = true, busyMessage = null } = {}) {
       },
       useNavigation: () => ({ dispatch: () => { router.dispatched += 1; router.tryLeave(); } }),
     },
-    useChoreography: { useChoreography: () => ({ state: dirtyState() }) },
+    useChoreography: { useChoreography: () => ({ state, dispatch: (action) => actions.push(action) }) },
+    // 存盘服务会带进 AsyncStorage：这里只要它那份「保存状态」，换成同样行为的小替身。
+    projectSaveService: {
+      discardProjectDraft: (target, dispatch) => {
+        dispatch({ type: "DISCARD_UNSAVED_CHANGES", payload: { projectId: target.projectId, revision: target.revision } });
+        if (status.projectId === target.projectId && status.value === "error") status.value = "idle";
+      },
+    },
   };
   router.tryLeave = () => {
     if (!router.prevented) { router.left += 1; return; }
@@ -73,7 +82,7 @@ function harness({ saveResult = true, busyMessage = null } = {}) {
   const { useLeaveGuard } = load("src/hooks/useLeaveGuard.ts");
   const save = async (options) => { saves.push(options); return saveResult; };
   const render = () => { cursor = 0; return useLeaveGuard({ save, busyMessage }); };
-  return { router, alerts, saves, render };
+  return { router, alerts, saves, actions, status, render };
 }
 
 function dirtyState() {
@@ -97,6 +106,36 @@ test("going back with unsaved edits saves quietly, then actually leaves once", a
   assert.deepEqual(h.saves, [{ silent: true }]);
   assert.equal(h.router.left, 1);
   assert.deepEqual(h.alerts, []);
+});
+
+// KW-2：存盘还没完又划了一次返回——不再另存一遍、另问一遍，存完只离开一次。
+test("a second back request while the first is still saving is ignored", async () => {
+  let finish;
+  const h = harness({ saveResult: new Promise((resolve) => { finish = resolve; }) });
+  h.render();
+  h.router.tryLeave();
+  h.router.tryLeave();
+  await tick();
+  assert.equal(h.saves.length, 1, "one save for one departure");
+  finish(true);
+  await tick();
+  assert.equal(h.router.left, 1);
+  assert.deepEqual(h.alerts, []);
+});
+
+test("after staying on a failed save, the next back request is handled again", async () => {
+  const h = harness({ saveResult: false });
+  h.render();
+  h.router.tryLeave();
+  await tick();
+  h.router.tryLeave();
+  assert.equal(h.alerts.length, 1, "while the question is open a second request does not ask again");
+  press(h, "留下");
+  await settle();
+  h.router.tryLeave();
+  await tick();
+  assert.equal(h.alerts.length, 2);
+  assert.equal(h.saves.length, 2);
 });
 
 test("when saving fails the person can stay, or leave without the edits", async () => {
@@ -142,4 +181,53 @@ test("the page's own back button turns the guard off so its navigation is not bl
   assert.deepEqual(h.saves, []);
   h.render();
   assert.equal(h.router.prevented, false, "after allowLeave the screen stays unguarded on re-render");
+});
+
+// 盲测第 4 轮：存不上、选了不保存离开，回到首页再点开同一个项目，又弹一次「未能保存」。
+// 人已经离开了，那份草稿还留在内存里被当作「没存的修改」：下一次切换项目会再问，切到后台时自动保存还会再写。
+// 真的离开时把它记成「不再算没存的修改」，保存失败的状态一起收掉。
+const unsavedProject = () => ({ ...dirtyState(), projectId: "p1", revision: 7, savedRevision: 6 });
+const DISCARD = [{ type: "DISCARD_UNSAVED_CHANGES", payload: { projectId: "p1", revision: 7 } }];
+
+test("leaving anyway after a failed save drops the draft; staying keeps it", async () => {
+  const h = harness({ saveResult: false, state: unsavedProject(), saveStatus: "error" });
+  h.render();
+  h.router.tryLeave();
+  await tick();
+  press(h, "留下");
+  await settle();
+  assert.deepEqual(h.actions, [], "staying: the edits still need saving");
+  assert.equal(h.status.value, "error");
+  h.router.tryLeave();
+  await tick();
+  press(h, "仍然离开");
+  await settle();
+  assert.equal(h.router.left, 1);
+  assert.deepEqual(h.actions, DISCARD);
+  assert.equal(h.status.value, "idle");
+});
+
+test("leaving after the save went through does not touch the draft", async () => {
+  const h = harness({ state: unsavedProject() });
+  h.render();
+  h.router.tryLeave();
+  await tick();
+  assert.equal(h.router.left, 1);
+  assert.deepEqual(h.actions, []);
+});
+
+test("the page's own back button drops a draft the person chose not to save", () => {
+  const h = harness({ state: unsavedProject(), saveStatus: "error" });
+  const allowLeave = h.render();
+  allowLeave();
+  assert.deepEqual(h.actions, DISCARD);
+  assert.equal(h.status.value, "idle");
+  h.router.tryLeave();
+  assert.equal(h.router.left, 1);
+});
+
+test("the page's own back button leaves a saved project alone", () => {
+  const h = harness({ state: { ...unsavedProject(), savedRevision: 7 } });
+  h.render()();
+  assert.deepEqual(h.actions, []);
 });

@@ -6,7 +6,7 @@ import { swapInFormation, withDancerLooks } from "../src/cv/runCorrections";
 import { withShapeOfDancers } from "../src/cv/formationShape";
 import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalization";
 import { importProjectJSON } from "../src/services/projectStorage";
-import { displayFormationName } from "../src/i18n/displayNames";
+import { displayFormationName } from "../src/text/displayNames";
 import { setTxLocale } from "../src/i18n/tx";
 import type { FormationDancer } from "../src/types/formation";
 import type { AutoFormationAnalysisRun } from "../src/types/nativePose";

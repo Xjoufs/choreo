@@ -1,3 +1,4 @@
+import type { NativePoseBBox } from "../types/nativePose";
 import { hitBoxes } from "./mirrorExclusion";
 import {
   anchorBoxesAt,
@@ -5,7 +6,6 @@ import {
   type IdentityLabel,
   type IdentityVideo,
 } from "./identity";
-import { tx } from "../i18n/tx";
 
 /** 点名总次数上限（含初始点名与复核补点名，设计稿 2.2 / R-1 / R-2）。 */
 export const MAX_ANCHORS = 8;
@@ -107,6 +107,21 @@ function maxOverlap(boxes: Array<[number, number, number, number]>): number {
     }
   }
   return best;
+}
+
+/** 框两两不相叠：「挤在一起之后人已分开」的口径。 */
+function apart(boxes: Array<[number, number, number, number]>): boolean {
+  return maxOverlap(boxes) <= 1e-6;
+}
+
+/**
+ * 点名页能不能说「这一刻大家分开了」（盲测第 2 轮 4.7）：该到的人都有框，而且框两两不相叠。
+ * 挑时刻用的「可点」（assessBoxes.clickable）保证不了这一点：交并比不超过 CLICKABLE_MAX_OVERLAP、谁的中心都不在别人框里就算可点，
+ * 一前一后叠着小半个身子的两个人也过得了；全片没有可点时刻时还会退到不可点的候选。
+ * 这里只管那半句话说不说，不参与挑时刻。只比相叠与否，框用归一化还是像素都行；镜子里的框由调用方先去掉。
+ */
+export function everyoneApart(boxes: ReadonlyArray<NativePoseBBox>, expectedPeople: number): boolean {
+  return boxes.length >= expectedPeople && apart(boxes.map((box) => [box.x1, box.y1, box.x2, box.y2]));
 }
 
 /** 统计有多少个框的中心落在另一个框内部（纵队 / 强遮挡特征）。 */
@@ -443,7 +458,7 @@ function crowdingCandidates(
       if (e.near) {
         const { cx, cy, h } = e.near;
         const local = boxes.filter((b) => Math.hypot((b[0] + b[2]) / 2 - cx, (b[1] + b[3]) / 2 - cy) <= 1.5 * h);
-        if (local.length >= e.size && maxOverlap(local) <= 1e-6) { sep = pos; break; }
+        if (local.length >= e.size && apart(local)) { sep = pos; break; }
       } else if (assessBoxes(boxes, expectedPeople).clickable) {
         sep = pos;
         break;
@@ -769,24 +784,27 @@ export function pickNextAnchorTimeLegacy(
   return pickNextAnchorTime(video, expectedPeople, chosen, rejected, labels);
 }
 
+/** 一个点会在识别时被丢掉的原因；dancer 是点在同一个人身上的另一个编号（从 1 起）。 */
+export type ClickProblem = { kind: "no-person" } | { kind: "overlap" } | { kind: "same-person"; dancer: number };
+
 /**
  * 点名时每个点有没有问题（按编号排列，没问题为 null）。规则和识别用的 labelAnchor 一致：
  * 一个点必须正好落在一个人框里，而且这个框不能同时被另一个编号点中；否则这次点击在识别时会被丢掉。
  * 坐标都是归一化的。
  */
-export function describeClickProblems(
+export function clickProblems(
   boxes: Array<{ x1: number; y1: number; x2: number; y2: number }>,
   points: Array<{ x: number; y: number } | null | undefined>,
-): Array<string | null> {
+): Array<ClickProblem | null> {
   const hits = points.map((point) => point
     ? boxes.flatMap((box, index) => box.x1 <= point.x && point.x <= box.x2 && box.y1 <= point.y && point.y <= box.y2 ? [index] : [])
     : null);
   return hits.map((hit, index) => {
     if (!hit) return null;
-    if (hit.length === 0) return tx("没有点在人身上（要点在蓝框里）；这个人没有蓝框的话请标“看不见”");
-    if (hit.length > 1) return tx("点在了两个人重叠的地方，请点只属于这个人的部位");
+    if (hit.length === 0) return { kind: "no-person" };
+    if (hit.length > 1) return { kind: "overlap" };
     const other = hits.findIndex((item, at) => at !== index && item?.length === 1 && item[0] === hit[0]);
-    return other >= 0 ? tx("和 {0} 号点在了同一个人身上", other + 1) : null;
+    return other >= 0 ? { kind: "same-person", dancer: other + 1 } : null;
   });
 }
 

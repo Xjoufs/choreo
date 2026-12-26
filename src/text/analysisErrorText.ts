@@ -1,4 +1,5 @@
 import { tx, txMark } from "../i18n/tx";
+import { readCaught, technicalInfo } from "./errorDetails";
 /**
  * 分析失败时给用户看的话。原生层的报错是英文的技术描述，这里换成中文并给出下一步；
  * 已经是中文的（JS 侧自己抛的）原样返回；认不出来的给一句通用的话，技术原文附在后面便于排查。
@@ -18,12 +19,9 @@ const KNOWN: Array<{ pattern: RegExp; text: string }> = [
 ];
 
 export function describeAnalysisError(caught: unknown): string {
-  const raw = caught instanceof Error ? caught.message
-    : typeof caught === "string" ? caught
-      : typeof (caught as { message?: unknown })?.message === "string" ? (caught as { message: string }).message
-        : "";
+  const { raw } = readCaught(caught);
   if (/[一-鿿]/.test(raw)) return raw;
   const known = KNOWN.find((item) => item.pattern.test(raw));
   if (known) return tx(known.text);
-  return tx("识别没有完成。请重试一次；还是不行的话，请换一段视频或自己摆队形。{0}", raw ? `（技术信息：${raw.slice(0, 160)}）` : "");
+  return tx("识别没有完成。请重试一次；还是不行的话，请换一段视频或自己摆队形。{0}", technicalInfo(raw));
 }

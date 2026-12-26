@@ -161,7 +161,7 @@ function harness(initialDisk = null) {
     return module.exports;
   }
   const h = {
-    load, actions, editorActions, alerts, routes, importJSON: "",
+    load, stubs, actions, editorActions, alerts, routes, importJSON: "",
     store,
     get disk() {
       if (store.size === 0) return null;
@@ -209,6 +209,7 @@ test("list summaries use actual earliest current formations and preserve old rec
   const state = projectState();
   state.choreography.formations = [formation("late", 9), formation("first", 1)];
   state.analysisPreview = { ...analysis("preview"), formations: [formation("preview", 0, 6)] };
+  state.reviewSource = "preview";
   await h.storage.saveProject(state, editorState());
   const savedRecord = h.store.get(`${PROJECT_KEY_PREFIX}project-a${PROJECT_KEY_SUFFIX}`);
   assert.equal(JSON.parse(savedRecord).summary, undefined);
@@ -232,6 +233,49 @@ test("list summaries use actual earliest current formations and preserve old rec
   assert.equal(migratedEntry.summary?.formation?.formationId, "first");
   assert.equal(migratedEntry.dancerCount, 2);
   assert.equal(migrated.store.get(`${PROJECT_KEY_PREFIX}project-a${PROJECT_KEY_SUFFIX}`), savedRecord);
+});
+
+// 盲审第七轮 3.4：选了「保留现在的」退出，再打开落在「新识别的」上，像是自己改的都没了；首页还一直写着「有新识别结果」。
+test("keeping the current formations is saved: the project reopens on them and the library stops saying a new result is waiting", async () => {
+  const h = harness();
+  const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
+  const { hasUnsavedProjectChanges } = h.load("src/state/projectDraft.ts");
+  const waiting = { ...projectState(), choreography: { title: "First project", formations: [formation("mine", 1)] },
+    analysisPreview: { ...analysis("preview"), formations: [formation("fresh", 0, 6)] }, reviewSource: "preview" };
+  await h.storage.saveProject(waiting, editorState());
+  assert.equal((await h.storage.getProjectList())[0].summary.hasPreview, true, "a new result nobody has decided on is still announced");
+
+  const kept = choreographyReducer(waiting, { type: "SET_REVIEW_SOURCE", payload: "current" });
+  assert.equal(hasUnsavedProjectChanges(kept), true, "the choice itself is something to save");
+  assert.equal(choreographyReducer(kept, { type: "SET_REVIEW_SOURCE", payload: "current" }), kept, "choosing it again changes nothing");
+  await h.storage.saveProject(kept, editorState());
+  const file = await h.storage.loadProject("project-a");
+  assert.equal(file.reviewSource, "current");
+  assert.equal(file.analysisPreview.formations[0].formationId, "fresh", "the new result is still there to look at");
+  assert.equal((await h.storage.getProjectList())[0].summary.hasPreview, false);
+});
+
+// 盲审第七轮 3.3 / 4.8：换下来的那一份要一直找得回来，退出重开也一样。
+test("the replaced formations survive saving and reopening, and are left out of a shared copy", async () => {
+  const h = harness();
+  const replacedWork = { formations: [formation("mine", 1), formation("mine-2", 5)],
+    autoAnalysis: { ...analysis("applied"), frames: [{ timestamp: 0, frameIndex: 0, imageSize: { width: 1, height: 1 }, persons: [] }] },
+    formationTransitions: [{ transitionId: "t", fromFormationId: "mine", toFormationId: "mine-2", startTime: 1, endTime: 5, duration: 4 }] };
+  const state = { ...projectState(), choreography: { title: "First project", formations: [formation("fresh", 0, 6)] }, replacedWork };
+  await h.storage.saveProject(state, editorState());
+  const { replacedWork: back } = await h.storage.loadProject("project-a");
+  assert.deepEqual(back.formations.map((item) => [item.formationId, item.videoTime, item.dancers.length]), [["mine", 1, 2], ["mine-2", 5, 2]]);
+  assert.equal(back.autoAnalysis.frames.length, 1);
+  assert.deepEqual(back.formationTransitions.map((item) => item.transitionId), ["t"]);
+  const { projectFileToRestoreData } = h.load("src/services/projectRestore.ts");
+  assert.equal(projectFileToRestoreData(await h.storage.loadProject("project-a"), { projectId: "project-a", videoInfo: null, videoStatus: "idle" })
+    .choreography.replacedWork.formations.length, 2);
+
+  const shared = h.storage.stateToProjectFile(state, editorState(), { portable: true });
+  assert.equal("replacedWork" in shared, false, "a shared .dance holds the current work only");
+  // 坏的、空的记录当作没有；没有这一项的旧文件照常打开。
+  const read = (value) => h.storage.importProjectJSON(JSON.stringify({ ...shared, replacedWork: value }));
+  for (const broken of [undefined, null, 3, {}, { formations: "x" }, { formations: [] }]) assert.equal("replacedWork" in read(broken), false);
 });
 
 test("preview-only, empty and corrupt projects retain honest list summaries", async () => {
@@ -438,6 +482,69 @@ test("overlapping saves serialize immutable call-time snapshots and newest save 
   assert.equal(file.project.title, "Newest requested");
   assert.deepEqual(file.editor.beatMarkers, []);
   assert.equal((await reopened.storage.getProjectList()).length, 1);
+});
+
+// KW-3 / smooth-1：一次保存只把项目序列化一遍，旧存档只当回滚用的原文；没变的逐帧数据连这一遍都不重做。
+test("an ordinary edit saves without parsing any record or serialising the unchanged frames again", async (t) => {
+  const h = harness();
+  const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
+  const recordKey = `${PROJECT_KEY_PREFIX}project-a${PROJECT_KEY_SUFFIX}`;
+  let frameSerialisations = 0;
+  const frame = (timestamp) => ({ timestamp, imageSize: { width: 1920, height: 1080 }, persons: [], needsReview: false,
+    toJSON() { frameSerialisations += 1; const { toJSON: _own, ...plain } = this; return plain; } });
+  const first = { ...projectState(), autoAnalysis: { ...analysis("applied"), sampleFps: 10, frames: [frame(0), frame(0.1), frame(0.2)] } };
+  first.choreography.formations = [formation("f1", 0)];
+  await h.storage.saveProject(first, editorState());
+  assert.equal(frameSerialisations, 3, "the first save serialises every frame exactly once");
+  const firstRecord = h.store.get(recordKey);
+
+  const edited = choreographyReducer(first, { type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1",
+    dancers: first.choreography.formations[0].dancers.map((dancer, index) => (index === 0 ? { ...dancer, x: 77 } : dancer)) } });
+  assert.equal(edited.autoAnalysis.frames, first.autoAnalysis.frames, "a formation edit keeps the frames array");
+  edited.projectCreatedAt = "2031-05-06T00:00:00.000Z";
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-03-04T05:06:07.000Z") });
+  const parsedTexts = [];
+  const realParse = JSON.parse;
+  JSON.parse = (text, ...rest) => { parsedTexts.push(text); return realParse(text, ...rest); };
+  try {
+    await h.storage.saveProject(edited, editorState());
+  } finally { JSON.parse = realParse; }
+  const record = h.store.get(recordKey);
+  assert.equal(frameSerialisations, 3, "unchanged frames are not serialised again");
+  assert.ok(!parsedTexts.includes(firstRecord) && !parsedTexts.includes(record), "no stored record is parsed during a save");
+  // 写下去的字节和「整份直接 JSON.stringify」一模一样；创建时间仍以存档里的为准。
+  const plain = JSON.stringify({ ...h.storage.stateToProjectFile(edited, editorState()), createdAt: "2026-01-02T03:04:05.000Z" });
+  assert.equal(record, plain);
+  assert.equal(JSON.parse(record).formations[0].dancers[0].x, 77);
+  assert.deepEqual(await h.storage.loadProject("project-a"), h.storage.importProjectJSON(plain));
+
+  // 重开 App 后第一次保存：创建时间从旧存档开头读，仍然不解析整份存档。
+  const reopened = harness(h.disk);
+  const again = choreographyReducer(edited, { type: "RENAME_PROJECT", payload: "Renamed" });
+  const reopenedTexts = [];
+  JSON.parse = (text, ...rest) => { reopenedTexts.push(text); return realParse(text, ...rest); };
+  try {
+    await reopened.storage.saveProject(again, editorState());
+  } finally { JSON.parse = realParse; }
+  assert.ok(!reopenedTexts.includes(record), "the previous record is kept as raw text only");
+  const rewritten = reopened.store.get(recordKey);
+  assert.equal(rewritten, JSON.stringify({ ...reopened.storage.stateToProjectFile(again, editorState()), createdAt: "2026-01-02T03:04:05.000Z" }));
+});
+
+// 索引写失败时，原来那份存档按原文放回去（不经过解析再生成）。
+test("a failed index write restores the previous record text byte for byte", async () => {
+  const h = harness();
+  const recordKey = `${PROJECT_KEY_PREFIX}project-a${PROJECT_KEY_SUFFIX}`;
+  await h.storage.saveProject(projectState(), editorState());
+  const before = h.store.get(recordKey);
+  const setItem = h.stubs["@react-native-async-storage/async-storage"].setItem;
+  h.stubs["@react-native-async-storage/async-storage"].setItem = async (key, value) => {
+    if (key.includes("index")) throw new Error("index write failed");
+    return setItem(key, value);
+  };
+  await assert.rejects(h.storage.saveProject(projectState("project-a", "Lost edit"), editorState()), /index write failed/);
+  h.stubs["@react-native-async-storage/async-storage"].setItem = setItem;
+  assert.equal(h.store.get(recordKey), before);
 });
 
 test("failed save rolls back cached data and the queue accepts a later successful save", async () => {

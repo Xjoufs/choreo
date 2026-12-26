@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { HIST_BINS, HIST_REGIONS, type IdentityLabel } from "../src/cv/identity";
+import type { IdentityLabel } from "../src/cv/identity";
 import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
-import { buildIdentityPoseFrames, fillUnlabelledByElimination } from "../src/cv/identityFrames";
+import { buildIdentityPoseFrames, fillUnlabelledByElimination, toIdentityFrames } from "../src/cv/identityFrames";
 import { deriveIdentityHints, deriveIdentityPrecheckTier, isShortVideo } from "../src/cv/precheckVerdict";
 import { rebuildWithSwap, swapDancersFrom, swapInFormation, identityDoubts } from "../src/cv/runCorrections";
 import {
   createMockVideoDetection,
   decodeBase64,
   normalizeVideoDetectionResponse,
-  toIdentityFrames,
-  type VideoDetectionResult,
 } from "../src/native/videoDetection";
 import { exportProjectJSON, importProjectJSON } from "../src/services/projectStorage";
+import { HIST_BINS, HIST_REGIONS, type VideoDetectionResult } from "../src/types/videoDetection";
 
 const WIDTH = 1000;
 const HEIGHT = 500;
@@ -97,7 +96,8 @@ test("precheck tiers follow the calibrated rule", () => {
   const base = { C: 0.04, U: 0.04, X: 0.02, comparablePairs: 12 };
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: 0.38 }).tier, "good");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: 0.2 }).tier, "good");
-  assert.deepEqual(deriveIdentityPrecheckTier(6, { ...base, S: -0.17 }), { tier: "poor", reason: "服装相近" });
+  assert.deepEqual(deriveIdentityPrecheckTier(6, { ...base, S: -0.17 }), { tier: "poor", reason: "similarClothes" });
+  assert.equal(describePrecheckReason("similarClothes"), "服装相近");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: null }).tier, "fair");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: 0.9, comparablePairs: 3 }).tier, "fair", "少于 4 对时 S 不算数");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, C: 0.2, S: null }).tier, "poor");
@@ -538,7 +538,7 @@ test("one formation interrupted by a one-second wobble is one formation, not two
 });
 
 // ---- 2026-11-13：对调后保留确认与删除；采用后删队形清干净；采用后还能不能对调 ----
-import { canSwapAppliedAnalysis, withoutFormation } from "../src/cv/runCorrections";
+import { withoutFormation } from "../src/cv/runCorrections";
 import { choreographyReducer, initialChoreographyState, type ChoreographyState } from "../src/state/ChoreographyContext";
 
 function twoFormationRun() {
@@ -582,23 +582,18 @@ test("deleting an adopted formation also removes its transitions, and renumbers 
     formationTransitions: run.formationTransitions.map((transition) => ({ ...transition, needsReview: true })),
   };
   assert.equal(adopted.formationTransitions.length, 1);
-  assert.equal(canSwapAppliedAnalysis(adopted), true);
   const next = choreographyReducer(adopted, { type: "DELETE_FORMATION", payload: run.formations[0].formationId });
   // 2026-11-30 改（原「队形 1 · 2-1-2」）：剩下的是歪的 2-1-2，判不出标准队形 → 自由队形；重排编号照旧。
   assert.deepEqual(next.choreography.formations.map((formation) => formation.name), ["队形 1 · 自由队形"]);
   assert.equal(next.formationTransitions.length, 0, "no transition is left pointing at a formation that is gone");
   assert.equal(next.autoAnalysis?.formations.length, 1);
   assert.equal(choreographyReducer(next, { type: "UNDO_FORMATION_EDIT" }).formationTransitions.length, 1, "undo brings all of it back");
-
-  const edited = { ...adopted, choreography: { ...adopted.choreography,
-    formations: adopted.choreography.formations.map((formation, index) => index ? formation : { ...formation, isManuallyEdited: true }) } };
-  assert.equal(canSwapAppliedAnalysis(edited), false, "after a manual edit a whole-run swap would overwrite it");
 });
 
 // ---- 2026-11-13：点歪了当场提示；覆盖数字怎么说；报错说中文 ----
-import { describeClickProblems } from "../src/cv/anchorChoice";
-import { describeIdentityCoverage } from "../src/cv/precheckVerdict";
-import { describeAnalysisError } from "../src/utils/analysisErrorText";
+import { countIdentityCoverage } from "../src/cv/precheckVerdict";
+import { describeAnalysisError } from "../src/text/analysisErrorText";
+import { describeClickProblems, describeIdentityCoverage, describePrecheckReason } from "../src/text/identityText";
 
 test("a click that identity would throw away is reported at once, by the same rule", () => {
   const boxes = [{ x1: 0.1, y1: 0.2, x2: 0.3, y2: 0.8 }, { x1: 0.25, y1: 0.2, x2: 0.45, y2: 0.8 }, { x1: 0.6, y1: 0.2, x2: 0.8, y2: 0.8 }];
@@ -619,12 +614,13 @@ test("a click that identity would throw away is reported at once, by the same ru
 });
 
 test("coverage is told as fully recognised / patched / blank, never counting patched frames as recognised", () => {
-  const told = describeIdentityCoverage({ totalFrameCount: 167, usableFrameCount: 148, heldFrameCount: 20, completeFrameCount: 81 });
+  const coverage = { totalFrameCount: 167, usableFrameCount: 148, heldFrameCount: 20, completeFrameCount: 81 };
+  const told = describeIdentityCoverage(coverage);
   assert.equal(told.headline, "81/167 个抽样画面里每个人都认出来了");
-  assert.deepEqual([told.complete, told.patched, told.blank], [81, 67, 19]);
+  assert.deepEqual(countIdentityCoverage(coverage), { complete: 81, patched: 67, blank: 19 });
   assert.match(told.detail, /另有 67 个画面.*待确认；19 个画面没有把握，留空了/);
   // 旧结果没有 completeFrameCount：按 usable − held 估。
-  assert.equal(describeIdentityCoverage({ totalFrameCount: 133, usableFrameCount: 110, heldFrameCount: 43 }).complete, 67);
+  assert.equal(countIdentityCoverage({ totalFrameCount: 133, usableFrameCount: 110, heldFrameCount: 43 }).complete, 67);
   assert.equal(describeIdentityCoverage({ totalFrameCount: 10, usableFrameCount: 10, completeFrameCount: 10 }).detail, "");
 });
 
@@ -783,7 +779,7 @@ test("编号没把握的人：站定时段里多半帧没有直接编号（排�
 });
 
 // ---- 2026-11-22：「存此刻」停在已有队形上时替换它，不再静默不存 ----
-import { formationOwningMoment, planMomentSave, withFormationDancers, withMomentInserted } from "../src/cv/runCorrections";
+import { dancersInDance, doubtsAmong, formationOwningMoment, planMomentSave, withFormationDancers, withMomentInserted } from "../src/cv/runCorrections";
 
 function rowThenMoveThenTwoOneTwo() {
   // 0–6 秒一排；6–10 秒走位；10–16 秒 2-1-2（和上面「走位中的一刻」同一段）。
@@ -833,6 +829,113 @@ test("save-this-moment at a hand-added formation's time (no recognised hold) rep
   if (!("kind" in plan) || plan.kind !== "replace") return;
   assert.equal(plan.target, manual);
   assert.equal(plan.dancers.length, 5);
+});
+
+// 2026-12-23 盲审 2.4：改过名字的舞者，在「存此刻」新建的队形里名字没了。名字和颜色是跟人走的，新建和替换按同一条带。
+test("save-this-moment in a gap gives the new formation each dancer's name and colour from the piece", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  const named = run.formations.map((formation) => ({
+    ...formation,
+    dancers: formation.dancers.map((dancer) => dancer.id === 1 ? { ...dancer, name: "欧阳娜娜小美", color: "#EB5757" } : dancer),
+  }));
+  const plan = planMomentSave(run, named, null, 8.2, 0.5);
+  assert.ok("kind" in plan && plan.kind === "insert");
+  if (!("kind" in plan) || plan.kind !== "insert") return;
+  for (const dancers of [plan.formation.dancers, plan.formation.rawDancers ?? []]) {
+    for (const dancer of dancers.filter((item) => item.id === 1)) {
+      assert.equal(dancer.name, "欧阳娜娜小美");
+      assert.equal(dancer.color, "#EB5757");
+    }
+  }
+  const untouched = named[0].dancers.find((dancer) => dancer.id === 3)!;
+  const fresh = plan.formation.dancers.find((dancer) => dancer.id === 3)!;
+  assert.deepEqual([fresh.name, fresh.color], [untouched.name, untouched.color], "a dancer nobody renamed looks as in the other formations");
+  // 预览里插入用的是同一个 plan，名字一起进去。
+  const inserted = withMomentInserted({ ...run, formations: named }, plan).run.formations[1];
+  assert.equal(inserted.dancers.find((dancer) => dancer.id === 1)!.name, "欧阳娜娜小美");
+
+  // 替换：被替换的那个队形里的名字优先（弹窗写着「名字和颜色不变」），它没有的人按作品里别的队形带。
+  //（这里的 target 是手工建的队形：没有识别名单，1 号不算被用户去掉的人。去掉的人不加回来见下一条测试。）
+  const target = { formationId: "form-hand", name: "开场", videoTime: 3, isAIGenerated: false, isManuallyEdited: true,
+    dancers: named[0].dancers.filter((dancer) => dancer.id !== 1).map((dancer) => dancer.id === 2 ? { ...dancer, name: "小雨" } : dancer) };
+  const elsewhere = { ...named[1], dancers: named[1].dancers.map((dancer) => dancer.id === 2 ? { ...dancer, name: "别处的名字" } : dancer) };
+  const replace = planMomentSave(run, [target, elsewhere], null, 3, 0.5);
+  assert.ok("kind" in replace && replace.kind === "replace");
+  if (!("kind" in replace) || replace.kind !== "replace") return;
+  assert.equal(replace.dancers.find((dancer) => dancer.id === 2)!.name, "小雨");
+  assert.equal(replace.dancers.find((dancer) => dancer.id === 1)!.name, "欧阳娜娜小美");
+});
+
+// 盲审第六轮 3.2：「整支舞都去掉」3 号以后，检查页「存此刻 → 替换」又把 3 号带回这个队形（舞台和视频上的编号都回来了），
+// 弹窗里没说。用户去掉的人，「存此刻」不替他加回来；被留在外面的人在结果里报出来，弹窗好说清楚。
+test("save-this-moment does not bring back a dancer the user took out, of the whole dance or of this formation", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  const without = (formation: typeof run.formations[number], id: number) =>
+    ({ ...formation, isManuallyEdited: true, dancers: formation.dancers.filter((dancer) => dancer.id !== id) });
+  const ids = (dancers: Array<{ id: number }>) => dancers.map((dancer) => dancer.id).sort();
+
+  // 整支舞都去掉 3 号：每个队形里都没有他了（识别到的原始站位里还有）。
+  const everywhere = run.formations.map((formation) => without(formation, 3));
+  assert.ok(everywhere.every((formation) => formation.rawDancers?.some((dancer) => dancer.id === 3)), "the recognised line-up still knows 3");
+  const replace = planMomentSave(run, everywhere, null, 3, 0.5);
+  assert.ok("kind" in replace && replace.kind === "replace");
+  if (!("kind" in replace) || replace.kind !== "replace") return;
+  assert.deepEqual(ids(replace.dancers), [1, 2, 4, 5]);
+  assert.deepEqual(replace.omitted, [3]);
+  // 两个队形之间新存一个：也没有 3 号，形状、名字按四个人算。
+  const insert = planMomentSave(run, everywhere, null, 8.2, 0.5);
+  assert.ok("kind" in insert && insert.kind === "insert");
+  if (!("kind" in insert) || insert.kind !== "insert") return;
+  assert.deepEqual(ids(insert.formation.dancers), [1, 2, 4, 5]);
+  assert.deepEqual(ids(insert.formation.rawDancers ?? []), [1, 2, 4, 5]);
+  assert.deepEqual(ids(insert.segment.dancers), [1, 2, 4, 5]);
+  assert.deepEqual(insert.omitted, [3]);
+  assert.equal(insert.formation.isManuallyEdited, false, "a freshly saved moment is not a hand-edited formation");
+  const five = planMomentSave(run, run.formations, null, 8.2, 0.5);
+  assert.ok("kind" in five && five.kind === "insert");
+  if (!("kind" in five) || five.kind !== "insert") return;
+  assert.deepEqual(five.omitted, []);
+  const headcount = (rows?: number[]) => (rows ?? []).reduce((sum, row) => sum + row, 0);
+  assert.deepEqual([headcount(five.formation.shapeRows), headcount(insert.formation.shapeRows)], [5, 4], "the shape is the shape of the four who are left");
+
+  // 只从这个队形里去掉 3 号：别的队形里还有他。替换不把他加回这个队形；在别处新存的一刻里他照常在。
+  const here = [without(run.formations[0], 3), run.formations[1]];
+  const kept = planMomentSave(run, here, null, 3, 0.5);
+  assert.ok("kind" in kept && kept.kind === "replace");
+  if (!("kind" in kept) || kept.kind !== "replace") return;
+  assert.deepEqual([ids(kept.dancers), kept.omitted], [[1, 2, 4, 5], [3]]);
+  const gap = planMomentSave(run, here, null, 8.2, 0.5);
+  assert.ok("kind" in gap && gap.kind === "insert" && gap.formation.dancers.length === 5 && gap.omitted.length === 0);
+
+  // 手工建的队形没有识别名单可比：谁也不算被去掉，这一刻认出的人都进来（2026-11-22 真机那条）。
+  const manual = { formationId: "form-1", name: "新队形 0:03", videoTime: 3, dancers: [{ id: 1, name: "1", x: 1, y: 1 }], isAIGenerated: false, isManuallyEdited: true };
+  const all = planMomentSave(run, [manual, run.formations[1]], null, 3, 0.5);
+  assert.ok("kind" in all && all.kind === "replace" && all.dancers.length === 5 && all.omitted.length === 0);
+  // 老作品没存原始站位：按识别结果里的同一个队形比。
+  const old = run.formations.map((formation) => { const { rawDancers: _raw, ...rest } = without(formation, 3); return rest; });
+  const legacy = planMomentSave(run, old, null, 3, 0.5);
+  assert.ok("kind" in legacy && legacy.kind === "replace");
+  if (!("kind" in legacy) || legacy.kind !== "replace") return;
+  assert.deepEqual([ids(legacy.dancers), legacy.omitted], [[1, 2, 4, 5], [3]]);
+});
+
+// 盲审第六轮 3.3：整支舞去掉的人，检查页「几号是谁」的小图里还列着，点他对调只得到「这个队形里没有这两个人」；
+// 没把握的提示里也还提他。小图只列这支舞里还有的人，提示只对眼下这个队形里还在的人说。
+test("the who-is-who strip lists only the dancers still in the dance; doubt hints only name people still in the formation", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  assert.deepEqual(dancersInDance(run, run.formations), [1, 2, 3, 4, 5]);
+  const everywhere = run.formations.map((formation) => ({ ...formation, dancers: formation.dancers.filter((dancer) => dancer.id !== 3) }));
+  assert.deepEqual(dancersInDance(run, everywhere), [1, 2, 4, 5]);
+  // 只从一个队形里去掉的人还在这支舞里。
+  assert.deepEqual(dancersInDance(run, [everywhere[0], run.formations[1]]), [1, 2, 3, 4, 5]);
+  // 手工建的队形没有识别名单可比：谁也不算被去掉。
+  const manual = { formationId: "form-1", name: "新队形 0:03", videoTime: 3, dancers: [{ id: 1, name: "1", x: 1, y: 1 }], isAIGenerated: false, isManuallyEdited: true };
+  assert.deepEqual(dancersInDance(run, [manual]), [1, 2, 3, 4, 5]);
+  assert.deepEqual(dancersInDance(run, []), [1, 2, 3, 4, 5]);
+
+  const events = [{ time: 12, dancers: [1, 3, 4] }, { time: 20, dancers: [3] }];
+  assert.deepEqual(doubtsAmong([1, 2, 4, 5], [1, 3], events), { doubtful: [1], events: [{ time: 12, dancers: [1, 4] }] });
+  assert.deepEqual(doubtsAmong([1, 2, 3, 4, 5], [1, 3], events), { doubtful: [1, 3], events });
 });
 
 test("save-this-moment in a gap still inserts a new formation; an unrecognised moment still refuses with a reason", () => {
@@ -1398,4 +1501,92 @@ test("each dancer's picture comes from the naming moment where nobody overlaps t
   assert.equal(reference.dancerTimes[1], 8, "No. 2 is overlapped at 2 s, so 8 s is used");
   assert.equal(reference.dancerTimes[2], 8, "No. 3 is overlapped at 2 s too");
   assert.deepEqual(reference.times, [...new Set(reference.dancerTimes)].filter((t) => t !== null).sort((a, b) => (a as number) - (b as number)));
+});
+
+// ---- 盲审第九轮 1.1 / 1.4：改过号、加过人以后再「存此刻」 ----
+import { buildReviewVideoLabels } from "../src/components/workflow/reviewVideoOverlay";
+
+/** 采用后的作品：队形、识别结果都在。 */
+function adopted(run: ReturnType<typeof rowThenMoveThenTwoOneTwo>): ChoreographyState {
+  return { ...initialChoreographyState, choreography: { ...initialChoreographyState.choreography, formations: run.formations }, autoAnalysis: { ...run, applicationStatus: "applied" } };
+}
+
+test("编辑页「从此起对调编号」以后，删掉那个队形、再「存此刻」，编号还是对调过的；撤销一起回来", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  const last = run.formations[1];
+  const swapped = choreographyReducer(adopted(run), { type: "SWAP_DANCERS_FROM", payload: { time: last.videoTime, a: 1, b: 5 } });
+  const placeOf = (state: ChoreographyState, index: number, id: number) => state.choreography.formations[index].dancers.find((dancer) => dancer.id === id)!;
+  assert.deepEqual([placeOf(swapped, 1, 1).x, placeOf(swapped, 1, 5).x], [last.dancers.find((d) => d.id === 5)!.x, last.dancers.find((d) => d.id === 1)!.x]);
+  assert.equal(swapped.choreography.formations[0], run.formations[0], "前面的队形不动");
+  assert.equal(swapped.autoAnalysis!.identity!.corrections.length, 1, "识别结果记下了这次对调");
+
+  // 视频上的号：换之前的画面不变，换之后的 1、5 号对调。
+  const labelled = (state: ChoreographyState, time: number, dancers = state.choreography.formations[state.choreography.formations.length - 1].dancers) =>
+    Object.fromEntries(buildReviewVideoLabels({ frames: state.autoAnalysis!.frames, dancers, currentTime: time, sampleFps: run.sampleFps }).map((label) => [label.dancerId, Math.round(label.normalizedX * 100)]));
+  const before = labelled(adopted(run), 14);
+  const after = labelled(swapped, 14);
+  assert.deepEqual([after[1], after[5], after[2]], [before[5], before[1], before[2]]);
+  assert.deepEqual(labelled(swapped, 3, swapped.choreography.formations[0].dancers), labelled(adopted(run), 3, run.formations[0].dancers));
+
+  // 删掉那个队形，视频上和新存的一刻里都还是对调过的号。
+  const deleted = choreographyReducer(swapped, { type: "DELETE_FORMATION", payload: last.formationId });
+  assert.deepEqual(labelled(deleted, 14, deleted.choreography.formations[0].dancers), after);
+  const plan = planMomentSave(deleted.autoAnalysis!, deleted.choreography.formations, null, 14, 0.5);
+  assert.ok("kind" in plan && plan.kind === "insert");
+  if (!("kind" in plan) || plan.kind !== "insert") return;
+  const x = (id: number) => plan.formation.dancers.find((dancer) => dancer.id === id)!.x;
+  assert.ok(x(1) > 50 && x(5) < 50, `1 号在右、5 号在左，得到 ${x(1)} / ${x(5)}`);
+
+  const undone = choreographyReducer(swapped, { type: "UNDO_FORMATION_EDIT" });
+  assert.equal(undone.autoAnalysis!.identity!.corrections.length, 0);
+  assert.deepEqual(labelled(undone, 14), before);
+});
+
+test("「从此起对调」以后只把一个队形换回来：这个队形的视频编号也回来，别的队形照旧", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  const last = run.formations[1];
+  const swapped = choreographyReducer(adopted(run), { type: "SWAP_DANCERS_FROM", payload: { time: run.formations[0].videoTime, a: 1, b: 5 } });
+  const back = choreographyReducer(swapped, { type: "SWAP_DANCERS_FROM", payload: { time: last.videoTime, a: 1, b: 5, formationId: last.formationId } });
+  const placed = (dancers: Array<{ id: number; x: number; trackId?: string }>) => dancers.map((dancer) => [dancer.id, dancer.x, dancer.trackId]);
+  assert.deepEqual(placed(back.choreography.formations[1].dancers), placed(last.dancers));
+  assert.equal(back.choreography.formations[0], swapped.choreography.formations[0]);
+  const idAt = (state: ChoreographyState, time: number) => state.autoAnalysis!.frames.find((frame) => Math.abs(frame.timestamp - time) < 0.06)!.persons
+    .slice().sort((p, q) => p.bbox.x1 - q.bbox.x1).map((person) => person.targetDancerId);
+  const swappedIds = (ids: Array<number | undefined>) => ids.map((id) => id === 1 ? 5 : id === 5 ? 1 : id);
+  const [early, late] = [3, 14].map((time) => idAt(adopted(run), time));
+  assert.deepEqual([idAt(swapped, 3), idAt(swapped, 14)], [swappedIds(early), swappedIds(late)]);
+  assert.deepEqual([idAt(back, 3), idAt(back, 14)], [swappedIds(early), late]);
+});
+
+test("只有一个队形里「交换位置」：视频里谁是几号不变；其中一个是后来加的人时，识别结果不动", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  const last = run.formations[1];
+  const moved = choreographyReducer(adopted(run), { type: "SWAP_DANCERS_FROM", payload: { time: last.videoTime, a: 1, b: 5, formationId: last.formationId } });
+  assert.deepEqual(moved.autoAnalysis!.frames, run.frames);
+  assert.deepEqual(moved.choreography.formations[1].dancers.map((dancer) => dancer.trackId), last.dancers.map((dancer) => dancer.trackId));
+  const seven = { id: 7, name: "7", color: "#123456", x: 50, y: 20 };
+  const withSeven = { ...run, formations: run.formations.map((formation) => ({ ...formation, dancers: [...formation.dancers, seven] })) };
+  const other = choreographyReducer(adopted(withSeven), { type: "SWAP_DANCERS_FROM", payload: { time: last.videoTime, a: 1, b: 7 } });
+  assert.deepEqual(other.autoAnalysis!.frames, run.frames);
+  assert.equal(other.choreography.formations[1].dancers.find((dancer) => dancer.id === 7)!.x, last.dancers.find((dancer) => dancer.id === 1)!.x);
+});
+
+test("整支舞加过的人视频里没有，新存的一刻照旁边队形把他放进来，并报出来；只在一个队形里加的不带", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  const seven = (x: number, y: number) => ({ id: 7, name: "小七", color: "#123456", x, y });
+  const [first, second] = run.formations;
+  const everywhere = [{ ...first, dancers: [...first.dancers, seven(50, 20)] }, { ...second, dancers: [...second.dancers, seven(60, 25)] }];
+  const plan = planMomentSave(run, everywhere, null, 8.2, 0.5);
+  assert.ok("kind" in plan && plan.kind === "insert");
+  if (!("kind" in plan) || plan.kind !== "insert") return;
+  assert.deepEqual(plan.carried, [7]);
+  assert.deepEqual(plan.formation.dancers.find((dancer) => dancer.id === 7), seven(50, 20));
+  assert.equal(plan.formation.dancers.length, 6);
+  assert.equal(plan.segment.dancers.length, 5, "识别到的站定段里没有他");
+  // 前一个队形里他的位置这一刻站着别人：照后一个队形放。
+  const taken = plan.formation.dancers[0];
+  const crowded = planMomentSave(run, [{ ...first, dancers: [...first.dancers, seven(taken.x, taken.y)] }, everywhere[1]], null, 8.2, 0.5);
+  assert.ok("kind" in crowded && crowded.kind === "insert" && crowded.formation.dancers.find((dancer) => dancer.id === 7)?.x === 60);
+  const one = planMomentSave(run, [everywhere[0], second], null, 8.2, 0.5);
+  assert.ok("kind" in one && one.kind === "insert" && one.carried.length === 0 && one.formation.dancers.length === 5);
 });

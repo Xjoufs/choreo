@@ -1,0 +1,525 @@
+{
+  "src/components/BottomSheet.tsx": [
+    "BottomSheetProps"
+  ],
+  "src/components/DancerMarker.tsx": [
+    "UNCERTAIN_RING_RATIO"
+  ],
+  "src/components/ExternalProjectOpener.tsx": [
+    "isDanceFileUrl"
+  ],
+  "src/components/FormationMotionStage.tsx": [
+    "FormationTrackProps",
+    "MiniMoveMark",
+    "miniMoveMarks"
+  ],
+  "src/components/FormationViewerStage.tsx": [
+    "STAGE_INSET"
+  ],
+  "src/components/RefitBar.tsx": [
+    "refitOptionLabels"
+  ],
+  "src/components/formationStageSizing.ts": [
+    "WORKSPACE_MARKER_RADIUS_PT"
+  ],
+  "src/components/stagePen.ts": [
+    "POINTER_MATCH_TOLERANCE",
+    "PenTracker",
+    "TrackedPointer"
+  ],
+  "src/components/video/PlayerControls.tsx": [
+    "PlayerControlsProps"
+  ],
+  "src/components/video/videoFocus.ts": [
+    "FOCUS_MIN_ZOOM",
+    "FocusRegion",
+    "FocusTransform"
+  ],
+  "src/components/video/videoPlaybackState.ts": [
+    "PlaybackEventState",
+    "PlaybackTransition",
+    "RetryAttempt",
+    "RetryLifecycle",
+    "TrackState"
+  ],
+  "src/components/workflow/AnalysisStep.tsx": [
+    "AnalysisStepProps",
+    "PhaseState"
+  ],
+  "src/components/workflow/AnchorNamingPanel.tsx": [
+    "AnchorFrame",
+    "AnchorFrameProps",
+    "DancerCrops",
+    "default",
+    "describeAnchorReason"
+  ],
+  "src/components/workflow/ExpectedPeopleSheet.tsx": [
+    "ExpectedPeopleSheetProps"
+  ],
+  "src/components/workflow/FormationReviewSequence.tsx": [
+    "ReviewSequenceItem"
+  ],
+  "src/components/workflow/IdentityCorrectionBar.tsx": [
+    "IdentityCorrectionBarProps"
+  ],
+  "src/components/workflow/MirrorLineEditor.tsx": [
+    "MIRROR_MIN_DRAG_POINTS",
+    "MirrorLineEditorProps"
+  ],
+  "src/components/workflow/ReviewStep.tsx": [
+    "ReviewStepProps"
+  ],
+  "src/components/workflow/ReviewTransport.tsx": [
+    "ReviewTransportProps"
+  ],
+  "src/components/workflow/VideoStep.tsx": [
+    "IdentityNoticeCard",
+    "TRACKING_MODE_TEXT",
+    "TrackingModeChoice",
+    "VideoStepProps"
+  ],
+  "src/components/workflow/anchorFrameZoom.ts": [
+    "FrameBox",
+    "MAX_AUTO_ZOOM",
+    "clampView"
+  ],
+  "src/constants/theme.ts": [
+    "INK",
+    "LINE"
+  ],
+  "src/cv/anchorChoice.ts": [
+    "CLICKABLE_MAX_OVERLAP",
+    "CROWDING_MIN_PEOPLE",
+    "CROWDING_SETTLE_S",
+    "ExtraNamingDecision",
+    "PickNextAnchorOptions"
+  ],
+  "src/cv/autoFormationAnalysis.ts": [
+    "MERGE_NEIGHBOUR_IMAGE_LAYOUT_LIMIT",
+    "MERGE_NEIGHBOUR_IMAGE_WORST_LIMIT",
+    "MERGE_NEIGHBOUR_MAX_GAP_SECONDS",
+    "MERGE_NEIGHBOUR_STAGE_MAX_LIMIT",
+    "MERGE_NEIGHBOUR_STAGE_MEAN_LIMIT",
+    "MergeSimilarNeighboursOptions",
+    "NeighbourMergeLock",
+    "REP_EDGE_MARGIN_SECONDS",
+    "REP_HEIGHT_CHANGE_RATE_LIMIT",
+    "SWAY_REP_EDGE_MIN_SECONDS",
+    "SWAY_REP_EDGE_SHARE",
+    "SegmentDepthAnalysis"
+  ],
+  "src/cv/bodyPoints.ts": [
+    "BodyLengthInput",
+    "BodyPointInput"
+  ],
+  "src/cv/formationShape.ts": [
+    "FLAT_GROUND_DEPTH",
+    "FLAT_REL_DEPTH",
+    "FormationShape",
+    "GROUND_ROW_GAP",
+    "HEIGHT_DISAGREE_MULT",
+    "MIDDLE_FORWARD",
+    "OVERLAP_THRESHOLD_MULT",
+    "ROW_RESIDUAL_MAX_LIMIT",
+    "ROW_RESIDUAL_RMS_LIMIT",
+    "RegularizeOptions",
+    "RegularizedFormation",
+    "RowCandidate",
+    "RowSplitResult",
+    "SAME_ROW_DEPTH_GAP_SHARE"
+  ],
+  "src/cv/formationTemplates.ts": [
+    "ASPECT_RANGE_CALIBRATED",
+    "ASPECT_RANGE_CONFIRMED_ROWS",
+    "ASPECT_RANGE_RING",
+    "ASPECT_RANGE_UNCALIBRATED",
+    "ASPECT_RANGE_UNCALIBRATED_ROWS",
+    "MAX_ROW_JUMP",
+    "MatchTemplateOptions",
+    "ROW_DEPTH_DEADBAND_SHARE",
+    "ROW_JUMP_PENALTY",
+    "ROW_TILT_LIMIT",
+    "SURE_WEIGHT",
+    "TAU_MAX",
+    "TemplateCandidateScore",
+    "TemplateInfo",
+    "TemplateMatch",
+    "TemplateShape",
+    "VARIANT_ROW_GAP_SHARE",
+    "horizontalStep",
+    "rowGap"
+  ],
+  "src/cv/formationTimeline.ts": [
+    "DancerMove",
+    "MANUAL_MOVE_FRACTION",
+    "OVERVIEW_CARD_EXTRA",
+    "OVERVIEW_CARD_MIN_WIDTH",
+    "TIME_EPSILON",
+    "TimelineSegment",
+    "TimelineSegmentKind",
+    "TimelineViewOptions",
+    "positionOnPath",
+    "transitionStartTime"
+  ],
+  "src/cv/groundPlane.ts": [
+    "ASSUMED_FOCAL_RATIO",
+    "MAX_UNITS_PER_BODY"
+  ],
+  "src/cv/holdSegmentation.ts": [
+    "ADJACENT_FORMATION_DISTANCE",
+    "BOX_HEIGHT_MAX_ASPECT",
+    "BOX_HEIGHT_MAX_REF_RATIO",
+    "BOX_HEIGHT_QUANTILE",
+    "BOX_HEIGHT_STABLE_STEP",
+    "CALM_WINDOW_SECONDS",
+    "COLUMN_EMERGE_MAX_IOU",
+    "COLUMN_LEADER_VISIBLE_SHARE",
+    "CROUCH_RAW_SPEED_LIMIT",
+    "ColumnFeetDetail",
+    "ColumnFeetEntry",
+    "ColumnOrder",
+    "DEPTH_MARGIN",
+    "FRESH_HELD_MIN_PEOPLE",
+    "FrameLayoutDistance",
+    "LARGE_GROUP_MIN_PEOPLE",
+    "LARGE_GROUP_OUTLIER_DISTANCE",
+    "LOOSE_DEPTH_SPREAD",
+    "LOOSE_MEAN_SHIFT_LIMIT",
+    "NET_SPEED_LIMIT",
+    "ONE_DANCER_DISTANCE",
+    "ORDER_MARGIN",
+    "RAW_SPEED_LIMIT",
+    "SAME_FORMATION_DISTANCE",
+    "STACK_EDGE_GAP_HEIGHTS",
+    "STACK_MAX_CLUSTER_SWEEP",
+    "STACK_MAX_DANCER_SWEEP",
+    "columnFeet",
+    "frameDistanceBetween",
+    "stackRunEvidence"
+  ],
+  "src/cv/identity/anchors.ts": [
+    "AMBIGUITY",
+    "AnchorCounts",
+    "CHECKPOINT_SECONDS",
+    "LOCKED_GATE",
+    "PieceWindow",
+    "Unit",
+    "mergePropagation",
+    "propagate",
+    "windowOf"
+  ],
+  "src/cv/identity/appearance.ts": [
+    "FALLBACK_CALIBRATION",
+    "FALLBACK_CALIBRATION_OSNET",
+    "FEATURE_FIRST_SAMPLING",
+    "PickOptions",
+    "REGION_WEIGHTS",
+    "ShotQualityParams",
+    "SparseHistograms",
+    "cosine",
+    "countSamples",
+    "pairSimilarity",
+    "rawScore",
+    "rawScoreEmbedding"
+  ],
+  "src/cv/identity/atoms.ts": [
+    "AtomSet",
+    "VetoCheck",
+    "VetoVerdict"
+  ],
+  "src/cv/identity/combo.ts": [
+    "ChainZWindow",
+    "ComboOptions",
+    "CutRow",
+    "IlpStats",
+    "LabelSource",
+    "PieceExtent",
+    "ZWindow",
+    "consistencyCuts",
+    "maskedSolve",
+    "windowsFor"
+  ],
+  "src/cv/identity/crowding.ts": [
+    "DancerMergeEvent",
+    "INFERENCE_RULE",
+    "InferenceRule"
+  ],
+  "src/cv/identity/ilp.ts": [
+    "AssignmentSolution",
+    "DEFAULT_NODE_BUDGET",
+    "buildConflicts"
+  ],
+  "src/cv/identity/index.ts": [
+    "ANCHOR_COUNT",
+    "ANCHOR_MIN_GAP_S",
+    "AnchorBoxes",
+    "AppearanceMode",
+    "AppearanceModeOption",
+    "COLOUR_CORRECTION_DEFAULTS",
+    "CUT_DEFAULTS",
+    "ColourCorrectionParams",
+    "DEFAULT_FUSED_ALPHA",
+    "FrozenResult",
+    "IdentityCalibration",
+    "IdentityParams",
+    "IdentityRawDetection",
+    "MAIN_MODEL_DEFAULTS",
+    "MAIN_MODEL_MOTION",
+    "MergeColourResult",
+    "MergeEvent",
+    "MotionLinkParams",
+    "RECLAIM_DEFAULTS",
+    "RunIdentityOptions",
+    "SamplePlanParams",
+    "TRACKER_DEFAULTS",
+    "TrackMergeEvent",
+    "TrackerParams"
+  ],
+  "src/cv/identity/pipeline.ts": [
+    "FrozenOptions",
+    "conflictMergeEvents"
+  ],
+  "src/cv/identity/precheck.ts": [
+    "PRECHECK_QUERY_RADIUS_S",
+    "PrecheckProxies",
+    "SeparabilityResult"
+  ],
+  "src/cv/identity/prepare.ts": [
+    "nms",
+    "resolveAppearanceMode"
+  ],
+  "src/cv/identity/stitch.ts": [
+    "StitchOptions"
+  ],
+  "src/cv/identity/tracker.ts": [
+    "MERGE_NEAR_HEIGHTS"
+  ],
+  "src/cv/identityAnalysis.ts": [
+    "AnchoredRunInput",
+    "AssembleFormationRunOptions",
+    "AssembledFormationStages",
+    "IDENTITY_METHOD",
+    "SHAKY_WEIGHT",
+    "WithRegularShapesOptions",
+    "segmentShapeOf"
+  ],
+  "src/cv/identityFrames.ts": [
+    "ELIMINATION_CONTRADICTION_BASE_HEIGHTS",
+    "ELIMINATION_CONTRADICTION_SPEED_HEIGHTS",
+    "ELIMINATION_TRACK_HEIGHT_RANGE",
+    "ELIMINATION_TRACK_LINK_IOU",
+    "ELIMINATION_TRACK_MAX_GAP_SECONDS",
+    "ELIMINATION_TRACK_MAX_IOU",
+    "ELIMINATION_TRACK_MAX_SPEED_HEIGHTS",
+    "ELIMINATION_TRACK_MIN_SCORE",
+    "ELIMINATION_TRACK_MIN_SPAN_SECONDS",
+    "OCCLUDED_DEPTH_MARGIN",
+    "OCCLUDED_OVERLAP"
+  ],
+  "src/cv/mirrorView.ts": [
+    "MirrorPreferences",
+    "STAGE_EXTENT",
+    "mirrorTrajectories"
+  ],
+  "src/cv/precheckVerdict.ts": [
+    "IdentityHint",
+    "IdentityPrecheckVerdict",
+    "SEPARABILITY_THRESHOLD",
+    "SHORT_VIDEO_SECONDS"
+  ],
+  "src/cv/realTrajectories.ts": [
+    "ACTIVE_SMOOTH_SECONDS",
+    "ANKLE_LEVEL_SHARE",
+    "BuildTrajectoriesOptions",
+    "CleanedImageTrack",
+    "FIT_MIN_SPREAD",
+    "IDENTITY_TRANSFORM",
+    "ImageObservation",
+    "JUMP_SPEED_BODY_PER_SECOND",
+    "MAX_FOREGROUND_OVERLAP",
+    "MAX_SPEED_BODY_PER_SECOND",
+    "MIN_PERSON_CONFIDENCE",
+    "MIN_SEEN_SHARE",
+    "MIN_TRUSTED_SHARE",
+    "MOVE_JOIN_SECONDS",
+    "MOVE_MIN_NET_BODY",
+    "MOVE_SPEED_BODY",
+    "SMOOTH_HOLE_SECONDS",
+    "SPIKE_MAX_FRAMES",
+    "StageTransform",
+    "TrajectoryPointKind",
+    "TransitionTransforms",
+    "clockLine",
+    "dancerTrajectory",
+    "displacementMove"
+  ],
+  "src/cv/runCorrections.ts": [
+    "CROWDING_END_MIN_GAP_SECONDS",
+    "ConfirmationPoint",
+    "IDENTITY_DOUBT_SHARE",
+    "MomentSave",
+    "cleanMergeEvents",
+    "evenlyKept",
+    "withRenumberedReason"
+  ],
+  "src/cv/stableDancerSlots.ts": [
+    "StableDancerOutputFrame",
+    "StableDancerSlotSample"
+  ],
+  "src/cv/transitionSummary.ts": [
+    "StageRow",
+    "StageSide"
+  ],
+  "src/hooks/useAutoFormationAnalysis.ts": [
+    "AnalysisCompletion",
+    "AnalysisRunOptions",
+    "AnchorNamingState",
+    "AutoAnalysisLifecycleReset",
+    "AutoAnalysisStatus",
+    "AutoFormationAnalysisController",
+    "ChangeExpectedPeopleResult",
+    "EXTRA_NAMING_COVERAGE",
+    "ExpectedPeopleRequest",
+    "IdentityNotice",
+    "MAX_NAMINGS",
+    "computeTypicalDetectedCount",
+    "isInterruptionError",
+    "nativeEngineDisplayName",
+    "nextUnmarkedDancer",
+    "resolveEngineLabel"
+  ],
+  "src/hooks/useFormationRefit.ts": [
+    "RefitKind"
+  ],
+  "src/hooks/useLeaveGuard.ts": [
+    "LeaveGuardOptions"
+  ],
+  "src/hooks/useProjectFileActions.ts": [
+    "ProjectChangeDecision",
+    "UseProjectFileActionsOptions",
+    "shareFileName"
+  ],
+  "src/hooks/useProjectViewFlag.ts": [
+    "ProjectViewFlag"
+  ],
+  "src/hooks/useVideoPicker.ts": [
+    "PickVideoErrorKind",
+    "PickVideoResult",
+    "UseVideoPickerResult"
+  ],
+  "src/i18n/LanguageContext.tsx": [
+    "LanguageContextValue",
+    "LocaleCode"
+  ],
+  "src/native/pencil.ts": [
+    "PencilGestureHandlers"
+  ],
+  "src/native/runtimeIntegrity.ts": [
+    "RuntimeIntegrityCheckState",
+    "RuntimeIntegrityOptions",
+    "RuntimeIntegrityReport",
+    "RuntimeRiskLevel",
+    "checkRuntimeIntegrity",
+    "normalizeRuntimeIntegrityReport"
+  ],
+  "src/native/videoDetection.ts": [
+    "VideoFrameImage"
+  ],
+  "src/screens/FormationSyncScreen.tsx": [
+    "SyncTab"
+  ],
+  "src/services/projectRestore.ts": [
+    "ProjectRestoreOptions"
+  ],
+  "src/services/projectStorage.ts": [
+    "ProjectSerializationOptions",
+    "SavedProjectEntry",
+    "StorageMigrationStatus",
+    "getAllReferencedVideoMediaPaths"
+  ],
+  "src/services/projectVideoReference.ts": [
+    "ProjectVideoExtension"
+  ],
+  "src/services/projectVideoStorage.ts": [
+    "ResolvedProjectVideo"
+  ],
+  "src/state/ChoreographyContext.tsx": [
+    "AnalysisTicket",
+    "ReviewTarget"
+  ],
+  "src/state/ProjectAutoSaver.tsx": [
+    "AUTO_SAVE_DELAY_MS"
+  ],
+  "src/state/pendingFormationOpen.ts": [
+    "WizardEntryAction"
+  ],
+  "src/state/pendingOpen.ts": [
+    "PendingOpenListener"
+  ],
+  "src/state/projectSaveService.ts": [
+    "PersistProjectDraftResult",
+    "prepareProjectForSave"
+  ],
+  "src/types/formation.ts": [
+    "DancerDepthLayer"
+  ],
+  "src/types/index.ts": [
+    "AutoFormationAnalysisRun",
+    "AutoFormationSegment",
+    "CalibrationMeta",
+    "DanceProjectFile",
+    "EditorMeta",
+    "FormationTransition",
+    "NativePoseAnalysisResponse",
+    "NativePoseEngine",
+    "NativePoseFrameDetection",
+    "NativePoseKeypoint",
+    "NativePosePerson",
+    "NativePoseTrackingState",
+    "ProjectMeta",
+    "VideoMeta",
+    "VideoRect"
+  ],
+  "src/types/nativePose.ts": [
+    "NativePoseFrameExtractionFailure",
+    "NativePoseMatchingDiagnostic"
+  ],
+  "src/utils/confirm.ts": [
+    "ConfirmOptions",
+    "resetConfirmQueueForTests"
+  ],
+  "src/utils/depthUncertainty.ts": [
+    "DepthCandidateLike",
+    "DepthUncertaintyAnalysis",
+    "DepthUncertaintyReason"
+  ],
+  "src/utils/formationLayout.ts": [
+    "FormationLayoutAnalysis"
+  ],
+  "src/utils/geometry.ts": [
+    "Point2D"
+  ],
+  "src/utils/playbackSpeed.ts": [
+    "PLAYBACK_SPEED_CYCLE"
+  ],
+  "src/utils/screenLayout.ts": [
+    "PHONE_EDITOR_CHROME",
+    "PHONE_VIDEO_MIN_HEIGHT",
+    "PHONE_VIDEO_STANDARD_SHARE",
+    "REGULAR_MIN_WIDTH",
+    "SIDE_BY_SIDE_MIN_ASPECT",
+    "SIDE_BY_SIDE_MIN_HEIGHT",
+    "SIDE_BY_SIDE_MIN_WIDTH"
+  ],
+  "src/utils/stageCoords.ts": [
+    "defaultVideoToStage",
+    "screenToStage"
+  ],
+  "src/utils/videoPickAlerts.ts": [
+    "PickFailure",
+    "describePickFailure"
+  ],
+  "src/workflow/guidedProjectFlow.ts": [
+    "GuidedProjectPhaseInput"
+  ]
+}

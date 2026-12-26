@@ -38,7 +38,7 @@ import { projectDraftFingerprint } from "../src/state/projectDraft";
 import type { VideoInfo } from "../src/types/video";
 import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
 import { getTxLocale, tx } from "../src/i18n/tx";
-import { displayProjectTitle } from "../src/i18n/displayNames";
+import { displayProjectTitle } from "../src/text/displayNames";
 
 function parseSavedTimestamp(value: string | undefined): number {
   if (!value) return Date.now();
@@ -243,6 +243,8 @@ export default function HomeScreen() {
           width: projectFile.video.width,
           height: projectFile.video.height,
           selectedAt: parseSavedTimestamp(projectFile.video.selectedAt),
+          // 上次逐帧找完人的记号：带回来，识别那一步才知道可以接着填人数（架构线 2026-12-25）。
+          ...(projectFile.video.scanned === true ? { scanned: true } : {}),
         }
       : null;
     const restored = projectFileToRestoreData(projectFile, {

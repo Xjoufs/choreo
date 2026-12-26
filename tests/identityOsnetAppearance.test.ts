@@ -4,8 +4,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  HIST_BINS,
-  HIST_REGIONS,
   prepareIdentityVideo,
   runIdentity,
   withoutColour,
@@ -15,7 +13,8 @@ import {
 } from "../src/cv/identity";
 import { calibrate, makeSamples, zScore, type AppearanceContext } from "../src/cv/identity/appearance";
 import { normalizedEmbedding, prepareFrames, IDENTITY_DEFAULTS } from "../src/cv/identity/prepare";
-import { toIdentityFrames, type VideoDetectionResult } from "../src/native/videoDetection";
+import { toIdentityFrames } from "../src/cv/identityFrames";
+import { HIST_BINS, HIST_REGIONS, type VideoDetectionResult } from "../src/types/videoDetection";
 import { attachEmbeddings, decodeSidecar } from "../tools/pose-eval/osnetSidecar";
 
 const DIM = 24;

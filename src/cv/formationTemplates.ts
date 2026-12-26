@@ -303,11 +303,28 @@ export function generateTemplate(id: string, count: number): TemplatePoint[] | n
 /**
  * 审查第 2 轮 C1：2-1-2 的名字按主人 12-14 拍板原话「19 号叫"2-1-2（前后错开）"」。
  * 模板库里只有前后错开的两种（outer / inner），旧数据的 rows-2-1-2 也按 outer 画，所以三个编号都叫这个名字。
- * 英文 "2-1-2 (staggered)"（i18n/displayNames.ts）。两种错开方式在换摆法的候选条上用 templateVariantLabel 区分。
+ * 英文 "2-1-2 (staggered)"（text/displayNames.ts）。两种错开方式在换摆法的候选条上用 templateVariantLabel 区分。
  */
 export const TWO_ONE_TWO_LABEL = "2-1-2（前后错开）";
 /** C1 以前自动起的名字后缀（「队形 3 · 2-1-2」）：旧项目里存着的名字，手动改站位时仍认作自动名、跟着换。 */
 export const LEGACY_TWO_ONE_TWO_LABEL = "2-1-2";
+
+/**
+ * 两种 V 照图上看到的叫（主人 2026-12-25 定）：舞台图下边是观众，尖朝观众的画出来就是一个 V；尖朝后台的是倒 V。
+ * 形状编号（v = 尖朝后台、inverted-v = 尖朝观众）是早先按相反的叫法起的，存在作品里，不改。
+ */
+const WEDGE_LABELS: Partial<Record<TemplateShape, string>> = { "inverted-v": "V 字形", v: "倒 V 字形" };
+
+/**
+ * 以前存下来的自动名，两种 V 写的是反的。光看名字分不出是哪一种，要拿形状对：读档时把自动名里的这一段换成现在的叫法，
+ * 用户自己起的名字不动。
+ */
+export function withPicturedWedgeName<T extends { name: string; shape?: string; templateId?: string }>(formation: T): T {
+  const label = WEDGE_LABELS[(templateInfo(formation.templateId ?? "")?.shape ?? formation.shape) as TemplateShape];
+  if (!label) return formation;
+  const name = formation.name.replace(/^((?:队形 \d+|新队形 [^·]+) · )(?:倒 )?V 字形((?: \(副本\))*)$/, `$1${label}$2`);
+  return name === formation.name ? formation : { ...formation, name };
+}
 
 export function describeRowCounts(rows: number[]): string {
   if (rows.length === 1) return "一排";
@@ -319,8 +336,9 @@ export function describeRowCounts(rows: number[]): string {
 /**
  * 审查第 2 轮 C2：同一个名字下的两种摆法怎么区分（换摆法候选条上跟在名字后面）。
  * - 2-1-2：outer「前宽后窄」、inner「前窄后宽」（旧编号 rows-2-1-2 按 outer 画，也是前宽后窄）；
- * - 每排人数相同的错开（stagger）：-l 前排往左挪 1/4 步、下一排往右，叫「前排偏左」；-r 反过来「前排偏右」。
- * 别的模板没有姊妹变体，返回 undefined。
+ * - 每排人数相同的错开（stagger）：-l 前排往左挪 1/4 步、下一排往右，叫「前排偏左」；-r 反过来「前排偏右」；
+ * - 各排拉到一样宽（wide）：「各排同宽」，和站在空当里的那种分开（盲审第八轮 3.17：两个按钮叫「前 3 后 2」和「前 3 后 2 2」）。
+ * 别的模板没有同名的另一种摆法，返回 undefined。
  */
 export function templateVariantLabel(id: string): string | undefined {
   const parsed = parseTemplateId(id);
@@ -333,6 +351,7 @@ export function templateVariantLabel(id: string): string | undefined {
     const middle = partialStaggerRun(parsed.counts) === 1;
     return `${middle ? "中排" : "前排"}${parsed.stagger === "l" ? "偏左" : "偏右"}`;
   }
+  if (parsed.wide) return "各排同宽";
   return undefined;
 }
 
@@ -374,8 +393,8 @@ export function templateInfo(id: string, count?: number): TemplateInfo | null {
     case "column": return info("column", "一列", 0);
     case "diagonal-l":
     case "diagonal-r": return info("diagonal", "斜线", 0.02);
-    case "v": return info("v", "V 字形", 0.04);
-    case "inverted-v": return info("inverted-v", "倒 V 字形", 0.04);
+    case "v":
+    case "inverted-v": return info(parsed.family, WEDGE_LABELS[parsed.family]!, 0.04);
     case "arc": return info("arc", "弧形", 0.05);
     case "inverted-arc": return info("arc", "倒弧形", 0.05);
     case "circle": return info("circle", "圆形", 0.06);
@@ -619,6 +638,18 @@ export interface MatchTemplateOptions {
   /** 派活单 C 第 7 条：迟滞配准时给 true，rowVariants 里的多排也按「排结构已确认」放宽纵横比、判像不像（见 matchTemplate）。 */
   confirmVariants?: boolean;
 }
+
+/**
+ * 两臂往一头收的形状（V 字、倒 V、弧形、倒弧形）在「前后被拉长」这一侧的纵横比上限，只在每一排的人数和分排器的主结构一致、
+ * 而且没有手动校准时用（2026-12-25 主人定：V 字队形就显示成 V 字）。
+ * 没校准时前后距离是按人高归一的前后差乘固定倍数换算的，机位越高这个差越大（4 米高的机位约是落地机位的 4 倍），
+ * 站得比模板深的 V 再乘一层；原来上限 1.8，V 字模板拉不到那么长，左右明明对不上的方阵 / 同宽多排反而赢了
+ * （6、8 人的 V 画成方阵，5 人的画成 1-2-2 同宽）。多排模板的排结构确认后早就不要求前后距离像模板（ASPECT_RANGE_CONFIRMED_ROWS），
+ * 这里让 V 字和它们站在同一条线上：V 字模板本身比多排模板扁一半左右（6 人 V 每排差 14 格，方阵每排差 18–22 格），所以取多排上限的 2 倍。
+ * 压扁那一侧不动（一横排配成深 V 的老问题，见 flatDepth 和 ASPECT_RANGE_UNCALIBRATED 的下限）。
+ */
+const APEX_SHAPES = new Set<TemplateShape>(["v", "inverted-v", "arc"]);
+const ASPECT_STRETCH_CONFIRMED_APEX = 2 * ASPECT_RANGE_CONFIRMED_ROWS[1];
 
 /** 派活单 C 第 3 条：flatDepth 时不要的形状。 */
 const FLAT_REJECT_SHAPES = new Set<TemplateShape>(["v", "inverted-v", "diagonal", "arc"]);
@@ -1086,8 +1117,13 @@ export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, o
     // 只在迟滞配准时放：主配准也放的话，备选（2-1-2、1-4）拿到宽纵横比会抢走主人认可的卡（ITZY 卡 4 前 2 后 3、Ditto 94.9 秒 1-2-2）。
     // 备选结构另有排距下限（minRowGap × VARIANT_ROW_GAP_SHARE）防平排吸成两排。
     const confirmedRow = rowLike && (priorKeys.has(rowsKey) || (options.confirmVariants === true && variantKeys.has(rowsKey))) && info.rows.length >= 2;
-    const range = info.shape === "circle" ? [Math.max(aspectRange[0], ASPECT_RANGE_RING[0]), Math.min(aspectRange[1], ASPECT_RANGE_RING[1])] as [number, number]
+    const confirmedApex = !options.calibrated && APEX_SHAPES.has(info.shape) && priorKeys.has(rowsKey) && info.rows.length >= 2;
+    // 圆形：压扁那一侧照旧收紧（ASPECT_RANGE_RING）；每一排人数和分排结果一致、又没校准时，拉长那一侧和 V 字一样放宽。
+    const confirmedRing = !options.calibrated && info.shape === "circle" && priorKeys.has(rowsKey);
+    const range = info.shape === "circle" ? [Math.max(aspectRange[0], ASPECT_RANGE_RING[0]),
+      confirmedRing ? ASPECT_STRETCH_CONFIRMED_APEX : Math.min(aspectRange[1], ASPECT_RANGE_RING[1])] as [number, number]
       : confirmedRow ? ASPECT_RANGE_CONFIRMED_ROWS
+      : confirmedApex ? [aspectRange[0], Math.max(aspectRange[1], ASPECT_STRETCH_CONFIRMED_APEX)] as [number, number]
       : !options.calibrated && rowLike ? ASPECT_RANGE_UNCALIBRATED_ROWS : aspectRange;
     const aspectPenalty = confirmedRow ? ASPECT_PENALTY * CONFIRMED_ROW_ASPECT_PENALTY_SCALE : ASPECT_PENALTY;
     const zigzagLike = info.shape === "rows" && (isTwoOneTwoCounts(info.rows) || /-(outer|inner)$/.test(id));

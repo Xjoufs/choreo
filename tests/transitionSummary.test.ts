@@ -13,6 +13,10 @@ function mk(list: ReadonlyArray<[number, number, number]>): FormationDancer[] {
   }));
 }
 
+/** 「谁往哪边走」：写在前面的先说。 */
+const going = (groups: Partial<Record<"front" | "back" | "left" | "right" | "sides", number[]>>) =>
+  ({ kind: "directions", groups: Object.entries(groups).map(([toward, ids]) => ({ toward, ids })) });
+
 function deepFreeze<T>(obj: T): T {
   if (obj && typeof obj === "object" && !Object.isFrozen(obj)) {
     Object.freeze(obj);
@@ -60,7 +64,8 @@ test("none：没人动（位移 < 5）或仅有人增减、其余人没动返回
     [2, 50, 50],
     [3, 80, 50],
   ]);
-  assert.deepEqual(summarizeTransition(prev, moved5), { kind: "side", id: 1, side: "right" });
+  // 往右挪了 5，人还在舞台左边：说他往右，不说「换到右边」（盲审第八轮 4.3）。
+  assert.deepEqual(summarizeTransition(prev, moved5), going({ right: [1] }));
 });
 
 test("rows-swapped：两排整体对调；反例：三排或只有部分人对调", () => {
@@ -172,13 +177,13 @@ test("swap：正好两人互换位置、其余人不动；反例：差一点没�
   ]);
   assert.deepEqual(summarizeTransition(prev, swapped), { kind: "swap", a: 1, b: 3 });
 
-  // 反例 1：1 号离 3 号原位 6（≥ 5）-> 不算 swap，落到 sides
+  // 反例 1：1 号离 3 号原位 6（≥ 5）-> 不算 swap，说左右换位
   const almostSwap = mk([
     [1, 74, 50],
     [2, 50, 50],
     [3, 20, 50],
   ]);
-  assert.deepEqual(summarizeTransition(prev, almostSwap), { kind: "sides", ids: [1, 3] });
+  assert.deepEqual(summarizeTransition(prev, almostSwap), going({ sides: [1, 3] }));
 
   // 反例 2：2 号也动了 6 -> 3 人动，不算 swap
   const thirdMoved = mk([
@@ -186,7 +191,7 @@ test("swap：正好两人互换位置、其余人不动；反例：差一点没�
     [2, 56, 50],
     [3, 20, 50],
   ]);
-  assert.deepEqual(summarizeTransition(prev, thirdMoved), { kind: "sides", ids: [1, 2, 3] });
+  assert.deepEqual(summarizeTransition(prev, thirdMoved), going({ sides: [1, 2, 3] }));
 });
 
 test("side：只有一人动且只左右动；反例：斜着动或前后动", () => {
@@ -218,7 +223,7 @@ test("side：只有一人动且只左右动；反例：斜着动或前后动", (
     { kind: "side", id: 2, side: "right" },
   );
 
-  // 反例：1 人斜向移动（dx=5, dy=4）不算只左右动；只有他一个人动，也不叫大换位（审查 41-1b 必须改 3）
+  // 反例：1 人斜向移动（dx=5, dy=4）不算只左右动；说他往右
   assert.deepEqual(
     summarizeTransition(
       prev,
@@ -228,11 +233,11 @@ test("side：只有一人动且只左右动；反例：斜着动或前后动", (
         [3, 80, 50],
       ]),
     ),
-    { kind: "adjust", ids: [2] },
+    going({ right: [2] }),
   );
 });
 
-test("sides：多人只在左右方向换位；反例：全员等距平移应判 shift，有人纵向动应判 big", () => {
+test("sides：多人只在左右方向换位；反例：全员等距平移应判 shift，有人纵向动的另说", () => {
   const prev = mk([
     [1, 20, 50],
     [2, 40, 50],
@@ -246,7 +251,7 @@ test("sides：多人只在左右方向换位；反例：全员等距平移应判
     [3, 20, 50],
     [4, 80, 50],
   ]);
-  assert.deepEqual(summarizeTransition(prev, lateral), { kind: "sides", ids: [1, 2, 3] });
+  assert.deepEqual(summarizeTransition(prev, lateral), going({ sides: [1, 2, 3] }));
 
   // 反例 1：全员一起右移 10（相对位置不变）-> shift right，不是 sides
   const uniformRight = mk([
@@ -264,7 +269,7 @@ test("sides：多人只在左右方向换位；反例：全员等距平移应判
     [3, 70, 50],
     [4, 80, 50],
   ]);
-  assert.equal(summarizeTransition(prev, withVertical).kind, "big");
+  assert.deepEqual(summarizeTransition(prev, withVertical), going({ front: [2], right: [1, 3] }));
 });
 
 test("shift：全员整体平移四方向；反例：有人偏离平均位移 > 3 或平均位移 < 5", () => {
@@ -324,7 +329,7 @@ test("shift：全员整体平移四方向；反例：有人偏离平均位移 > 
     [2, 70, 70],
     [3, 50, 56], // dy=16, meanDy=12, 偏差 4 > 3
   ]);
-  assert.equal(summarizeTransition(prev, unevenShift).kind, "big");
+  assert.deepEqual(summarizeTransition(prev, unevenShift), going({ front: [1, 2, 3] }));
 
   // 反例 2：平均位移 4.9（< 5），但无人 ≥ 5 -> none
   const tinyShift = mk([
@@ -335,7 +340,7 @@ test("shift：全员整体平移四方向；反例：有人偏离平均位移 > 
   assert.deepEqual(summarizeTransition(prev, tinyShift), { kind: "none" });
 });
 
-test("big：多人大范围交叉换位；反例：能被前面规则命中时不落到 big", () => {
+test("directions：多人大范围交叉换位，说谁往前谁往后；反例：能被前面规则命中的不落到这里", () => {
   const prev = mk([
     [1, 20, 70],
     [2, 50, 70],
@@ -351,9 +356,9 @@ test("big：多人大范围交叉换位；反例：能被前面规则命中时�
     [4, 55, 70],
     [5, 20, 70],
   ]);
-  assert.deepEqual(summarizeTransition(prev, bigMove), { kind: "big" });
+  assert.deepEqual(summarizeTransition(prev, bigMove), going({ front: [4], sides: [1, 5] }));
 
-  // 反例：同样全员动了，但是整体前移 -> shift 而非 big
+  // 反例：同样全员动了，但是整体前移 -> shift
   const shifted = prev.map((d) => ({ ...d, y: d.y + 10 }));
   assert.deepEqual(summarizeTransition(prev, shifted), { kind: "shift", direction: "front" });
 });
@@ -462,8 +467,8 @@ test("summarizeDancerMove：四种 kind 与排/左右分档及不可变性", () 
   assert.doesNotThrow(() => summarizeTransition(prev, next));
 });
 
-// 审查 41-1b 必须改 3：以上规则都不适用时，动的人不超过一半只说这几个人挪了位置；超过一半才是大换位。
-test("adjust：少数人挪位不叫大换位；动的人超过一半才是 big", () => {
+// 审查 41-1b 必须改 3、盲审第十轮 3.8：以上规则都不适用时说谁往哪边走，动的人再多也不写「大换位」。
+test("directions：说动的人各往哪边走", () => {
   // 前 2 后 3：后排 1、2、3 号在 y=35，前排 4、5 号在 y=65。
   const prev = mk([
     [1, 30, 35],
@@ -480,15 +485,15 @@ test("adjust：少数人挪位不叫大换位；动的人超过一半才是 big"
     }));
 
   // 只有 4 号往前走 8，其余人不动
-  assert.deepEqual(summarizeTransition(prev, move({ 4: [0, 8] })), { kind: "adjust", ids: [4] });
+  assert.deepEqual(summarizeTransition(prev, move({ 4: [0, 8] })), going({ front: [4] }));
   // 4 号斜着走 (6, 6)
-  assert.deepEqual(summarizeTransition(prev, move({ 4: [6, 6] })), { kind: "adjust", ids: [4] });
+  assert.deepEqual(summarizeTransition(prev, move({ 4: [6, 6] })), going({ right: [4] }));
   // 后排 2 号往后退 7
-  assert.deepEqual(summarizeTransition(prev, move({ 2: [0, -7] })), { kind: "adjust", ids: [2] });
+  assert.deepEqual(summarizeTransition(prev, move({ 2: [0, -7] })), going({ back: [2] }));
   // 两个人各自斜着挪（5 人里动 2 人，不超过一半）
-  assert.deepEqual(summarizeTransition(prev, move({ 1: [6, -6], 5: [6, 6] })), { kind: "adjust", ids: [1, 5] });
-  // 三个人各自乱挪（超过一半）仍是大换位
-  assert.deepEqual(summarizeTransition(prev, move({ 1: [6, -6], 2: [-7, 7], 5: [6, 6] })), { kind: "big" });
+  assert.deepEqual(summarizeTransition(prev, move({ 1: [6, -6], 5: [6, 6] })), going({ right: [1, 5] }));
+  // 三个人各自乱挪
+  assert.deepEqual(summarizeTransition(prev, move({ 1: [6, -6], 2: [-7, 7], 5: [6, 6] })), going({ sides: [1, 2, 5] }));
 });
 
 // 审查 41-1b 建议 3：中排的人和前排的人互换，两个人都要提到，不能只说其中一个换到前排。
@@ -509,4 +514,31 @@ test("swap 先于 to-row：不同排的两人互换报互换", () => {
     [5, 70, 25],
   ]);
   assert.deepEqual(summarizeTransition(prev, next), { kind: "swap", a: 1, b: 3 });
+});
+
+// 盲审第十轮 1.6：5 号一个人从最前面退到最后，原来后排的 3、4 号没动，叫法却从「后排」变成「前排」。
+test("一个人退到最后：说他换到后排，不说前后排互换；没动的人不说换了位置", () => {
+  const prev = mk([[5, 50, 80], [3, 30, 50], [4, 70, 50]]);
+  const next = mk([[5, 50, 20], [3, 30, 50], [4, 70, 50]]);
+  assert.deepEqual(summarizeTransition(prev, next), { kind: "to-row", row: "back", ids: [5] });
+  assert.deepEqual(summarizeDancerMove(prev, next, 3), { kind: "still", at: null });
+  assert.deepEqual(summarizeDancerMove(prev, next, 5), { kind: "move", from: { row: "front", side: "center" }, to: { row: "back", side: "center" } });
+});
+
+// 盲审第十轮 2.12：台上只剩一个原来的人，他往后退写成「整体后移」。
+test("只剩一个原来的人时不说「整体」", () => {
+  const prev = mk([[1, 50, 60], [2, 30, 40], [3, 70, 40]]);
+  assert.deepEqual(summarizeTransition(prev, mk([[1, 50, 50]])), going({ back: [1] }));
+  assert.deepEqual(summarizeTransition(prev, mk([[1, 50, 50], [2, 30, 30]])), { kind: "shift", direction: "back" });
+});
+
+// 盲审第十轮 3.8：六个人都动、各走各的，以前七张卡里五张写「大换位」。
+test("directions：前后、左右都有人走时留人最多的两组；有人往反方向走就不只说换排的人", () => {
+  const vee = mk([[1, 20, 36], [2, 32, 50], [3, 44, 64], [4, 56, 64], [5, 68, 50], [6, 80, 36]]);
+  const block = mk([[1, 31, 61], [2, 29, 39], [3, 51, 61], [4, 49, 39], [5, 71, 61], [6, 69, 39]]);
+  assert.deepEqual(summarizeTransition(vee, block), going({ front: [1, 5], back: [2, 4] }), "3 号往右、6 号往左的那一组人数不比前两组多，不说");
+  // 5 号到了前排，同时 2 号往后退（还没到后排）：两个都说。
+  const rows = mk([[1, 25, 35], [5, 75, 35], [2, 25, 75], [6, 75, 75]]);
+  const crossing = mk([[1, 25, 35], [5, 75, 75], [2, 25, 60], [6, 75, 85]]);
+  assert.deepEqual(summarizeTransition(rows, crossing), going({ front: [5, 6], back: [2] }));
 });

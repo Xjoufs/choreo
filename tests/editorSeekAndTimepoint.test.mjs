@@ -107,12 +107,13 @@ test("F06 restoring a project time issues a seek even when the URI and time are 
 test("F07 new timepoint copies positions without copying the review flag or hiding transitions", () => {
   const h = harness({ screen: true });
   addSecond(h);
-  const original = h.state.choreography.formations[0];
+  const original = h.state.choreography.formations[1];
   original.needsReview = true;
   h.dispatch({ type: "SET_FORMATION_TRANSITIONS", payload: [{ transitionId: "t1", fromFormationId: "f1", toFormationId: "f2", startTime: 1, endTime: 19, needsReview: true }] });
   h.render();
   const { buildReviewSequence } = loadModule("src/components/workflow/reviewSequenceModel.ts");
-  press(h, "添加队形");
+  // 没有视频时新队形接在正开着的那个后面（盲审第八轮 4.1）：先开最后一个。
+  press(h, "切换到队形 2：Second"); press(h, "添加队形");
   const created = h.state.choreography.formations.find(f => !["f1", "f2"].includes(f.formationId));
   const sequence = buildReviewSequence(h.state.choreography.formations, h.state.formationTransitions, 30);
   console.log("NEW_FORMATION", JSON.stringify({ times: h.state.choreography.formations.map(f => f.videoTime), needsReview: created.needsReview, visibleTransitions: sequence.filter(i => i.type === "transition").map(i => i.id) }));
@@ -129,7 +130,8 @@ test("F07 time can be edited and undone; invalid/crossing times do not erase adj
   addSecond(h);
   h.dispatch({ type: "SET_FORMATION_TRANSITIONS", payload: [{ transitionId: "t1", fromFormationId: "f1", toFormationId: "f2", startTime: 1, endTime: 19, needsReview: true }] });
   h.render();
-  press(h, "添加队形");
+  // 没有视频时新队形接在正开着的那个后面（盲审第八轮 4.1）：先开最后一个。
+  press(h, "切换到队形 2：Second"); press(h, "添加队形");
   const createdId = h.state.selectedFormationId;
   const originalTime = h.state.choreography.formations.find(f => f.formationId === createdId).videoTime;
   const changeTime = value => {
@@ -151,25 +153,29 @@ test("F07 time can be edited and undone; invalid/crossing times do not erase adj
   assert.deepEqual(buildReviewSequence(h.state.choreography.formations, h.state.formationTransitions, 30).filter(i => i.type === "transition").map(i => i.id), ["t1"]);
 });
 
-test("F07 a full video tail reports why adding a new timepoint is unavailable", () => {
+// 视频只有 20 秒、末尾那一刻已经有队形：站在队形 1 点「添加」，以前只会说「这个时刻已经有队形了」（盲审第九轮 3.3）。
+test("F07 with the video full to its tail, adding from the first formation goes after it", () => {
   const h = harness({ screen: true });
   addSecond(h);
   h.state.videoInfo = { uri: "file:///clip.mp4", duration: 20 };
   h.render();
   press(h, "添加队形");
-  console.log("FULL_VIDEO_TAIL", JSON.stringify({ count: h.state.choreography.formations.length, messages: h.nodes().filter(n => n.props.accessibilityRole === "alert").map(n => n.props.children) }));
-  assert.equal(h.state.choreography.formations.length, 2);
-  assert.ok(h.nodes().some(n => n.props.accessibilityRole === "alert"));
+  assert.deepEqual(h.state.choreography.formations.map(f => f.videoTime), [0, 4, 20]);
+  assert.ok(!h.nodes().some(n => n.props.accessibilityRole === "alert"));
 });
 
-test("F07 reducer rejects duplicate, crossing and out-of-media times and records one valid undo", () => {
+test("F07 reducer rejects duplicate, crossing and invalid times and records one valid undo; a time after the video is fine", () => {
   const h = harness({ screen: true });
   addSecond(h);
   h.state.videoInfo = { uri: "file:///clip.mp4", duration: 30 };
-  for (const value of [Number.NaN, -1, 0, 31]) {
+  for (const value of [Number.NaN, -1, 0]) {
     h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: value } });
     assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 20);
   }
+  // 主人 2026-12-25：队形可以排到视频结束之后（以前比视频长度大的时刻不收）。
+  h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 31 } });
+  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 31);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f1", videoTime: 25 } });
   assert.equal(h.state.choreography.formations.find(f => f.formationId === "f1").videoTime, 0);
   h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 25 } });

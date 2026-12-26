@@ -16,15 +16,19 @@ const formation = (id: string, extra: Partial<Formation> = {}): Formation => ({
   ...extra,
 } as Formation);
 
-test("原始站位视图：有原始站位的显示原始站位；手动改过的、没有原始站位的保持原样；关着时一个不动", () => {
+test("原始站位视图：有原始站位的都显示识别到的位置，手动改过的也一样；没有原始站位的保持原样；关着时一个不动", () => {
   const raw = [{ id: 1, name: "1", x: 37, y: 63 }, { id: 2, name: "2", x: 66, y: 58 }];
   const list = [formation("a", { rawDancers: raw }), formation("b", { rawDancers: raw, isManuallyEdited: true }), formation("c")];
   assert.equal(formationsForView(list, false), list);
   const shown = formationsForView(list, true);
   assert.deepEqual(shown[0].dancers, raw);
-  assert.equal(shown[1], list[1], "手动改过的显示你改的站位");
+  assert.deepEqual(shown[1].dancers, raw, "手动改过的也显示识别到的位置（盲审第七轮 3.8）");
   assert.equal(shown[2], list[2], "没有原始站位（手工 / 旧项目）照旧");
   assert.notEqual(list[0].dancers, raw, "不改存着的队形");
+  // 去掉过人、加过人的队形：去掉的不回来；后来加的人没有识别到的位置，留在现在的位置。
+  const recast = formation("d", { rawDancers: raw, isManuallyEdited: true,
+    dancers: [{ id: 1, name: "1", x: 40, y: 60 }, { id: 7, name: "7", x: 60, y: 60 }] });
+  assert.deepEqual(formationsForView([recast], true)[0].dancers.map((d) => [d.id, d.x, d.y]), [[1, 37, 63], [7, 60, 60]]);
 });
 
 test("轨迹分段：看到的段实线、补的 / 可疑的段虚线，交界点两段共用，线不断开", () => {
@@ -61,7 +65,7 @@ test("改名、改颜色时原始站位里的同一个人一起改（看「原�
 test("形状待确认的原因：最低优先，只在没有编号、被挡、蹲下原因时显示", () => {
   assert.equal(describeReviewReason([{ kind: "shape", dancerIds: [] }]), "站位不太像常见队形，按原样显示，请核对一下。");
   assert.equal(describeReviewReason([{ kind: "shape", dancerIds: [] }, { kind: "posture", dancerIds: [3] }]),
-    "3 号当时在蹲下或弯腰，站位可能偏，请核对一下。");
+    "3 号当时在画面里明显变矮（可能是蹲下、退到后面或被挡住一部分），站位可能偏，请核对一下。");
 });
 
 test("吸附不把左右明显分开、前后差不多的两个人叠进同一列，也不把压扁的一排当成圆（test2-b 队形 10）", () => {
@@ -73,14 +77,18 @@ test("吸附不把左右明显分开、前后差不多的两个人叠进同一�
 });
 
 // 审查 2026-11-30 第 1 轮。
-test("编辑器里对调两人时原始站位一起对调，之后「恢复原始站位」不会撤掉这次对调（必须改 1）", () => {
+test("编辑器里「从此起对调编号」时原始站位一起对调，之后「恢复原始站位」不会撤掉这次对调（必须改 1）；「交换位置」不改原始站位", () => {
   const raw = [{ id: 1, name: "1", x: 30, y: 50 }, { id: 2, name: "2", x: 70, y: 50 }];
   const f = formation("a", { dancers: [{ id: 1, name: "1", x: 36, y: 50 }, { id: 2, name: "2", x: 64, y: 50 }], rawDancers: raw });
   const state = { ...initialChoreographyState, choreography: { ...initialChoreographyState.choreography, formations: [f] } };
-  const swapped = choreographyReducer(state, { type: "SWAP_DANCERS_FROM", payload: { time: 0, a: 1, b: 2, formationId: "a" } });
+  const swapped = choreographyReducer(state, { type: "SWAP_DANCERS_FROM", payload: { time: 0, a: 1, b: 2 } });
   const after = swapped.choreography.formations[0];
   assert.deepEqual(after.dancers.map((d) => [d.id, d.x]), [[1, 64], [2, 36]]);
   assert.deepEqual(after.rawDancers?.map((d) => [d.id, d.x]), [[1, 70], [2, 30]], "原始站位里 1 号也到了右边");
+  // 「交换位置（仅此队形）」：编号没认错，是人想让他俩换个位置，视频里站的还是原来那样（盲审第七轮 3.8）。
+  const moved = choreographyReducer(state, { type: "SWAP_DANCERS_FROM", payload: { time: 0, a: 1, b: 2, formationId: "a" } }).choreography.formations[0];
+  assert.deepEqual(moved.dancers.map((d) => [d.id, d.x]), [[1, 64], [2, 36]]);
+  assert.deepEqual(moved.rawDancers, raw);
 });
 
 test("改到能认出标准队形后「形状待确认」原因去掉；导入文件里人数离谱的模板编号不认", () => {

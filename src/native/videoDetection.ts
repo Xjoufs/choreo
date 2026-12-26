@@ -1,6 +1,12 @@
-import { HIST_BINS, HIST_REGIONS, type IdentityRawFrame } from "../cv/identity";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
-import type { NativePoseBBox, NativePoseEngine, NativePoseKeypoint, NativePosePoint } from "../types/nativePose";
+import type { NativePoseEngine } from "../types/nativePose";
+import {
+  HIST_BINS,
+  HIST_REGIONS,
+  type VideoDetection,
+  type VideoDetectionFrame,
+  type VideoDetectionResult,
+} from "../types/videoDetection";
 
 declare const require: (name: string) => unknown;
 
@@ -10,39 +16,6 @@ const ROW_WIDTH = 8;
 export const EXPORTED_KEYPOINTS = ["left_hip", "right_hip", "left_knee", "right_knee", "left_ankle", "right_ankle"] as const;
 const KEYPOINT_ROW_WIDTH = ROW_WIDTH + EXPORTED_KEYPOINTS.length * 3;
 const DESCRIPTOR_WIDTH = HIST_REGIONS + HIST_REGIONS * HIST_BINS;
-
-export interface VideoDetection {
-  bbox: NativePoseBBox;
-  score: number;
-  footPoint: NativePosePoint;
-  /** 3 × 136 维颜色直方图（区域优先）；没有描述子时为 null。 */
-  hist: Float32Array | null;
-  valid: [boolean, boolean, boolean] | null;
-  /** 髋、膝、踝 6 个关键点（像素，分数 0–1）；原生包没导出时没有这个字段。 */
-  keypoints?: NativePoseKeypoint[];
-  /**
-   * 外观特征向量（可选）。原生 detectVideo 不出这个字段；目前只有电脑端评测（tools/pose-eval/app_replay.ts
-   * 读 OSNet 旁路文件）会填。有它时认人外观改用特征余弦，见 src/cv/identity/appearance.ts。
-   */
-  embedding?: Float32Array;
-}
-
-export interface VideoDetectionFrame {
-  timestamp: number;
-  detections: VideoDetection[];
-}
-
-export interface VideoDetectionResult {
-  source: "native" | "mock";
-  engine: NativePoseEngine;
-  platform: string;
-  model: string;
-  detectionFps: number;
-  durationSeconds: number;
-  imageSize: { width: number; height: number };
-  processingTimeSeconds?: number;
-  frames: VideoDetectionFrame[];
-}
 
 export interface VideoFrameImage {
   uri: string | null;
@@ -203,21 +176,6 @@ export function normalizeVideoFrameImage(value: unknown, requestedTime: number):
     timestamp: finite(response.timestamp, requestedTime),
     imageSize: { width: Math.max(0, finite(imageSize.width, 0)), height: Math.max(0, finite(imageSize.height, 0)) },
   };
-}
-
-export function toIdentityFrames(result: VideoDetectionResult): IdentityRawFrame[] {
-  return result.frames.map((frame, frameIndex) => ({
-    frameIndex,
-    pts: frame.timestamp,
-    detections: frame.detections.map((detection) => ({
-      bbox: [detection.bbox.x1, detection.bbox.y1, detection.bbox.x2, detection.bbox.y2],
-      score: detection.score,
-      hist: detection.hist,
-      valid: detection.valid,
-      ...(detection.keypoints && detection.keypoints.length > 0 ? { keypoints: detection.keypoints } : {}),
-      ...(detection.embedding && detection.embedding.length > 0 ? { embedding: detection.embedding } : {}),
-    })),
-  }));
 }
 
 /**

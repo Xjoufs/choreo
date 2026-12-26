@@ -7,7 +7,7 @@ import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalizat
 import { addUnidentifiedHolds } from "../src/cv/unidentifiedHolds";
 import { mergeRebuiltKeepingEdits } from "../src/cv/runCorrections";
 import { importProjectJSON } from "../src/services/projectStorage";
-import { dancerMoveText } from "../src/utils/transitionText";
+import { dancerMoveText } from "../src/text/transitionText";
 import { routeColorPicker, routeColorKey, ROUTE_COLOR_PALETTE } from "../src/utils/dancerAppearance";
 import { choreographyReducer, initialChoreographyState } from "../src/state/ChoreographyContext";
 import { refitAcrossFormations } from "../src/cv/formationRefit";
@@ -53,6 +53,8 @@ test("站定的真实框够数可出匿名队形；缺框、多框或关闭开�
   assert.equal(replay(5, 1).formations.length, 0);
   assert.equal(replay(4, 1, true, 300).formations.length, 0, "匿名框落在标定舞台外");
   assert.equal(replay(4, 1, true, 500).formations.length, 1);
+  // 盲审第九轮 4.7：名字只有形状时，标题上没有第几个，英文界面照原样显示成「方阵」。
+  assert.match(card.name, /^队形 1 · ./);
   assert.equal(replay(4, 1, false).formations.length, 0);
   assert.equal(replay(4, 0).formations[0].dancers.filter(p => p.unidentified).length, 4);
 });
@@ -87,7 +89,7 @@ test("旧档读入、加人和复制共用匿名编号，原始站位和分析�
 test("仅匿名位编号变动保留已确认状态，匿名颜色不影响路线", () => {
   const run = replay(4,1), card = run.formations[0];
   const old = {...card,needsReview:false,dancers:card.dancers.map(d=>d.unidentified ? {...d,id:d.id-100} : d)};
-  const merged = mergeRebuiltKeepingEdits(run,run,{formations:[old],transitions:[]},0,true);
+  const merged = mergeRebuiltKeepingEdits(run,run,{formations:[old],transitions:[]},0,{countChangedConfirmed:true});
   assert.equal(merged.formations[0].needsReview,false);
   assert.ok(!merged.formations[0].reviewReasons?.some(r=>r.kind==="renumbered"));
   const unknown = {...old.dancers.find(d=>d.unidentified)!,color:ROUTE_COLOR_PALETTE[0]};

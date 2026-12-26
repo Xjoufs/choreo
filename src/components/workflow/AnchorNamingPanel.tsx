@@ -10,10 +10,10 @@ import {
   fitBoxes, framePointToImage, FULL_FRAME, MAX_FRAME_ZOOM, panBy, pinchView, TAP_SLOP, zoomAbout, ZOOM_STEP,
   type FramePoint, type FrameView,
 } from "./anchorFrameZoom";
-import { tx } from "../../i18n/tx";
+import { tx, txList } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
-import type { AnchorReason } from "../../cv/anchorChoice";
-import { onlyMirrorHit } from "../../cv/mirrorExclusion";
+import { everyoneApart, type AnchorReason } from "../../cv/anchorChoice";
+import { onlyMirrorHit, type NormalizedBox } from "../../cv/mirrorExclusion";
 import type { MirrorExclusion } from "../../types";
 import MirrorLineEditor, { MirrorShade } from "./MirrorLineEditor";
 
@@ -332,7 +332,7 @@ export interface AnchorNamingPanelProps {
     time: number;
     imageUri: string | null;
     imageSize: { width: number; height: number };
-    boxes: NativePoseBBox[];
+    boxes: NormalizedBox[];
     /** 按编号存放：点 = 已点，null = 看不见，undefined = 还没标。 */
     points: Array<NativePosePoint | null | undefined>;
     /** 现在要标的编号；缺省为第一个还没标的。 */
@@ -387,13 +387,28 @@ export interface AnchorNamingPanelProps {
   onFinishEarly?: () => void;
 }
 
-/** 点名页"为什么是这一刻"（设计稿 R-5）。交叉的两人编号来自中间推断，可能已串号，所以写"约"。 */
-export function describeAnchorReason(reason: AnchorReason | undefined): string | null {
+/**
+ * 点名页"为什么是这一刻"（设计稿 R-5）。交叉的两人编号来自中间推断，可能已串号，所以写"约"。
+ * 「这一刻刚分开 / 大家分开了」只在这一刻的框真的两两不相叠时才说（盲测第 2 轮 4.7：挑时刻只保证可点，
+ * 一前一后叠着的两个人也会被挑中，页面却写着大家分开了）；frame 是这一页正画着的框和人数。
+ * 句首的时间段是出问题的那一段，画面停在它之后（anchorChoice 挑的时刻不早于 to）。原来接着写「请在这一刻确认」，
+ * 读起来像是说 0:33–0:35 这一刻，画面时刻却是 0:40（盲测第 4 轮）：分成两句，写明是这之后的画面。
+ */
+export function describeAnchorReason(
+  reason: AnchorReason | undefined,
+  frame: { boxes: ReadonlyArray<NativePoseBBox & { inMirror?: boolean }>; expectedPeople: number },
+): string | null {
   if (!reason || reason.kind === "first") return null;
   const from = formatTime(reason.from);
   const to = formatTime(reason.to);
+  const apart = everyoneApart(frame.boxes.filter((box) => !box.inMirror), frame.expectedPeople);
   if (reason.kind === "after-crossing") {
     const pair = [...new Set(reason.dancers)].sort((a, b) => a - b);
+    if (!apart) {
+      return pair.length === 2
+        ? tx("{0}–{1} 刚有交叉（约 {2}、{3} 号）。请在这之后的画面里确认谁是谁；挨得近的人看准了再点。", from, to, pair[0], pair[1])
+        : tx("{0}–{1} 有舞者交叉走位。请在这之后的画面里确认谁是谁；挨得近的人看准了再点。", from, to);
+    }
     return pair.length === 2
       ? tx("{0}–{1} 刚有交叉（约 {2}、{3} 号），这一刻刚分开，请确认谁是谁。", from, to, pair[0], pair[1])
       : tx("{0}–{1} 有舞者交叉走位，这一刻刚分开，请确认谁是谁。", from, to);
@@ -401,8 +416,13 @@ export function describeAnchorReason(reason: AnchorReason | undefined): string |
   if (reason.kind === "after-missing") return tx("{0}–{1} 有人没认清，这一刻大家都看得到，点一下接上编号。", from, to);
   if (reason.kind === "after-crowding") {
     // 同号矛盾来的候选：不一定是挤在一起，写"编号前后对不上"；知道是谁就写出来（修串号第 4 步）。
+    if (!apart) {
+      if (reason.conflict) return tx("{0}–{1} 编号前后对不上。请在这之后的画面里确认谁是谁；挨得近的人看准了再点。", from, to);
+      if (reason.dancers && reason.dancers.length > 0) return tx("{0}–{1} 约 {2} 号挤在一起。请在这之后的画面里确认谁是谁；挨得近的人看准了再点。", from, to, txList(reason.dancers));
+      return tx("{0}–{1} 有人挤在一起或被挡住。请在这之后的画面里确认谁是谁；挨得近的人看准了再点。", from, to);
+    }
     if (reason.conflict) return tx("{0}–{1} 编号前后对不上，这一刻大家分开了，请确认谁是谁。", from, to);
-    if (reason.dancers && reason.dancers.length > 0) return tx("{0}–{1} 约 {2} 号挤在一起，这一刻大家分开了，请确认谁是谁。", from, to, reason.dancers.join(tx("、")));
+    if (reason.dancers && reason.dancers.length > 0) return tx("{0}–{1} 约 {2} 号挤在一起，这一刻大家分开了，请确认谁是谁。", from, to, txList(reason.dancers));
     return tx("{0}–{1} 有人挤在一起或被挡住，这一刻大家分开了，请确认谁是谁。", from, to);
   }
   return tx("{0}–{1} 隔得比较久还没点过名，点一下这一刻能减少后面认串。", from, to);
@@ -477,8 +497,8 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
       {naming.anchorIndex === 0 && naming.anchorCount > 1 && !naming.repair ? (
         <Text style={styles.text}>{tx("大约要点 {0} 个时刻，App 会挑容易认错的地方请你确认。", naming.anchorCount)}</Text>
       ) : null}
-      {describeAnchorReason(naming.reason) ? (
-        <Text style={styles.reason}>{describeAnchorReason(naming.reason)}</Text>
+      {describeAnchorReason(naming.reason, naming) ? (
+        <Text style={styles.reason}>{describeAnchorReason(naming.reason, naming)}</Text>
       ) : null}
       <Text style={styles.text}>
         {naming.anchorIndex === 0 && naming.autoNumbered

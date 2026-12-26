@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { runVerification } from "../scripts/verify-workflow.mjs";
+import { commandsFor, runVerification } from "../scripts/verify-workflow.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const source = {
@@ -100,4 +100,25 @@ test("successful commands cannot pass a run whose source changed during verifica
   assert.equal(report.status, "failed");
   assert.equal(report.exitCode, 1);
   assert.match(report.error, /source changed/i);
+});
+
+test("workflow runs the whole test suite; ios-input adds only the build-input checks", async () => {
+  const ids = (mode) => commandsFor(mode).map((command) => command.id);
+  assert.deepEqual(ids("workflow"), ["typecheck", "test"]);
+  assert.deepEqual(ids("ios-input"), ["typecheck", "test", "check:ios-native", "expo-public-config", "expo-web-export"]);
+  const { scripts } = JSON.parse(await readFile(join(ROOT, "package.json"), "utf8"));
+  for (const id of ids("ios-input").filter((name) => !name.startsWith("expo-"))) assert.ok(scripts[id], `package.json has no script ${id}`);
+  // 手写的测试子集会漏掉新文件，别再加回来。
+  assert.deepEqual(Object.keys(scripts).filter((name) => name.startsWith("test:")), []);
+});
+
+test("CI shards exactly the files that npm test runs", async () => {
+  const nodeTestGlobs = (text) => {
+    const line = text.split(/\n|&&/).find((part) => part.includes("node --test "));
+    return line.match(/"[^"]+"/g);
+  };
+  const { scripts } = JSON.parse(await readFile(join(ROOT, "package.json"), "utf8"));
+  const ci = await readFile(join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
+  assert.deepEqual(nodeTestGlobs(scripts.test), ['".tmp-tests/build/tests/*.test.js"', '"tests/*.test.mjs"']);
+  assert.deepEqual(nodeTestGlobs(ci.replace(/^\s*#.*$/gm, "")), nodeTestGlobs(scripts.test));
 });

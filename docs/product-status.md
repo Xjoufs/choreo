@@ -35,13 +35,11 @@ T-104 remains incomplete until those device results exist. Additional Windows ch
 ## Verification commands
 
 ```powershell
-npm.cmd run test:product-boundary
-npm.cmd run test:video-playback
 npm.cmd run typecheck
-npm.cmd run test:recognition-evaluation
-npm.cmd run test:native-evaluation-config
-npm.cmd run test:ios-native-check
+npm.cmd test
 npm.cmd run check:ios-native
 npx.cmd expo config --type public
 npx.cmd expo export --platform web --output-dir .tmp-web-export
 ```
+
+`npm.cmd test` runs every test, including the layer and product-boundary checks in `tests/architecture.test.mjs` (the separate `test:*` scripts were folded into it in December 2026).

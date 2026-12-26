@@ -10,7 +10,6 @@ import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE }
 import {
   OVERVIEW_CARD_GAP,
   buildFormationTimeline,
-  describeMoment,
   linkedDisplayTime,
   neighbourBlock,
   overviewColumns,
@@ -21,10 +20,12 @@ import {
 import { mirrorTimeline } from "../cv/mirrorView";
 import { deriveIdentityPrecheckTier } from "../cv/precheckVerdict";
 import { summarizeDancerMove } from "../cv/transitionSummary";
-import { displayProjectTitle } from "../i18n/displayNames";
+import { displayFormationName, displayProjectTitle } from "../text/displayNames";
+import { describePrecheckReason } from "../text/identityText";
+import { describeMoment } from "../text/stageMomentText";
 import { leaveWizardToLibrary, setPendingWizardAction } from "../state/pendingFormationOpen";
 import { dancerDisplayColor } from "../utils/dancerAppearance";
-import { dancerMoveText, transitionLine } from "../utils/transitionText";
+import { dancerMoveText, transitionLine } from "../text/transitionText";
 import { buildTrajectories, mirrorTrajectories } from "../cv/realTrajectories";
 import { ALL_PROJECTS, formationsForView, useProjectViewFlag } from "../hooks/useProjectViewFlag";
 import { useMirrorView } from "../hooks/useMirrorView";
@@ -90,11 +91,13 @@ export default function FormationSyncScreen() {
   const storedFormations = preview ? preview.formations : choreo.choreography.formations;
   const run = preview ?? choreo.autoAnalysis;
   const holds = run?.segments;
-  // 「原始站位」：识别到的站位（手动改过的队形仍是你改的）；没有任何原始站位的项目不出这个开关。
+  // 「原始站位」：识别到的站位（手动改过的队形也是）；没有任何原始站位的项目不出这个开关。
   const hasRaw = storedFormations.some((formation) => Boolean(formation.rawDancers));
   const showRaw = rawView && hasRaw;
   const formations = useMemo(() => formationsForView(storedFormations, showRaw), [storedFormations, showRaw]);
-  const sourceTimeline = useMemo(() => buildFormationTimeline(formations, holds), [formations, holds]);
+  const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
+  const removed = run?.identity?.removedSpans;
+  const sourceTimeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration, removed), [formations, holds, videoDuration, removed]);
   // 镜像只翻这一处：舞台、换位路径、一览小图都从时间线来，左右就和翻过来的视频一致。
   const timeline = useMemo(() => mirrorTimeline(sourceTimeline, mirrored), [sourceTimeline, mirrored]);
   // 真实走位：从逐帧识别结果现算；手工项目没有逐帧数据，不出「直线走位」开关，照旧直线。
@@ -105,7 +108,7 @@ export default function FormationSyncScreen() {
   // 两个都记成开（旧版本、别的页面同时改过）：把「完整路线」落盘改成关，免得之后关掉直线走位时它自己冒出来（审查第 1 轮建议 2）。
   useEffect(() => { if (straightPaths && fullPaths) setFullPaths(false); }, [straightPaths, fullPaths, setFullPaths]);
   // 轨迹和时间线用同一套端点（formationsForView 之后的队形）：开「原始站位」时按识别到的站位重算一次，
-  // 缩放、退直线的判断都对着原始站位；不开时就是存着的队形，引用不变不重算。手动改过的队形两边都用你改的。
+  // 缩放、退直线的判断都对着原始站位；不开时就是存着的队形，引用不变不重算。
   // 切「镜像」只在外面翻一层（审查建议 2）。审查第 1 轮必须改 1：原先固定按标准队形算，切原始站位后
   // 端点差被线性摊进等待区（站在原地的人漂移），差超过门槛还会把真走位退成直线。
   // 审查第 2 轮 A7：「原始站位」「直线走位」两个开关都从本机读回来以后才算（读回来之前一律按关，先按标准队形算一遍、
@@ -133,7 +136,8 @@ export default function FormationSyncScreen() {
     const previous = index > 0 ? timeline[index - 1].dancers : null;
     return focusId === null
       ? transitionLine(previous, block.dancers)
-      : dancerMoveText(summarizeDancerMove(previous, block.dancers, focusId));
+      : dancerMoveText(summarizeDancerMove(previous, block.dancers, focusId,
+        timeline.slice(0, index).some((earlier) => earlier.dancers.some((dancer) => dancer.id === focusId && !dancer.unidentified))));
   }), [timeline, focusId]);
   const reviewCount = timeline.filter((block) => block.needsReview).length;
   // 点名后的预检不再拦：「一般 / 差」在这里提醒一次，引到检查编号（设计稿 1.3）。
@@ -148,7 +152,6 @@ export default function FormationSyncScreen() {
   const tierNotice = verdict && verdict.tier !== "good" && !preview && tierSeenLoaded && !tierSeen ? verdict : null;
   // 新识别的结果还没换上时（重新识别后「先看再换」）这里只看不改。
   const canEdit = !preview && timeline.length > 0;
-  const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
   const duration = timelineDuration(timeline, videoDuration);
   const speed = editor.playbackSpeed > 0 ? editor.playbackSpeed : 1;
 
@@ -409,7 +412,7 @@ export default function FormationSyncScreen() {
           <ScrollView style={styles.helpScroll}>
             <Text style={styles.note}>
               {hasFrames
-                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，点空白恢复。默认只画换位过程；想看原地那段的路线，打开「完整路线」；走位线颜色按舞者编号区分，和圆点外的细圈同色。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
+                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中，大小照识别到的），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，点空白恢复。默认只画换位过程；想看原地那段的路线，打开「完整路线」；走位线颜色按舞者编号区分，和圆点外的细圈同色。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
                 : tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
             </Text>
             <FormationLegend timeline={timeline} realPaths={realPaths} fullPaths={fullPathsShown} trajectories={trajectories} />
@@ -552,7 +555,7 @@ export default function FormationSyncScreen() {
           ) : tierNotice ? (
             <View accessibilityRole="alert" testID="score-tier-notice" style={styles.notice}>
               <Text style={styles.noticeText}>
-                {tierNotice.reason ? tx("这段视频可能认不太准：{0}。到「检查编号」对着视频看一遍。", tierNotice.reason) : tx("这段视频可能认不太准。到「检查编号」对着视频看一遍。")}
+                {tierNotice.reason ? tx("这段视频可能认不太准：{0}。到「检查编号」对着视频看一遍。", describePrecheckReason(tierNotice.reason)) : tx("这段视频可能认不太准。到「检查编号」对着视频看一遍。")}
               </Text>
               <View style={styles.noticeActions}>
                 <Pressable accessibilityRole="button" accessibilityLabel={tx("去检查")} style={styles.noticeButton} onPress={openReview}>
@@ -609,7 +612,7 @@ export default function FormationSyncScreen() {
             onLayout={(event) => setGridBox({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
             {cardWidth > 0 || gridBox.width === 0 ? timeline.map((block, index) => (
               <Pressable key={block.formationId} accessibilityRole="button"
-                accessibilityLabel={tx("{0}，{1}{2}，点一下跟视频看", block.name, formatTimeRange(block.start, block.end), block.needsReview ? "，待确认" : "") +
+                accessibilityLabel={tx("{0}，{1}{2}，点一下跟视频看", displayFormationName(block.name, block.index), formatTimeRange(block.start, block.end), block.needsReview ? "，待确认" : "") +
                   (cardNotes[index] ? `，${cardNotes[index]}` : "")}
                 style={({ pressed }) => [styles.card, cardWidth > 0 ? { width: cardWidth } : styles.cardUnmeasured,
                   moment.block?.formationId === block.formationId && (moment.phase === "hold" || moment.phase === "arrived") && styles.cardCurrent, pressed && styles.pressed]}
@@ -618,7 +621,7 @@ export default function FormationSyncScreen() {
                 {/* 收尾 F5：名字单独截断，待确认的「?」放在旁边另一段字里，名字再长也看得见（「2-1-2（前后错开）」在手机竖屏 3 列时放不下）。 */}
                 <View style={styles.cardNameRow}>
                   <Text numberOfLines={1} style={[styles.cardName, styles.cardNameText, layout.width >= 700 && styles.cardTextWide, block.needsReview && styles.cardNameReview]}>
-                    {block.name.replace(/^队形 (?=\d+ · )/, "")}
+                    {displayFormationName(block.name, block.index).replace(/^队形 (?=\d+ · )/, "")}
                   </Text>
                   {block.needsReview ? (
                     <Text testID={`score-card-review-${block.index}`} style={[styles.cardName, styles.cardReviewMark, layout.width >= 700 && styles.cardTextWide, styles.cardNameReview]}>

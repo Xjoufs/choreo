@@ -10,8 +10,10 @@
 // 一位不差。osnet / fused 没有 Python 基准可对拍，用 float64 累加。
 
 import { linspaceIndices, median, pairwiseSumF32, roundHalfEven } from "./numeric";
-import { DEFAULT_FUSED_ALPHA, HIST_BINS, HIST_REGIONS } from "./prepare";
-import type { IdentityCalibration, IdentityParams, PreparedFrames } from "./prepare";
+import { HIST_BINS, HIST_REGIONS } from "../../types/videoDetection";
+import { DEFAULT_FUSED_ALPHA } from "./prepare";
+import type { IdentityCalibration, IdentityParams } from "./prepare";
+import type { PreparedFrames } from "./preparedFrames";
 
 const fround = Math.fround;
 

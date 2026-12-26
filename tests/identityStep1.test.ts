@@ -12,8 +12,6 @@ import {
   pickNextAnchorTimeLegacy,
 } from "../src/cv/anchorChoice";
 import {
-  HIST_BINS,
-  HIST_REGIONS,
   mergeColourFallback,
   prepareIdentityVideo,
   type AnchorClicks,
@@ -27,6 +25,7 @@ import {
   fillUnlabelledByElimination,
 } from "../src/cv/identityFrames";
 import type { NativePoseFrameDetection } from "../src/types/nativePose";
+import { HIST_BINS, HIST_REGIONS } from "../src/types/videoDetection";
 
 const SIZE = { width: 1000, height: 500 };
 

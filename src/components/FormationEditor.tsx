@@ -45,8 +45,10 @@ import {
   type PointerPhase,
 } from "./stagePen";
 import { tx } from "../i18n/tx";
-import { displayShapeLabel } from "../i18n/displayNames";
-import { regularizeFormation } from "../cv/formationShape";
+import { displayShapeLabel } from "../text/displayNames";
+import { describeRefit } from "../text/refitNoticeText";
+import { presetPlacement, type FormationPreset } from "../cv/formationPresets";
+import { tidiedAtOwnSize } from "../cv/recognisedSize";
 import { MAX_TEMPLATE_PEOPLE } from "../cv/formationTemplates";
 import BottomSheet, { sheetButtonStyles, sheetStyles } from "./BottomSheet";
 import { clampStagePan, zoomOutPan } from "./stagePan";
@@ -823,14 +825,14 @@ export default function FormationEditor({
     const selection = dancers.filter(d => selectedIds.includes(d.id));
     const previousFormation = editor.formations[editor.formations.findIndex(f => f.formationId === selectedFormationId) - 1];
     const rawDancers = editor.formations.find(f => f.formationId === selectedFormationId)?.rawDancers;
-    // 「整理成标准」：整个队形按当前站位找最像的标准队形，吸附过去；不像就不动（设计稿第四节）。
+    // 「整理成标准」：整个队形按当前站位找最像的标准队形，排整齐，大小不变；不像就不动（设计稿第四节，大小 2026-12-25 改）。
     const tidyFormation = () => {
       if (dancers.length > MAX_TEMPLATE_PEOPLE) { onNotice?.(tx("超过 {0} 人的队形没法自动整理。", MAX_TEMPLATE_PEOPLE), false); return; }
-      const fitted = regularizeFormation(dancers);
-      if (!fitted.confident || fitted.shape === "free") { onNotice?.(tx("站位不太像常见队形，没有整理。"), false); return; }
-      const changed = fitted.points.some((point, index) => Math.abs(point.x - dancers[index].x) > 1e-6 || Math.abs(point.y - dancers[index].y) > 1e-6);
+      const fitted = tidiedAtOwnSize(dancers);
+      if (!fitted) { onNotice?.(tx("站位不太像常见队形，没有整理。"), false); return; }
+      const changed = fitted.dancers.some((point, index) => Math.abs(point.x - dancers[index].x) > 1e-6 || Math.abs(point.y - dancers[index].y) > 1e-6);
       if (!changed) { onNotice?.(tx("已经是「{0}」了。", displayShapeLabel(fitted.label)), false); return; }
-      updateDancers(fitted.points.map(point => ({ ...point, x: Math.min(100, Math.max(0, point.x)), y: Math.min(100, Math.max(0, point.y)) })));
+      updateDancers(fitted.dancers);
       onNotice?.(tx("已整理成「{0}」，可撤销。", displayShapeLabel(fitted.label)), true);
     };
     // 「恢复原始站位」：回到识别到的站位；后来加的人不在原始站位里，留在原处。
@@ -867,34 +869,19 @@ export default function FormationEditor({
       const result = selection.map(transform);
       if (result.every(d => Number.isFinite(d.x) && Number.isFinite(d.y) && d.x >= 0 && d.x <= 100 && d.y >= 0 && d.y <= 100)) updateDancers(result);
     };
-    // 预设是「把这几个人排整齐」，不是按编号重排：谁在左、谁在前，排完还是那样。圆形按各人现在围着中心的方位依次落位。
-    const presetOrder = (kind: "line" | "column" | "circle") => {
-      const cx = selection.reduce((sum, d) => sum + d.x, 0) / Math.max(1, selection.length);
-      const cy = selection.reduce((sum, d) => sum + d.y, 0) / Math.max(1, selection.length);
-      const angle = (d: FormationDancer) => (Math.atan2(d.y - cy, d.x - cx) + 2 * Math.PI) % (2 * Math.PI);
-      const ordered = [...selection].sort((a, b) => kind === "line" ? a.x - b.x || a.y - b.y
-        : kind === "column" ? a.y - b.y || a.x - b.x : angle(a) - angle(b));
-      return new Map(ordered.map((d, index) => [d.id, index]));
+    // 预设是「把这几个人排整齐」，不是按编号重排：谁在左、谁在前，排完还是那样。
+    // 三个预设的落位在 cv/formationPresets：全选摆在舞台正中，只选一部分人时围着这几个人原来的位置摆。
+    const preset = (kind: FormationPreset) => {
+      const placed = presetPlacement(kind, selection, selection.length === dancers.length);
+      changeSelection((d) => ({ ...d, ...placed.get(d.id) }));
     };
-    const preset = (kind: "line" | "column" | "circle", order = presetOrder(kind)) => changeSelection((d, at) => { const i = order.get(d.id) ?? at; return ({ ...d,
-      x: kind === "column" ? 50 : kind === "line" ? 20 + i * 60 / Math.max(1, selection.length - 1) : 50 + Math.cos(i * 2 * Math.PI / selection.length) * 25,
-      y: kind === "line" ? 50 : kind === "column" ? 20 + i * 60 / Math.max(1, selection.length - 1) : 50 + Math.sin(i * 2 * Math.PI / selection.length) * 35,
-    }); });
     // "?"位的 id 只是占位，提示里不能露出来（cards-snap 设计稿第六节）。
     const dancerLabel = (d: Pick<FormationDancer, "id" | "name" | "unidentified">) => d.unidentified ? tx("\"?\"") : d.name === String(d.id) ? tx("{0} 号", d.id) : tx("{0} 号 {1}", d.id, d.name);
     const selectionHasUnknown = selection.some(d => d.unidentified);
     // 重排后说一声改成了什么（设计稿 3.1 / 3.2）。who：加的是谁 / 去掉的是谁（多人时给人数）。
     const refitNotice = (session: RefitSession, who: string, many: boolean): string => {
       const option = session.options.find(item => item.key === session.chosenKey) ?? session.options[0];
-      const added = session.kind === "add";
-      if (session.kind === "rearrange") return tx("已换成「{0}」，可撤销。", refitOptionLabel(option));
-      if (session.scope !== "this") {
-        const base = added ? tx("已给 {0} 个队形加上 {1}，可撤销。", session.changedCount, who) : tx("已从 {0} 个队形去掉 {1}，可撤销。", session.changedCount, who);
-        return session.skippedFull > 0 ? base + tx("有 {0} 个队形已满 {1} 人，没加。", session.skippedFull, MAX_TEMPLATE_PEOPLE) : base;
-      }
-      if (option.key === "keep-gap") return tx("已去掉 {0}，留着空位。", who);
-      if (option.key === "free-even") return added ? tx("已加 {0}，已重新排匀。", who) : tx("已去掉 {0}，已重新排匀。", who);
-      return added ? tx("已加 {0}，队形变成「{1}」。", who, refitOptionLabel(option)) : tx("已去掉 {0}，队形变成「{1}」。", who, refitOptionLabel(option));
+      return describeRefit({ ...session, optionKey: option.key, optionLabel: refitOptionLabel(option) }, who);
     };
     // 只有一个候选、又没有别的队形可以一起改时，没什么可选的，不出换摆法条。
     // 还有别的队形就照出：自由站位、只剩一两个人时候选只有一个，但「从此往后 / 整支舞」那一行要用（审查 41-1b 必须改 2）。

@@ -1,8 +1,5 @@
+import { DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
 import type { ChoreographyState } from "./ChoreographyContext";
-
-export const DEFAULT_PROJECT_TITLE = "未命名编舞";
-export const DEMO_PROJECT_TITLE = "群舞队形练习";
-export const DEMO_COPY_TITLE = "群舞队形练习（副本）";
 
 /**
  * Legacy structural fingerprint retained for callers outside the reducer (e.g. app/index.tsx)
@@ -18,6 +15,7 @@ export function projectDraftFingerprint(state: ChoreographyState): string {
     autoAnalysis: state.autoAnalysis,
     analysisPreview: state.analysisPreview,
     formationTransitions: state.formationTransitions,
+    unfinishedNaming: state.unfinishedNaming ?? null,
   });
 }
 
@@ -59,6 +57,7 @@ export function isSameDraftRevision(
 
 /**
  * 有没有值得存的东西：只有「没有队形、没有分析预览、没有校准、没改过名」的纯空项目在退出时不入库。
+ * 视频逐帧找完人以后就不算空了（主人 2026-12-25）：那是等了几分钟换来的，退出再回来要能接着填人数和点名。
  */
 export function hasProjectContent(state: ChoreographyState): boolean {
   const title = state.choreography.title?.trim() ?? "";
@@ -68,6 +67,8 @@ export function hasProjectContent(state: ChoreographyState): boolean {
     state.analysisPreview ||
     state.autoAnalysis ||
     state.calibration ||
+    state.videoInfo?.scanned ||
+    state.unfinishedNaming ||
     hasCustomTitle,
   );
 }

@@ -10,7 +10,7 @@ import { regularizeFormation, rowStructureOf } from "../src/cv/formationShape";
 import type { IdentityLabel } from "../src/cv/identity";
 import { frameMotionOf, referenceHeights, relativeDepths, stableBoxHeightDepths } from "../src/cv/holdSegmentation";
 import { buildAnchoredAnalysisRun, withRegularShapes } from "../src/cv/identityAnalysis";
-import type { VideoDetectionResult } from "../src/native/videoDetection";
+import type { VideoDetectionResult } from "../src/types/videoDetection";
 import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalization";
 import type { FormationDancer } from "../src/types/formation";
 import type { AutoFormationAnalysisRun, AutoFormationSegment, NativePoseFrameDetection } from "../src/types/nativePose";

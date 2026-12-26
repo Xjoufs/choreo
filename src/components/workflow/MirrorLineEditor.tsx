@@ -3,11 +3,10 @@ import { Image, PanResponder, Pressable, StyleSheet, Text, View, type GestureRes
 import Svg, { Line, Polygon } from "react-native-svg";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../../constants/theme";
-import { boxInMirror, extendLine, mirrorCoversMost, mirrorSideTooThin } from "../../cv/mirrorExclusion";
+import { boxInMirror, extendLine, mirrorCoversMost, mirrorSideTooThin, type NormalizedBox } from "../../cv/mirrorExclusion";
 import { mirrorSidePolygon } from "./mirrorShadeGeometry";
 import { tx } from "../../i18n/tx";
 import type { MirrorExclusion } from "../../types";
-import type { NativePoseBBox } from "../../types/nativePose";
 
 type Point = { x: number; y: number };
 
@@ -30,7 +29,7 @@ export function MirrorShade({ mirror }: { mirror: MirrorExclusion }) {
 export interface MirrorLineEditorProps {
   imageUri: string | null;
   imageSize: { width: number; height: number };
-  boxes: NativePoseBBox[];
+  boxes: NormalizedBox[];
   /** 已经划过的线：再进来改时用。 */
   current: MirrorExclusion | null;
   onUse: (mirror: MirrorExclusion) => void;
@@ -105,7 +104,7 @@ export default function MirrorLineEditor({ imageUri, imageSize, boxes, current, 
 
   const mirror: MirrorExclusion | null = line && sidePoint ? { a: line.a, b: line.b, sidePoint } : null;
   const thin = mirror ? mirrorSideTooThin(mirror) : false;
-  const coversMost = mirror ? mirrorCoversMost(boxes, imageSize, mirror) : false;
+  const coversMost = mirror ? mirrorCoversMost(boxes, mirror) : false;
   const shown = drag ?? line;
   const ends = shown ? extendLine(shown.a, shown.b) : null;
   const prompt = !line ? tx("沿着镜子边缘拖出一条线。")
@@ -125,7 +124,7 @@ export default function MirrorLineEditor({ imageUri, imageSize, boxes, current, 
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           {imageUri ? <Image source={{ uri: imageUri }} style={StyleSheet.absoluteFill} resizeMode="stretch" /> : null}
           {boxes.map((box, index) => {
-            const gray = mirror ? boxInMirror(box, imageSize, mirror) : false;
+            const gray = mirror ? boxInMirror(box, mirror) : false;
             return (
               <View key={`box-${index}`} style={[styles.box, gray && styles.boxMirror, {
                 left: `${box.x1 * 100}%`, top: `${box.y1 * 100}%`,

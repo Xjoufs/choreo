@@ -293,7 +293,7 @@ test("B2 ProjectAutoSaver flushes on background and useProjectFileActions autoSa
 test("B2 orphan video cleanup removes unreferenced media after deleteProject and RELINK_VIDEO while protecting shared and active draft videos", async () => {
   const h = createHarness({ platform: "ios" });
   const storage = h.load("src/services/projectStorage.ts");
-  const { setActiveDraftMediaPaths } = h.load("src/state/activeDraftMedia.ts");
+  const { setActiveDraftMediaPaths } = h.load("src/services/activeDraftMedia.ts");
 
   const mediaA = "choreostage-media/video-1001.mov";
   const mediaB = "choreostage-media/video-1002.mov";

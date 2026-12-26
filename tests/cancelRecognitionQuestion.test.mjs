@@ -1,0 +1,282 @@
+// 「放弃这次识别？」不能比它问的那次识别活得久（2026-12 盲审 2.9）：
+// 问的时候识别还在跑。跑完弹「几位舞者？」时两个框叠在一起；连点两下「取消识别」会排出第二个一样的框，
+// 第一个答完它还盖在上面；框里的「已完成 17%」开着的时候就过期了。
+// 系统框在 iPhone 上没法从代码里收掉，所以这里守的是：一次只问一个、人数卡等它答完、过期的回答不动任何东西。
+// 跑真实的页面、「正在识别」页、确认框排队和 reducer；能跑真实识别 hook 的地方也用真的。
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fakeDetectionNative } from "./support/fakeDetectionNative.mjs";
+import { harness } from "./support/guidedWorkflowHarness.mjs";
+
+const VIDEO = { uri: "file:///dance.mov", duration: 45 };
+// confirmAsync 在确认框关掉后隔一拍（setTimeout 0）才交还结果。
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+function find(node, predicate) {
+  if (!node || typeof node !== "object") return null;
+  if (predicate(node)) return node;
+  return [node.props?.children].flat(Infinity).map((child) => find(child, predicate)).find(Boolean) ?? null;
+}
+const labelled = (tree, label) => find(tree, (node) => node.props?.accessibilityLabel === label);
+
+/** 页面和「正在识别」页都是真的。realHook：识别 hook 也用真的（配假的原生检测）；否则用 analysis 给的替身。 */
+function openProject({ native, state, analysis } = {}) {
+  const holder = {};
+  const base = harness().state;
+  const h = harness(state ?? { ...base, videoStatus: "loaded", videoInfo: VIDEO }, {
+    platform: "ios",
+    analysis,
+    projectActions: { confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {} },
+    stubs: {
+      AnalysisStep: { __esModule: true, get default() { return holder.AnalysisStep; } },
+      ...(native ? {
+        "expo-modules-core": { requireNativeModule: () => native },
+        useAutoFormationAnalysis: { get useAutoFormationAnalysis() { return holder.hook; } },
+      } : {}),
+    },
+  });
+  holder.AnalysisStep = h.load("src/components/workflow/AnalysisStep.tsx").default;
+  if (native) holder.hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  const look = () => h.render(screen);
+  const until = async (probe, what) => {
+    for (let i = 0; i < 600; i += 1) {
+      const value = probe(look());
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.fail(`never happened: ${what}`);
+  };
+  /** 眼下开着的「放弃这次识别？」和它的两个按钮。 */
+  const questions = () => h.alerts.filter((alert) => alert[0] === "放弃这次识别？");
+  const answer = async (question, text) => {
+    question[2].find((button) => button.text === text).onPress();
+    await settle();
+  };
+  return { h, look, until, questions, answer };
+}
+
+/** 开始识别，停在逐帧找人（检测挂着）。测试结束时把挂着的检测放掉，hook 读进度的定时器才会停。 */
+async function startDetecting(t, native, state) {
+  t.after(() => native.release?.());
+  const page = openProject({ native, state });
+  find(page.look(), (node) => node.type === "VideoStep").props.onStartAnalysis();
+  await page.until((tree) => labelled(tree, "取消识别"), "the recognition page");
+  return page;
+}
+
+test("问「放弃这次识别？」时识别跑完了：人数卡等这个问题答完才出，点「继续识别」后接着问人数", async (t) => {
+  const native = fakeDetectionNative({ hold: true });
+  const page = await startDetecting(t, native);
+  labelled(page.look(), "取消识别").props.onPress();
+  assert.equal(page.questions().length, 1);
+  native.release();
+  await page.until(() => waitingForCount(page), "the count to be asked");
+  const behind = page.look();
+  assert.equal(labelled(behind, "开始点名"), null, "the dancer-count sheet must not open on top of the question");
+  assert.equal(page.h.alerts.length, 1, "one question on screen, nothing stacked on it");
+
+  await page.answer(page.questions()[0], "继续识别");
+  await page.until((tree) => labelled(tree, "开始点名"), "the dancer-count sheet after the answer");
+  assert.ok(page.h.state.activeAnalysisRequestId, "the recognition carries on");
+  assert.equal(native.cancelCalls, 0);
+  labelled(page.look(), "取消").props.onPress();
+});
+
+/** 逐帧找人跑完、hook 在等人数了：「正在识别」页不再写「正在逐帧找人」，或者人数卡已经出来。 */
+function waitingForCount(page) {
+  const tree = page.look();
+  return Boolean(find(tree, (node) => node.props?.accessibilityRole === "progressbar" && node.props?.accessibilityLabel === "识别进行中")) ||
+    Boolean(labelled(tree, "开始点名"));
+}
+
+// 主人 2026-12-25（盲审第五轮 2.8）：识别完弹出「几位舞者？」时点「取消」，刚等完的识别整个作废、被送回第 1 步，没有一句说明。
+// 取消只把卡片收起：这次识别还等着，「正在识别」页上能再打开接着填；真要放弃，走「取消识别」。
+test("「几位舞者？」点取消：只收起卡片，识别留着；再打开填上人数就接着点名", async (t) => {
+  const native = fakeDetectionNative();
+  const page = await startDetecting(t, native);
+  await page.until((tree) => labelled(tree, "开始点名"), "the dancer-count sheet");
+  const request = page.h.state.activeAnalysisRequestId;
+  assert.ok(request);
+  assert.equal(labelled(page.look(), "填舞者人数"), null, "卡片开着的时候后面不用再放一个入口");
+
+  labelled(page.look(), "取消").props.onPress();
+  const closed = page.look();
+  assert.equal(labelled(closed, "开始点名"), null, "卡片收起了");
+  assert.equal(page.h.state.activeAnalysisRequestId, request, "这次识别没有被放弃");
+  assert.equal(find(closed, (node) => node.type === "VideoStep"), null, "没有被送回视频页");
+  assert.equal(native.cancelCalls, 0);
+  assert.ok(find(closed, (node) => typeof node.props?.children === "string" && /逐帧找人已经做完/.test(node.props.children)), "页面上说清楚停在哪");
+
+  labelled(closed, "填舞者人数").props.onPress();
+  await page.until((tree) => labelled(tree, "开始点名"), "the sheet again");
+  labelled(page.look(), "开始点名").props.onPress();
+  await page.until((tree) => !labelled(tree, "开始点名") && !labelled(tree, "填舞者人数"), "the run to move on to naming");
+  assert.equal(page.h.state.activeAnalysisRequestId, request, "接着同一次识别往下走，没有重新逐帧找人");
+
+  // 收尾：放弃这次识别。
+  page.h.dispatch({ type: "CANCEL_AUTO_FORMATION_ANALYSIS", payload: request });
+});
+
+test("「几位舞者？」收起以后点「取消识别」：问的那句说清逐帧找人的结果还留着；放弃后回到视频页", async (t) => {
+  const native = fakeDetectionNative();
+  const page = await startDetecting(t, native);
+  await page.until((tree) => labelled(tree, "开始点名"), "the dancer-count sheet");
+  labelled(page.look(), "取消").props.onPress();
+  labelled(page.look(), "取消识别").props.onPress();
+  const [question] = page.questions();
+  assert.ok(question);
+  assert.doesNotMatch(question[1], /从头再来/, "逐帧找人已经做完，不是从头再来");
+  assert.match(question[1], /不用重新等/);
+  await page.answer(question, "放弃识别");
+  const after = page.look();
+  assert.equal(page.h.state.activeAnalysisRequestId, null);
+  assert.ok(find(after, (node) => node.type === "VideoStep"), "back on the video page");
+  assert.equal(labelled(after, "开始点名"), null);
+});
+
+test("问的时候识别跑完了，点「放弃识别」：这一次识别被放弃，一下就够，人数卡不再出来", async (t) => {
+  const native = fakeDetectionNative({ hold: true });
+  const page = await startDetecting(t, native);
+  labelled(page.look(), "取消识别").props.onPress();
+  native.release();
+  await page.until(() => waitingForCount(page), "the count to be asked");
+  await page.answer(page.questions()[0], "放弃识别");
+  const after = page.look();
+  assert.equal(page.h.state.activeAnalysisRequestId, null, "the recognition the question was about is abandoned");
+  assert.equal(labelled(after, "开始点名"), null, "no dancer-count sheet for an abandoned recognition");
+  assert.ok(find(after, (node) => node.type === "VideoStep"), "back on the video page");
+  assert.equal(page.h.alerts.length, 1, "no second question to tap away");
+});
+
+test("连点两下「取消识别」只问一次：答完第一个，后面没有第二个一样的框", async (t) => {
+  const native = fakeDetectionNative({ hold: true });
+  const page = await startDetecting(t, native);
+  labelled(page.look(), "取消识别").props.onPress();
+  labelled(page.look(), "取消识别").props.onPress();
+  assert.equal(page.questions().length, 1, "the same question is not queued behind itself");
+  await page.answer(page.questions()[0], "放弃识别");
+  page.look();
+  await settle();
+  assert.equal(page.questions().length, 1, "nothing pops up after the answer");
+  assert.equal(page.h.state.activeAnalysisRequestId, null);
+  assert.ok(native.cancelCalls >= 1, "the native detection is told to stop");
+});
+
+test("框里不写会过期的百分比", async (t) => {
+  const native = fakeDetectionNative({ hold: true });
+  const page = await startDetecting(t, native);
+  // 进度每半秒读一次：等页面上出现百分比再点取消。
+  await page.until((tree) => find(tree, (node) => node.props?.accessibilityRole === "progressbar" && /\d+%/.test(node.props.accessibilityLabel ?? "")), "a percentage on the page");
+  labelled(page.look(), "取消识别").props.onPress();
+  const [question] = page.questions();
+  assert.doesNotMatch(question[1], /\d/, "the box stays open while detection runs on, so a number in it is stale at once");
+  assert.match(question[1], /从头再来/, "it still says what cancelling costs");
+  await page.answer(question, "放弃识别");
+});
+
+/** 识别 hook 的替身：只记 cancel 被叫了几次。作品里记着正在跑的那次识别的请求号。 */
+function runningPage(stage, analysis = {}) {
+  const calls = { cancel: 0 };
+  const base = harness().state;
+  const page = openProject({
+    state: { ...base, videoStatus: "loaded", videoInfo: VIDEO, activeAnalysisRequestId: "run-1" },
+    analysis: { status: "running", stage, progress: null, cancel() { calls.cancel += 1; }, ...analysis },
+  });
+  return { ...page, calls };
+}
+
+test("问的时候识别出了结果：回答「放弃识别」什么都不动，结果还在", async () => {
+  const page = runningPage("identifying");
+  labelled(page.look(), "取消识别").props.onPress();
+  const [question] = page.questions();
+  assert.ok(question);
+  assert.match(question[1], /已经点好的编号不会保留/, "after naming, the box says what is lost");
+  // 识别做完：结果写进作品（第一次识别直接成为作品），请求号清掉。
+  const run = { engine: "coreml", platform: "ios", model: "m", sampleFps: 2, expectedPeople: 1, processedAt: "2026-12-24T00:00:00Z",
+    applicationStatus: "preview", targetPoints: [], targetCoverage: { totalFrameCount: 1, usableFrameCount: 1 }, frames: [], segments: [],
+    formations: [{ formationId: "auto-1", name: "队形 1", videoTime: 1, dancers: [{ id: 1, name: "1", x: 50, y: 50 }], isAIGenerated: true }],
+    formationTransitions: [] };
+  page.h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: run, ticket: { sourceRevision: page.h.state.sourceRevision, requestId: "run-1" } });
+  page.h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: run, sourceRevision: page.h.state.sourceRevision, expectedPreview: run });
+  page.h.controllers.status = "success";
+  page.look();
+  const before = page.h.state;
+  await page.answer(question, "放弃识别");
+  page.look();
+  assert.equal(page.calls.cancel, 0, "the recognition it asked about is over: the late answer must not cancel anything");
+  assert.equal(page.h.state, before, "nothing in the project changes");
+  assert.equal(page.h.state.choreography.formations.length, 1, "the result is still there");
+});
+
+// 主人 2026-12-25（盲审第七轮 1.4）：点完的每一次都存着，问的时候就不能再说「不会保留」。
+test("点完过几次点名：取消识别、离开时都说会留着；复核页补的那一次没有存，照旧说不会", async () => {
+  const cancelling = runningPage("checking", { savedNamings: 2 });
+  labelled(cancelling.look(), "取消识别").props.onPress();
+  assert.equal(cancelling.questions()[0][1], "已经点完的 2 次点名会留着，回到视频页可以接着做。");
+
+  const leaving = runningPage("checking", { savedNamings: 2 });
+  void labelled(leaving.look(), "返回首页").props.onPress();
+  assert.equal(leaving.questions()[0][1], "现在离开会中止识别。已经点完的 2 次点名会留着，下次打开可以接着做。");
+
+  const none = runningPage("preparing");
+  void labelled(none.look(), "返回首页").props.onPress();
+  assert.match(none.questions()[0][1], /已经点好的编号不会保留/);
+});
+
+test("问的时候换成了另一次识别：过期的「放弃识别」不会取消新的这一次", async () => {
+  const page = runningPage("preparing");
+  labelled(page.look(), "取消识别").props.onPress();
+  const [question] = page.questions();
+  page.h.dispatch({ type: "BEGIN_AUTO_FORMATION_ANALYSIS", payload: { sourceRevision: page.h.state.sourceRevision, requestId: "run-2" } });
+  page.look();
+  await page.answer(question, "放弃识别");
+  assert.equal(page.calls.cancel, 0);
+  assert.equal(page.h.state.activeAnalysisRequestId, "run-2");
+});
+
+test("识别还是问的那一次：回答「放弃识别」就取消，回答「继续识别」不动", async () => {
+  for (const [text, cancelled] of [["继续识别", 0], ["放弃识别", 1]]) {
+    const page = runningPage("detecting");
+    labelled(page.look(), "取消识别").props.onPress();
+    await page.answer(page.questions()[0], text);
+    assert.equal(page.calls.cancel, cancelled, text);
+  }
+});
+
+test("确认框：正在显示的同一个问题不再排第二个，一次回答交给所有在等的人；答完以后再问是新的一次", async () => {
+  const h = harness();
+  const { confirmAsync } = h.load("src/utils/confirm.ts");
+  const options = { title: "放弃这次识别？", message: "正在逐帧找人", confirmText: "放弃识别", cancelText: "继续识别" };
+  const first = confirmAsync(options);
+  const second = confirmAsync({ ...options });
+  const other = confirmAsync({ ...options, message: "别的问题" });
+  assert.equal(h.alerts.length, 1, "the question on screen absorbs the identical one");
+  h.alerts[0][2][1].onPress();
+  // 没合并的话第二个要等它自己的框被点：这里不干等。
+  const answers = await Promise.race([Promise.all([first, second]), new Promise((resolve) => setTimeout(() => resolve("the second is still waiting for its own box"), 50))]);
+  assert.deepEqual(answers, [true, true]);
+  await settle();
+  assert.equal(h.alerts.length, 2, "a different question waits its turn");
+  assert.equal(h.alerts[1][1], "别的问题");
+  h.alerts[1][2][0].onPress();
+  assert.equal(await other, false);
+  const again = confirmAsync(options);
+  assert.equal(h.alerts.length, 3, "after it was answered, asking again shows it again");
+  h.alerts[2][2][0].onPress();
+  assert.equal(await again, false);
+});
+
+test("左上角返回问「放弃这次识别？」时识别跑完了：人数卡同样等这个问题答完", async (t) => {
+  const native = fakeDetectionNative({ hold: true });
+  const page = await startDetecting(t, native);
+  void labelled(page.look(), "返回首页").props.onPress();
+  await page.until(() => page.questions().length === 1, "the leave question");
+  native.release();
+  await page.until(() => waitingForCount(page), "the count to be asked");
+  assert.equal(labelled(page.look(), "开始点名"), null, "the dancer-count sheet must not open on top of the question");
+  await page.answer(page.questions()[0], "继续识别");
+  await page.until((tree) => labelled(tree, "开始点名"), "the dancer-count sheet after the answer");
+  assert.deepEqual(page.h.routes, [], "staying means staying");
+  labelled(page.look(), "取消").props.onPress();
+});
