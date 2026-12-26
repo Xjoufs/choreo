@@ -26,8 +26,11 @@ export function fakeDetectionNative({ duration = 45, hold = false } = {}) {
     descriptors: Buffer.from(new Uint8Array(words.buffer)).toString("base64"), descriptorRowWidth: width,
   };
   const native = {
-    release: null, cancelCalls: 0,
-    detectVideo: () => hold ? new Promise((resolve) => { native.release = () => resolve(response); }) : Promise.resolve(response),
+    release: null, cancelCalls: 0, detectCalls: 0,
+    detectVideo: () => {
+      native.detectCalls += 1;
+      return hold ? new Promise((resolve) => { native.release = () => resolve(response); }) : Promise.resolve(response);
+    },
     extractVideoFrame: async ({ time }) => ({ uri: `file:///anchor-${time}.jpg`, timestamp: time, imageSize: { width: 1920, height: 1080 } }),
     getDetectionProgress: () => ({ processed: 5, expected: 10, running: true }),
     cancelDetection() { native.cancelCalls += 1; }, setIdleTimerDisabled() {},

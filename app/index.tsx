@@ -5,6 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Platform,
   ScrollView,
   StyleSheet,
@@ -28,8 +29,9 @@ import {
 } from "../src/constants/theme";
 import { useVideoPicker } from "../src/hooks/useVideoPicker";
 import { useProjectFileActions } from "../src/hooks/useProjectFileActions";
-import { deleteProject, getProjectList, getStorageMigrationStatus, loadProject, retryStorageMigration } from "../src/services/projectStorage";
+import { deleteProject, fillPendingCounts, getProjectList, getStorageMigrationStatus, loadProject, retryStorageMigration } from "../src/services/projectStorage";
 import type { SavedProjectListEntry } from "../src/services/projectStorage";
+import { nextProjectTitle } from "../src/services/projectIdentity";
 import { createEditableProject, projectFileToRestoreData } from "../src/services/projectRestore";
 import { resolveProjectVideo } from "../src/services/projectVideoStorage";
 import { useChoreography } from "../src/state/useChoreography";
@@ -37,8 +39,18 @@ import { useEditorDispatch } from "../src/state/useEditor";
 import { projectDraftFingerprint } from "../src/state/projectDraft";
 import type { VideoInfo } from "../src/types/video";
 import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
-import { getTxLocale, tx } from "../src/i18n/tx";
+import { tx } from "../src/i18n/tx";
 import { displayProjectTitle } from "../src/text/displayNames";
+import {
+  deleteProjectLabel,
+  deleteProjectQuestion,
+  isUnfinishedProject,
+  openProjectLabel,
+  pendingInProject,
+  projectCardLines,
+  projectNotice,
+  projectStatus,
+} from "../src/text/projectCardText";
 
 function parseSavedTimestamp(value: string | undefined): number {
   if (!value) return Date.now();
@@ -48,32 +60,28 @@ function parseSavedTimestamp(value: string | undefined): number {
   return Number.isFinite(parsedNumber) ? parsedNumber : Date.now();
 }
 
-function formatSavedDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return tx("最近编辑");
-  // 日期跟着界面语言（设计稿 L-03）。
-  return date.toLocaleDateString(getTxLocale() === "en" ? "en-US" : "zh-CN", {
-    month: "numeric",
-    day: "numeric",
-  });
-}
-
-function projectStatus(project: SavedProjectListEntry): string {
-  if (project.summary.unreadable) return tx("无法读取项目");
-  if (project.summary.hasFormations) {
-    return project.summary.hasPreview ? tx("可继续编辑 · 有新识别结果") : tx("可继续编辑");
-  }
-  return project.summary.hasPreview ? tx("有新识别结果") : tx("尚未创建队形");
-}
-
 function ProjectThumbnail({ project }: { project: SavedProjectListEntry }) {
+  if (isUnfinishedProject(project)) {
+    return <View testID="unfinished-thumbnail" style={styles.emptyThumbnail}><Feather name="film" size={22} color={STUDIO_COLORS.muted} /></View>;
+  }
   return project.summary.formation ? (
-    <FormationViewerStage dancers={project.summary.formation.dancers} />
+    // 小图只画地面和人站的位置，不写字：58 点宽的图里「舞台后方 / 舞台前方」占掉一半，「舞台前方」还被裁掉半截，
+    // 圆点里的编号小到看不清（盲审第六轮 1.23 / 2.10 / 3.22 / 4.18）。
+    <FormationViewerStage dancers={project.summary.formation.dancers} compact />
   ) : (
     <View style={styles.emptyThumbnail}>
       <Text style={styles.emptyText}>{project.summary.unreadable ? tx("无法读取") : tx("暂无队形")}</Text>
     </View>
   );
+}
+
+/** 新作品的名字，按此刻存着的算：离开上一支时可能刚把它存上，手里那份列表还没有它。列表读不出来就不带号。 */
+async function newProjectTitle(): Promise<string> {
+  try {
+    return nextProjectTitle((await getProjectList()).map((project) => project.title));
+  } catch {
+    return nextProjectTitle([]);
+  }
 }
 
 export default function HomeScreen() {
@@ -87,7 +95,14 @@ export default function HomeScreen() {
   const [projectsError, setProjectsError] = useState(false);
   const [migrationPending, setMigrationPending] = useState(false);
   // 正在打开作品或 .dance 文件：入口转圈、不能连点（设计稿 L-01、审查 C-02）。
-  const [opening, setOpening] = useState(false);
+  // 记的是正在打开哪一个（作品 id，或 "file" = .dance 文件）：「正在打开」写在被点的那一个上，
+  // 以前点作品卡，这四个字却出现在「打开 .dance 文件」按钮上（走查 A-2）。
+  const [opening, setOpening] = useState<string | null>(null);
+  // 点了「导入舞蹈视频」到选完之间（先自动存盘、再开相册）：这段时间 isLoading 还没亮。
+  const [starting, setStarting] = useState(false);
+  // 正在准备视频、正在打开：这时别的入口都先不能点。以前还能点，点了刚选的视频就被悄悄丢掉，
+  // 没有任何提示（长视频要准备十几秒，很容易手痒去点别的；走查 A-9）。
+  const busy = isLoading || starting || opening !== null;
   const listRequest = useRef(0);
   const projectRequest = useRef(0);
   const currentState = useRef(state);
@@ -104,6 +119,8 @@ export default function HomeScreen() {
         // 旧版存储没升级成功：首页提示一下，原内容还在（设计稿 H-10、R-26）。
         setMigrationPending(getStorageMigrationStatus() === "pending-retry");
       }
+      // 旧摘要里没有「还有几个待确认」：列表先照旧说法出来，读完存档再换上。
+      if (await fillPendingCounts() && request === listRequest.current) setSavedProjects(await getProjectList());
     } catch {
       if (request === listRequest.current) setProjectsError(true);
     } finally {
@@ -113,17 +130,21 @@ export default function HomeScreen() {
 
   useFocusEffect(useCallback(() => {
     void refreshProjects();
+    // 停在首页放了一夜，第二天点亮手机，「今天 20:41」就不对了：回到 App 时重新写一遍。
+    const appState = AppState?.addEventListener?.("change", (next) => { if (next === "active") void refreshProjects(); });
     return () => {
+      appState?.remove();
       listRequest.current += 1;
       projectRequest.current += 1;
       cancelPendingProjectChange();
     };
   }, [refreshProjects, cancelPendingProjectChange]));
 
-  const resetProjectForVideo = (videoInfo: VideoInfo) => {
+  const resetProjectForVideo = (videoInfo: VideoInfo, title: string) => {
     dispatch({
       type: "RESTORE_PROJECT_DATA",
       payload: {
+        project: { title },
         videoInfo,
         videoStatus: "loaded",
         calibration: null,
@@ -144,15 +165,21 @@ export default function HomeScreen() {
   };
 
   const handleNewProject = async () => {
+    if (starting) return;
+    setStarting(true);
+    try { await startNewProject(); } finally { setStarting(false); }
+  };
+  const startNewProject = async () => {
     const request = ++projectRequest.current;
     const fingerprint = projectDraftFingerprint(state);
     if (!(await projectActions.confirmProjectChange()) || request !== projectRequest.current) return;
+    const title = await newProjectTitle();
     const result = await pickVideo();
     if (request !== projectRequest.current || currentState.current.projectId !== state.projectId ||
       currentState.current.sourceRevision !== state.sourceRevision ||
       projectDraftFingerprint(currentState.current) !== fingerprint) return;
     if (result.status === "success") {
-      resetProjectForVideo(result.videoInfo);
+      resetProjectForVideo(result.videoInfo, title);
       // 选好视频就直接开始识别（先逐帧找人，找完问人数），不用到下一页再点一次。
       setPendingWizardAction("start-recognition");
       router.push("/editor");
@@ -163,8 +190,7 @@ export default function HomeScreen() {
 
   /** 删除一个存着的项目：先问清楚（删了找不回来），删完留在首页，列表当场更新。 */
   const handleDeleteProject = async (project: SavedProjectListEntry) => {
-    const title = tx("删除“{0}”？", project.title);
-    const detail = tx("项目里的队形和识别结果会一起删掉，删除后找不回来。相册里的原视频不受影响。");
+    const { title, detail } = deleteProjectQuestion(project, new Date());
     const confirmed = Platform.OS === "web"
       ? Boolean(globalThis.confirm?.(`${title}\n${detail}`))
       : await new Promise<boolean>((resolve) => Alert.alert(title, detail, [
@@ -191,23 +217,24 @@ export default function HomeScreen() {
 
   const handleCreateEditableProject = (kind: "demo" | "manual") => {
     const request = ++projectRequest.current;
-    const create = () => {
+    const create = (title?: string) => {
       if (request !== projectRequest.current) return;
-      const restored = createEditableProject(kind);
+      const restored = createEditableProject(kind, title);
       dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
       editorDispatch({ type: "RESTORE_EDITOR", payload: restored.editor });
       // 只推一次 /editor，由向导页挂载后再进编辑页（审查 C-07、D-01）。
       setPendingFormationOpen(restored.choreography.formations[0].formationId);
       router.push("/editor");
     };
-    if (!projectActions.hasUnsavedChanges) return create();
-    return projectActions.confirmProjectChange().then((allowed) => { if (allowed) create(); });
+    const start = () => kind === "demo" ? create() : newProjectTitle().then(create);
+    if (!projectActions.hasUnsavedChanges) return start();
+    return projectActions.confirmProjectChange().then((allowed) => allowed ? start() : undefined);
   };
 
   const handleLoadProject = async (id: string) => {
-    if (opening) return;
-    setOpening(true);
-    try { await loadProjectById(id); } finally { setOpening(false); }
+    if (busy) return;
+    setOpening(id);
+    try { await loadProjectById(id); } finally { setOpening(null); }
   };
   const loadProjectById = async (id: string) => {
     const request = ++projectRequest.current;
@@ -269,7 +296,9 @@ export default function HomeScreen() {
 
   const featuredProject = savedProjects[0];
   const remainingProjects = savedProjects.slice(1);
-  const importDisabled = !isRealPickerAvailable || isLoading;
+  const importDisabled = !isRealPickerAvailable || busy;
+  const now = new Date();
+  const featuredLines = featuredProject && projectCardLines(featuredProject, now);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -287,8 +316,9 @@ export default function HomeScreen() {
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={tx("打开设置")}
+            disabled={busy}
             onPress={() => router.push("/settings")}
-            style={styles.iconButton}
+            style={[styles.iconButton, busy && styles.entryBusy]}
           >
             <Feather name="settings" size={19} color={STUDIO_COLORS.text} />
           </PressableScale>
@@ -327,11 +357,14 @@ export default function HomeScreen() {
               <Feather name="arrow-up-right" size={18} color={STUDIO_COLORS.onAccent} />
             )}
           </PressableScale>
+          {/* 准备长视频要十几秒：说一声要等，也说清楚这时离开这一页，刚选的视频就不算了。 */}
+          {isLoading ? <Text accessibilityLiveRegion="polite" style={styles.busyHint}>{tx("长视频要多等一会儿，先别离开这一页。")}</Text> : null}
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={tx("手工创建项目")}
+            disabled={busy}
             onPress={() => handleCreateEditableProject("manual")}
-            style={styles.manualButton}
+            style={[styles.manualButton, busy && styles.entryBusy]}
           >
             <Feather name="edit-3" size={17} color={STUDIO_COLORS.text} />
             <Text style={styles.manualButtonText}>{tx("手工创建")}</Text>
@@ -340,19 +373,22 @@ export default function HomeScreen() {
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={tx("打开 .dance 项目文件")}
-            disabled={opening}
+            accessibilityState={{ disabled: busy, busy: opening === "file" }}
+            disabled={busy}
             onPress={async () => {
-              if (opening) return;
-              setOpening(true);
+              if (busy) return;
+              setOpening("file");
               try {
                 // 和从作品库打开一样：有队形就直接看编排谱（向导页自己看有没有队形）。
                 if (await projectActions.importProject()) { setPendingWizardAction("open-score"); router.push("/editor"); }
-              } finally { setOpening(false); }
+              } finally { setOpening(null); }
             }}
-            style={styles.manualButton}
+            style={[styles.manualButton, busy && opening !== "file" && styles.entryBusy]}
           >
-            <Feather name="download" size={17} color={STUDIO_COLORS.text} />
-            <Text style={styles.manualButtonText}>{opening ? tx("正在打开…") : tx("打开 .dance 文件")}</Text>
+            {opening === "file"
+              ? <ActivityIndicator size="small" color={STUDIO_COLORS.text} />
+              : <Feather name="download" size={17} color={STUDIO_COLORS.text} />}
+            <Text style={styles.manualButtonText}>{opening === "file" ? tx("正在打开…") : tx("打开 .dance 文件")}</Text>
           </PressableScale>
         </LinearGradient>
         </FadeInView>
@@ -394,11 +430,12 @@ export default function HomeScreen() {
           <>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel={tx("打开项目 {0}", featuredProject.title)}
-              disabled={opening}
+              accessibilityLabel={openProjectLabel(featuredProject, now)}
+              accessibilityState={{ disabled: busy, busy: opening === featuredProject.id }}
+              disabled={busy}
               onPress={() => handleLoadProject(featuredProject.id)}
               pressedScale={0.98}
-            style={styles.featuredProject}
+            style={[styles.featuredProject, busy && opening !== featuredProject.id && styles.entryBusy]}
             >
               <View style={styles.featuredThumbnail}><ProjectThumbnail project={featuredProject} /></View>
               <View style={styles.featuredProjectCopy}>
@@ -406,59 +443,75 @@ export default function HomeScreen() {
                   <View
                     style={[
                       styles.projectStatusDot,
-                      featuredProject.summary.hasFormations && styles.projectStatusDotReady,
+                      featuredProject.summary.hasFormations && !pendingInProject(featuredProject) && styles.projectStatusDotReady,
                     ]}
                   />
                   <Text style={styles.projectStatusText}>
-                    {projectStatus(featuredProject)}
+                    {opening === featuredProject.id ? tx("正在打开…") : projectStatus(featuredProject)}
                   </Text>
                 </View>
-                <Text style={styles.featuredProjectTitle} numberOfLines={1}>
+                {/* 「第一版 / 第二版」这类区别常在名字末尾：写两行，不截掉。 */}
+                <Text style={styles.featuredProjectTitle} numberOfLines={2}>
                   {displayProjectTitle(featuredProject.title)}
                 </Text>
+                {featuredLines?.content ? <Text style={styles.featuredContent}>{featuredLines.content}</Text> : null}
                 <View style={styles.featuredMetaRow}>
                   <Text style={styles.featuredMeta}>
-                    {featuredProject.dancerCount} {tx("人 ·")} {formatSavedDate(featuredProject.savedAt)}
+                    {featuredLines?.when}
                   </Text>
-                  <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", featuredProject.title)}
-                    onPress={() => handleDeleteProject(featuredProject)} style={styles.projectDelete}>
-                    <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
-                  </PressableScale>
+                  {opening === featuredProject.id ? (
+                    <View style={[styles.projectDelete, styles.featuredDelete]}><ActivityIndicator size="small" color={STUDIO_COLORS.text} /></View>
+                  ) : (
+                    <PressableScale accessibilityRole="button" accessibilityLabel={deleteProjectLabel(featuredProject, now)}
+                      disabled={busy} onPress={() => handleDeleteProject(featuredProject)} style={[styles.projectDelete, styles.featuredDelete]}>
+                      <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
+                    </PressableScale>
+                  )}
                 </View>
               </View>
             </PressableScale>
 
             {remainingProjects.length > 0 && (
               <View style={styles.projectList}>
-                {remainingProjects.map((project, index) => (
+                {remainingProjects.map((project, index) => {
+                  const { content, when } = projectCardLines(project, now);
+                  const notice = projectNotice(project);
+                  const lines = [content, when, notice].filter(Boolean);
+                  // 「正在打开…」顶替最后一行，不另加一行：卡片一变高，下面的都跟着往下跳。
+                  if (opening === project.id) lines[lines.length - 1] = tx("正在打开…");
+                  const pending = Boolean(pendingInProject(project)) && opening !== project.id;
+                  return (
                   <FadeInView key={project.id} index={index + 2}>
                   <PressableScale
                     pressedScale={0.98}
                     accessibilityRole="button"
-                    accessibilityLabel={tx("打开项目 {0}", project.title)}
-                    disabled={opening}
+                    accessibilityLabel={openProjectLabel(project, now)}
+                    accessibilityState={{ disabled: busy, busy: opening === project.id }}
+                    disabled={busy}
                     onPress={() => handleLoadProject(project.id)}
-                    style={styles.projectRow}
+                    style={[styles.projectRow, busy && opening !== project.id && styles.entryBusy]}
                   >
                     <View style={styles.projectThumbnail}>
                       <ProjectThumbnail project={project} />
                     </View>
                     <View style={styles.projectCopy}>
-                      <Text style={styles.projectTitle} numberOfLines={1}>
+                      <Text style={styles.projectTitle} numberOfLines={2}>
                         {displayProjectTitle(project.title)}
                       </Text>
-                      <Text style={styles.projectMeta}>
-                        {project.dancerCount} {tx("人 ·")} {formatSavedDate(project.savedAt)}
-                      </Text>
-                      <Text style={styles.projectMeta}>{projectStatus(project)}</Text>
+                      {lines.map((line, at) => <Text key={at} style={[styles.projectMeta, pending && line === notice && styles.projectMetaPending]}>{line}</Text>)}
                     </View>
-                    <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", project.title)}
-                      onPress={() => handleDeleteProject(project)} style={styles.projectDelete}>
-                      <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
-                    </PressableScale>
+                    {opening === project.id ? (
+                      <View style={styles.projectDelete}><ActivityIndicator size="small" color={STUDIO_COLORS.text} /></View>
+                    ) : (
+                      <PressableScale accessibilityRole="button" accessibilityLabel={deleteProjectLabel(project, now)}
+                        disabled={busy} onPress={() => handleDeleteProject(project)} style={styles.projectDelete}>
+                        <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
+                      </PressableScale>
+                    )}
                   </PressableScale>
                   </FadeInView>
-                ))}
+                  );
+                })}
               </View>
             )}
           </>
@@ -489,9 +542,10 @@ export default function HomeScreen() {
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={tx("打开群舞队形示例项目")}
+          disabled={busy}
           onPress={() => handleCreateEditableProject("demo")}
           pressedScale={0.98}
-            style={styles.demoCard}
+            style={[styles.demoCard, busy && styles.entryBusy]}
         >
           <View style={styles.demoNumber}>
             <Feather name="play" size={16} color={STUDIO_COLORS.onAccent} />
@@ -601,6 +655,9 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   primaryButtonDisabled: { opacity: 0.42 },
+  // 正忙着别的事时暂时不能点的入口。
+  entryBusy: { opacity: 0.5 },
+  busyHint: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 17, textAlign: "center" },
   manualButton: { minHeight: 44, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   manualButtonText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "700" },
   primaryButtonText: {
@@ -677,11 +734,19 @@ const styles = StyleSheet.create({
   },
   featuredMetaRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "space-between",
-    marginTop: 5,
+    marginTop: 4,
+  },
+  // 44 点高的按钮往上提一截：图标和那一行字对齐，又不把两行字撑开。
+  featuredDelete: { marginTop: -14 },
+  featuredContent: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 12,
+    marginTop: 6,
   },
   featuredMeta: {
+    flexShrink: 1,
     color: STUDIO_COLORS.muted,
     fontSize: 12,
   },
@@ -715,6 +780,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 4,
   },
+  projectMetaPending: { color: STUDIO_COLORS.warning },
   emptyProjects: {
     minHeight: 78,
     borderRadius: 19,

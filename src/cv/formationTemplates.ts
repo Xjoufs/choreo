@@ -355,6 +355,11 @@ export function templateVariantLabel(id: string): string | undefined {
   return undefined;
 }
 
+/** 开着镜像看时，「前排偏左」在眼前是偏右：把说法换成眼前的左右。只换说法，摆法（key）不变。 */
+export function mirroredVariantLabel(label: string): string {
+  return label.replace(/偏[左右]/, (side) => side === "偏左" ? "偏右" : "偏左");
+}
+
 /** 审查第 2 轮 C2：同族姊妹变体（rows-2-1-2-outer ↔ -inner、…-stagger-l ↔ -stagger-r）；旧编号 rows-2-1-2 按 outer 算。没有时返回 undefined。 */
 export function siblingTemplateId(id: string): string | undefined {
   const parsed = parseTemplateId(id);

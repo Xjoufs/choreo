@@ -334,6 +334,8 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
     time?: number;
     /** 仅 renumbered：合并进来的每一条都说站位已经跟着换过了。 */
     updated?: boolean;
+    /** 仅 renumbered：改号以前是什么样。合并了几条就说不清，不留。 */
+    before?: FormationReviewReason["before"];
   };
   const byKind = new Map<FormationReviewReason["kind"], Bucket>();
 
@@ -366,6 +368,9 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
         bucket.time = bucket.time === undefined ? rec.time : Math.min(bucket.time, rec.time);
       }
       bucket.updated = rec.updated === true && bucket.updated !== false;
+      const before = asRecord(rec.before);
+      bucket.before = bucket.entryCount === 1 && typeof before.swaps === "number" && Number.isInteger(before.swaps) && before.swaps >= 0
+        ? { swaps: before.swaps, ...(before.confirmed === true ? { confirmed: true } : {}) } : undefined;
       continue;
     }
 
@@ -394,6 +399,7 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
     if (kind === "renumbered" || kind === "identity" || kind === "shape" || kind === "nearby") {
       if (bucket.time !== undefined) reason.time = bucket.time;
       if (bucket.updated) reason.updated = true;
+      if (bucket.before) reason.before = bucket.before;
       out.push(reason);
       continue;
     }

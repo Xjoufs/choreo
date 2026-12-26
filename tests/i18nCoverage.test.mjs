@@ -59,6 +59,18 @@ test("every sentence has an English counterpart with the same placeholders", () 
   assert.deepEqual(mismatched, [], "placeholders differ between the Chinese and the English");
 });
 
+// 盲审第十轮 4.25：空舞台上写「Tap Place on stage」，按钮其实叫「Tap stage to add」。
+test("a button named in a sentence is called the same in English as on the button", () => {
+  const plain = (text) => text.toLowerCase().replace(/[-\s]+/g, " ");
+  const wrong = [];
+  for (const [zh, en] of Object.entries(EN)) {
+    // 「舞者 → 全选」是一层一层点进去的：每一层都是一个按钮。
+    const named = [...zh.matchAll(/「([^」]+)」/g)].flatMap(([, name]) => name.split(/\s*→\s*/)).filter((name) => name in EN && !/^\{\d\}$/.test(name));
+    for (const name of named) if (!plain(en).includes(plain(EN[name]))) wrong.push(`「${name}」 is “${EN[name]}” on the button, but: ${en}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test("src/cv returns structured data and leaves the wording to src/text", () => {
   const worded = scans.filter(({ file, keys, dynamic }) => file.startsWith("src/cv/") && keys.length + dynamic.length > 0).map(({ file }) => file);
   assert.deepEqual(worded, []);
@@ -77,7 +89,8 @@ test("tx fills placeholders, falls back to the Chinese source, and stored names 
   assert.equal(tx("已删除“{0}”", "Intro"), "Deleted “Intro”");
   assert.equal(tx("从 {0} 秒起对调 {1} 号和 {2} 号", 39, 2, 4), "Swap No. 2 and No. 4 from 39 s on", "English may reorder the values");
   assert.equal(tx("一句没有英文的话"), "一句没有英文的话", "a missing sentence shows the Chinese rather than nothing");
-  const names = loadModule("src/text/displayNames.ts", (specifier) => specifier === "../i18n/tx" ? { getTxLocale } : {});
+  const names = loadModule("src/text/displayNames.ts", (specifier) => specifier === "../i18n/tx" ? { getTxLocale }
+    : specifier === "../utils/addFormation" ? loadModule("src/utils/addFormation.ts") : {});
   assert.equal(names.displayFormationName("队形 3 · 一排"), "Formation 3 · row");
   assert.equal(names.displayFormationName("队形 2 · 前 3 后 2"), "Formation 2 · 3 front, 2 back");
   assert.equal(names.displayFormationName("新队形 0:08 · 一列"), "New formation 0:08 · column");

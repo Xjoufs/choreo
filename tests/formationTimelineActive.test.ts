@@ -6,7 +6,8 @@ import {
   easeInOut, easedSpanProgress, legendTrackKinds, neighbourBlock, phaseTotals, snapTimeToBlock, stageAtTime,
   timelineSegments,
 } from "../src/cv/formationTimeline";
-import { describeMoment, describePlayheadAway } from "../src/text/stageMomentText";
+import { routesFrom } from "../src/cv/nextStep";
+import { describeEditHere, describeMoment, describePlayheadAway } from "../src/text/stageMomentText";
 import {
   MIN_PAUSE_SECONDS, samplePath, transitionActiveSpans, transitionKey,
   type TrajectoryMap, type TrajectoryPath, type TrajectoryPoint,
@@ -15,8 +16,8 @@ import { ROUTE_COLOR_PALETTE, routeColorFor, routeColorKey, routeColorPicker } f
 import type { Formation } from "../src/types/formation";
 
 /**
- * 默认模式（2026-12-14 主人拍板「走位线只画真正走动的那几秒、另给一个看整段的开关」）：
- * 两个队形之间只在全组走动区间里换位，之前「未换位」（pre）、之后「已到位」（arrived）；「完整路线」时照旧整段换位。
+ * 2026-12-14 主人拍板「走位线只画真正走动的那几秒、另给一个看整段的开关」：
+ * 两个队形之间只在全组走动区间里换位，之前「未换位」（pre）、之后「已到位」（arrived）。「看整段的开关」（「完整路线」）只多画线，见文末。
  * 轨迹在这里手搭（不经过 buildTrajectories），全组走动区间用 realTrajectories.transitionActiveSpans 现算，
  * 后端调参数时这些测试不跟着变。
  */
@@ -88,13 +89,16 @@ test("默认模式：走动区间之前是「未换位」，区间里是「换�
   assert.equal(pre.next?.formationId, "B");
   assert.deepEqual(pre.moves, [], "pre 阶段不画线");
   assert.deepEqual(pre.dancers.map((d) => [d.x, d.y]), A.dancers.map((d) => [d.x, d.y]), "停在上一个队形");
-  assert.equal(describeMoment(pre), "队形 1（未换位）");
+  assert.equal(describeMoment(pre), "队形 A（未换位）");
 
   const moving = stageAtTime(timeline, 5, trajectories);
   assert.equal(moving.phase, "move");
   assert.equal(moving.block?.formationId, "A");
   assert.equal(moving.next?.formationId, "B");
-  assert.equal(describeMoment(moving), "换位中：队形 1 → 队形 2");
+  assert.equal(describeMoment(moving), "换位中：队形 A → 队形 B");
+  // 盲审第十轮 3.9：换位途中去改队形，写明改的是走到的那一个。
+  assert.deepEqual(describeEditHere(moving), { text: "改「队形 B」", label: "改队形 2 · 队形 B" });
+  assert.deepEqual(describeEditHere(pre), { text: "改这个队形", label: "改这个队形" });
 
   const arrived = stageAtTime(timeline, W.end + 0.5, trajectories);
   assert.equal(arrived.phase, "arrived");
@@ -102,7 +106,7 @@ test("默认模式：走动区间之前是「未换位」，区间里是「换�
   assert.equal(arrived.next, null);
   assert.deepEqual(arrived.moves, [], "arrived 阶段不画线");
   assert.deepEqual(arrived.dancers.map((d) => [d.x, d.y]), B.dancers.map((d) => [d.x, d.y]));
-  assert.equal(describeMoment(arrived), "队形 2（已到位）");
+  assert.equal(describeMoment(arrived), "队形 B（已到位）");
   // 站定段照旧。
   assert.equal(stageAtTime(timeline, 11, trajectories).phase, "hold");
 });
@@ -242,17 +246,24 @@ test("全组都没有走动段：和没有轨迹时完全一样（空档 + 最�
   assert.equal(stageAtTime(timeline, 3, still).phase, "gap");
 });
 
-test("完整路线：和以前一样，两个队形之间整段都是换位、按完整路线走，没有「未换位」「已到位」", () => {
-  const full = { fullPaths: true };
-  const early = stageAtTime(timeline, 3, trajectories, full);
-  assert.equal(early.phase, "move");
-  assert.equal(stageAtTime(timeline, 9.5, trajectories, full).phase, "move");
-  // 1 号按完整路线（points）走；轨迹端点就是站位，所以位置就是 points 在这一刻的点。
-  const p = samplePath(walker, 5);
-  assert.ok(near(dancer(stageAtTime(timeline, 5, trajectories, full), 1), p.x, p.y, 1e-6));
-  assert.equal(stageAtTime(timeline, 5, trajectories, full).moves.find((move) => move.id === 1)!.path!.length, walker.points.length);
-  assert.deepEqual(timelineSegments(timeline, 30, trajectories, full).filter((s) => s.start < 10).map((s) => [s.kind, s.start, s.end]),
-    [["hold", 0, 2], ["move", 2, 10]]);
+// 盲审第十轮 3.10、3.11：以前「完整路线」另有一个时钟，整段都算换位：同一刻开和关，人站在两个地方，虚线变成实线；站定时又一条线也没有。
+// 现在它只把下一段的线提前画出来，画的就是一会儿真换位时的那几条，时刻、位置、看准还是估的都不由它定。
+test("完整路线：给的是到下一个队形、要走的人各自那条线，和真换位时画的一模一样；最后一个队形没有下一段", () => {
+  const ahead = routesFrom(timeline, "A", trajectories)!;
+  assert.equal(ahead.formationId, "A");
+  assert.deepEqual(ahead.moves, stageAtTime(timeline, 5, trajectories).moves);
+  assert.deepEqual(ahead.moves.map((move) => move.id), [1, 3, 4], "原地不动的 2 号没有线");
+  assert.deepEqual(ahead.moves.map((move) => move.path?.[0].kind), ["seen", undefined, "filled"], "看准的、没有路线的、估的各是各的");
+  // 没有轨迹的过渡：直线，也和真换位时一样。
+  assert.deepEqual(routesFrom(timeline, "B", trajectories)!.moves, stageAtTime(timeline, 17, trajectories).moves);
+  assert.equal(routesFrom(timeline, "C", trajectories), null);
+  assert.equal(routesFrom(timeline, "不在里面的", trajectories), null);
+});
+
+test("完整路线：两个队形首尾相接、中间没有换位的时间，照样画出谁去哪", () => {
+  const touching = buildFormationTimeline([ownRange(A, 0, 6), ownRange({ ...B, videoTime: 8 }, 6, 12)], undefined);
+  const moves = routesFrom(touching, "A")!.moves;
+  assert.deepEqual(moves.map((move) => [move.id, move.from.x, move.to.x]), [[1, 20, 80], [3, 30, 40], [4, 60, 70]]);
 });
 
 test("时间条：默认只把走动时段画成换位，其余是「原地」；已到位那段归后一个队形", () => {
@@ -303,14 +314,12 @@ test("点时间条：点在换位线上就停在那里，不吸到旁边的队�
   assert.equal(snapTimeToBlock(timeline, arrived, 5, segments), timeline[1].time);
 });
 
-test("审查 2-A6 图例：「原地」「空档」按时间条同一套时段列；完整路线开着时，没有轨迹的过渡照样有空档", () => {
-  // A → B 有轨迹（默认：原地 + 换位；完整路线：整段换位），B → C 没有轨迹（两种模式都是空档 + 最后 3 秒）。
+test("审查 2-A6 图例：「原地」「空档」按时间条同一套时段列", () => {
+  // A → B 有轨迹（原地 + 换位），B → C 没有轨迹（空档 + 最后 3 秒）。
   assert.deepEqual(legendTrackKinds(timeline, { realPaths: true, trajectories }), { still: true, gap: true });
-  assert.deepEqual(legendTrackKinds(timeline, { realPaths: true, fullPaths: true, trajectories }), { still: false, gap: true });
-  assert.ok(timelineSegments(timeline, 30, trajectories, { fullPaths: true }).some((s) => s.kind === "gap"), "时间条上确实有空档");
-  // 每段过渡都有轨迹时，完整路线下没有空档，也不列。
+  // 每段过渡都有轨迹时没有空档，也不列。
   const ab = buildFormationTimeline([A, B], holds.slice(0, 2));
-  assert.deepEqual(legendTrackKinds(ab, { realPaths: true, fullPaths: true, trajectories }), { still: false, gap: false });
+  assert.deepEqual(legendTrackKinds(ab, { realPaths: true, trajectories }), { still: true, gap: false });
   // 不用真实轨迹（直线走位、手工项目）：照旧列空档、不列原地。
   assert.deepEqual(legendTrackKinds(timeline, { realPaths: false, trajectories }), { still: false, gap: true });
 });
@@ -344,14 +353,13 @@ test("走位颜色：设了颜色用设的；没设的按编号从 8 色里循�
 test("前后两个队形之间有一个被删掉了：不按量到的路线走，从上一个队形的结束一直走到下一个的开始", () => {
   const deleted = buildFormationTimeline([A, B, C], holds, null, [{ start: 4.5, end: 6 }]);
   assert.deepEqual(deleted.map((block) => block.afterDeleted === true), [false, true, false], "只有跨过被删那一段的过渡受影响");
-  for (const [name, options] of [["默认", {}], ["完整路线", { fullPaths: true }]] as const) {
-    const segments = timelineSegments(deleted, 24, trajectories, options).filter((item) => item.start >= 2 && item.end <= 10);
-    assert.deepEqual(segments.map((item) => [item.kind, item.start, item.end]), [["move", 2, 10]], name);
-    const middle = stageAtTime(deleted, 6, trajectories, options);
-    assert.equal(middle.phase, "move", name);
-    assert.ok(near(dancer(middle, 1), 50, 50), `${name}：走直线，不走弧线 ${JSON.stringify(dancer(middle, 1))}`);
-    assert.equal(middle.moves.find((move) => move.id === 1)?.path, undefined, `${name}：也不画量到的路线`);
-  }
+  const segments = timelineSegments(deleted, 24, trajectories).filter((item) => item.start >= 2 && item.end <= 10);
+  assert.deepEqual(segments.map((item) => [item.kind, item.start, item.end]), [["move", 2, 10]]);
+  const middle = stageAtTime(deleted, 6, trajectories);
+  assert.equal(middle.phase, "move");
+  assert.ok(near(dancer(middle, 1), 50, 50), `走直线，不走弧线 ${JSON.stringify(dancer(middle, 1))}`);
+  assert.equal(middle.moves.find((move) => move.id === 1)?.path, undefined, "也不画量到的路线");
+  assert.equal(routesFrom(deleted, "A", trajectories)!.moves.find((move) => move.id === 1)?.path, undefined, "「完整路线」也不画");
   assert.deepEqual(legendTrackKinds(deleted.slice(0, 2), { realPaths: true, trajectories }), { still: false, gap: false });
   // 不看真实轨迹（直线走位）时一样，不再有「没有识别到站定的队形」。
   assert.match(describeMoment(stageAtTime(deleted, 3)), /^换位中：/);
@@ -361,8 +369,8 @@ test("前后两个队形之间有一个被删掉了：不按量到的路线走�
 
 // 盲审第七轮 2.2：把三角形的结束从 0:40.4 提前到 0:37，人照样站到 0:40 才走，标题写「队形 6（未换位）」；
 // 推迟结束时，人先一下跳到路线的半路上，再赶去下一个。改了结束，就是让大家从那一刻开始走。
-const ownRange = (formation: Formation, startTime: number, endTime: number): Formation => ({ ...formation, startTime, endTime });
-const between = (blocks: typeof timeline, options = {}) => timelineSegments(blocks, 24, trajectories, options)
+function ownRange(formation: Formation, startTime: number, endTime: number): Formation { return { ...formation, startTime, endTime }; }
+const between = (blocks: typeof timeline) => timelineSegments(blocks, 24, trajectories)
   .filter((item) => item.start >= blocks[0].end - 1e-9 && item.end <= blocks[1].start + 1e-9).map((item) => ({ ...item, start: +item.start.toFixed(3), end: +item.end.toFixed(3) }));
 const spot = (moment: ReturnType<typeof stageAtTime>, id: number) => [dancer(moment, id).x, dancer(moment, id).y] as const;
 
@@ -376,10 +384,8 @@ test("提前结束一个队形：大家从那一刻开始走，路线不变，�
   // 走到一半时在同一条弧线上，不是直线。
   const top = 1.2 + (5 - W.start) / (W.end - W.start) * (W.end - 1.2);
   assert.ok(near(dancer(stageAtTime(early, top, trajectories), 1), 50, 70, 0.6), JSON.stringify(spot(stageAtTime(early, top, trajectories), 1)));
-  // 「完整路线」一样从那一刻开始走。
-  const full = stageAtTime(early, 1.3, trajectories, { fullPaths: true });
-  assert.equal(full.phase, "move");
-  assert.deepEqual(between(early, { fullPaths: true }).map((part) => [part.kind, part.start, part.end]), [["move", 1.2, 10]]);
+  // 「完整路线」提前画的还是同一条弧线。
+  assert.deepEqual(routesFrom(early, "A", trajectories)!.moves, stageAtTime(early, top, trajectories).moves);
 });
 
 test("推迟结束一个队形：从新的结束时刻由原位出发，不会先跳到半路上；放得下就保住原来的走位用时", () => {
@@ -390,15 +396,13 @@ test("推迟结束一个队形：从新的结束时刻由原位出发，不会�
   assert.equal(parts[0].start, 5);
   const arrive = parts.filter((part) => part.kind === "move").pop()!.end;
   assert.ok(Math.abs(arrive - Math.min(10, 5 + length)) < 1e-3, `${arrive}`);
-  for (const options of [{}, { fullPaths: true }]) {
-    assert.ok(near(dancer(stageAtTime(late, 5.01, trajectories, options), 1), 20, 50, 1), "刚结束时还在原位");
-    let last = stageAtTime(late, 5, trajectories, options);
-    for (let t = 5.1; t < 10; t += 0.1) {
-      const now = stageAtTime(late, t, trajectories, options);
-      const step = Math.hypot(dancer(now, 1).x - dancer(last, 1).x, dancer(now, 1).y - dancer(last, 1).y);
-      assert.ok(step < 12, `${JSON.stringify(options)} ${t.toFixed(1)}：一步 ${step.toFixed(1)}`);
-      last = now;
-    }
+  assert.ok(near(dancer(stageAtTime(late, 5.01, trajectories), 1), 20, 50, 1), "刚结束时还在原位");
+  let last = stageAtTime(late, 5, trajectories);
+  for (let t = 5.1; t < 10; t += 0.1) {
+    const now = stageAtTime(late, t, trajectories);
+    const step = Math.hypot(dancer(now, 1).x - dancer(last, 1).x, dancer(now, 1).y - dancer(last, 1).y);
+    assert.ok(step < 12, `${t.toFixed(1)}：一步 ${step.toFixed(1)}`);
+    last = now;
   }
 });
 

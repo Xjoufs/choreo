@@ -9,6 +9,7 @@
  */
 import { LEGACY_TWO_ONE_TWO_LABEL, TWO_ONE_TWO_LABEL } from "../cv/formationTemplates";
 import { getTxLocale } from "../i18n/tx";
+import { ADDED_FORMATION_NAME } from "../utils/addFormation";
 
 const SHAPES_EN: Record<string, string> = {
   "一排": "row",
@@ -82,18 +83,20 @@ function currentShapeLabel(shape: string): string {
 export function displayFormationName(name: string | null | undefined, position?: number): string {
   const text = name ?? "";
   const en = getTxLocale() === "en";
+  const placed = position !== undefined && Number.isInteger(position) && position > 0;
   const shape = (part: string) => shapeInWords(currentShapeLabel(part));
   // 副本先认：「队形 3 · 一排 (副本)」的后缀不是「一排 (副本)」（收尾 F5 顺手改：原来英文显示成「Formation 3 · 一排 (副本)」）。
   const copy = /^(.*) \(副本\)$/.exec(text);
   if (copy) return `${displayFormationName(copy[1], position)} ${en ? "(copy)" : "(副本)"}`;
-  const auto = /^队形 (\d+)(?: · (.+))?$/.exec(text);
+  const auto = /^(?:队形|Formation) (\d+)(?: · (.+))?$/.exec(text);
   if (auto) {
-    const head = `${en ? "Formation" : "队形"} ${position !== undefined && Number.isInteger(position) && position > 0 ? position : auto[1]}`;
+    const head = `${en ? "Formation" : "队形"} ${placed ? position : auto[1]}`;
     return auto[2] ? `${head} · ${shape(auto[2])}` : head;
   }
-  const added = /^新队形 (.+)$/.exec(text);
+  const added = ADDED_FORMATION_NAME.exec(text);
   if (added) {
-    return `${en ? "New formation" : "新队形"} ${added[1].split(" · ").map((part, index) => index === 0 ? part : shape(part)).join(" · ")}`;
+    if (placed) return `${en ? "Formation" : "队形"} ${position} · ${added[2] ? shape(added[2]) : en ? "added" : "新加"}`;
+    return `${en ? "New formation" : "新队形"} ${added[1]}${added[2] ? ` · ${shape(added[2])}` : ""}`;
   }
   if (!en) return text;
   // 2026-12-25 以前，没认全人的队形存的自动名只有形状（「方阵」），没有「队形 N」。
@@ -101,6 +104,23 @@ export function displayFormationName(name: string | null | undefined, position?:
   if (text === "队形 (已修复)") return "Formation (repaired)";
   if (text === "手工示例队形") return "Sample formation";
   return text;
+}
+
+/**
+ * 地方窄的卡片、标签和标题用：「队形 3 · 前 2 后 3」写成「3 · 前 2 后 3」。「队形」两个字每一个都一样，
+ * 却把后面的形状挤成省略号（真实素材识别出来的名字大多这么长）。没有形状的「队形 3」和用户起的名字不变。
+ */
+export function numberedFormationName(name: string | null | undefined, position: number): string {
+  const shown = displayFormationName(name, position);
+  const bare = shown.replace(/^(?:队形|Formation) \d+ · /, "");
+  if (shown === "" || /^(?:队形|Formation) \d+(?: \((?:副本|copy)\))?$/.test(bare)) return shown;
+  return `${position} · ${bare}`;
+}
+
+/** 读屏念卡片用：一定带上第几个。「队形 5 · 三角形」「队形 10 · 闪电结尾」。 */
+export function spokenFormationName(name: string | null | undefined, position: number): string {
+  const numbered = numberedFormationName(name, position);
+  return /^\d+ · /.test(numbered) ? `${getTxLocale() === "en" ? "Formation" : "队形"} ${numbered}` : numbered;
 }
 
 /**
@@ -114,11 +134,24 @@ export function displayFormationNameIn(
   return displayFormationName(formation.name, 1 + formations.filter((other) => other.videoTime < formation.videoTime).length);
 }
 
-/** 默认的项目名同理：存的是中文，显示时换。 */
+/**
+ * 一行里要写两个队形、只求认得出是哪个时用：用户起过名字的写名字（太长只留开头），没起过的写「队形 3」，不带形状。
+ * 「新队形 0:49」也算没起过名字：那是加进来那一刻的时间，改过起止以后容易看成它现在的时间。
+ */
+export function formationShortName(name: string | null | undefined, position: number): string {
+  const text = (name ?? "").replace(/ \(副本\)$/, "");
+  if (text === "" || /^(?:队形|Formation) \d+(?: · .+)?$/.test(text) || ADDED_FORMATION_NAME.test(text)) return displayFormationName(`队形 ${position}`, position);
+  const shown = [...displayFormationName(name, position)];
+  return shown.length > SHORT_NAME_LENGTH ? `${shown.slice(0, SHORT_NAME_LENGTH).join("")}…` : shown.join("");
+}
+const SHORT_NAME_LENGTH = 12;
+
+/** 默认的项目名同理：存的是中文，显示时换。自动编的号跟着走（projectIdentity.nextProjectTitle）。 */
 export function displayProjectTitle(title: string | null | undefined): string {
   const text = title ?? "";
   if (getTxLocale() !== "en") return text;
-  if (text === "未命名编舞") return "Untitled piece";
+  const untitled = /^未命名编舞( [1-9]\d*)?$/.exec(text);
+  if (untitled) return `Untitled piece${untitled[1] ?? ""}`;
   if (text === "群舞队形练习") return "Group formation practice";
   if (text === "群舞队形练习（副本）") return "Group formation practice (copy)";
   return text;

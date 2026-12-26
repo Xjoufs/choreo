@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { describeReviewReason } from "../src/components/workflow/reviewReasonText";
+import { describeLastingRing, describeReviewReason } from "../src/components/workflow/reviewReasonText";
+import { callDancers, dancerNames, numberAndName } from "../src/text/dancerNames";
 import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalization";
 import { choreographyReducer, initialChoreographyState } from "../src/state/ChoreographyContext";
 
@@ -80,4 +81,32 @@ test("盲测第 2 轮 2.2：posture 量到的只是「画面里比自己前后�
     assert.doesNotMatch(line, /在蹲下|弯腰|蹲下过/, "没量到的原因不能当成事实说");
     assert.match(line, /在画面里明显变矮/, "说的是量到的事");
   }
+});
+
+// 盲审第十轮 3.16 / 4.12：起了名字以后，检查页的说明、小图、对调按钮还是只写编号。
+const NAMED = dancerNames([{ dancers: [
+  { id: 1, name: "小雨", x: 0, y: 0 }, { id: 2, name: "2", x: 0, y: 0 }, { id: 4, name: "大伟", x: 0, y: 0 }, { id: 5, name: "欧阳娜娜小美", x: 0, y: 0 },
+  { id: 9, name: "谁", x: 0, y: 0, unidentified: true },
+] }]);
+
+test("a dancer who was given a name is called by it, with the number after it", () => {
+  assert.equal(describeReviewReason([{ kind: "occluded", dancerIds: [4] }], NAMED), "大伟（4 号）当时被挡住了，位置是按相邻时刻补的，请核对一下。");
+  assert.equal(describeReviewReason([{ kind: "posture", dancerIds: [2, 1] }], NAMED),
+    "小雨（1 号）、2 号当时在画面里明显变矮（可能是蹲下、退到后面或被挡住一部分），站位可能偏，请核对一下。");
+  assert.equal(describeReviewReason([{ kind: "renumbered", dancerIds: [4], updated: true }], NAMED), "大伟（4 号）的编号改过，队形已经跟着换了，请核对一下。");
+  assert.match(describeLastingRing([{ id: 1, depthUncertain: true }], NAMED) ?? "", /^小雨（1 号）离镜头的远近没认准/);
+  // 没起名字的照旧并着写。
+  assert.equal(callDancers([3, 6], NAMED), "3、6 号");
+  // "?"位的编号只是占位，名字就是编号的等于没起。
+  assert.deepEqual([...NAMED.keys()], [1, 4, 5]);
+});
+
+test("in a narrow place it is the name that is shortened, never the number", () => {
+  assert.equal(numberAndName(1, NAMED), "1 小雨");
+  assert.equal(numberAndName(2, NAMED), "2");
+  assert.equal(numberAndName(5, new Map([[5, "Alexandria"]])), "5 Alexa…");
+  // 手机底部的对调按钮：两个人要写在一行里，名字各留三个字宽。
+  assert.equal(numberAndName(5, NAMED, 3), "5 欧阳…");
+  assert.equal(numberAndName(1, NAMED, 3), "1 小雨");
+  assert.equal(numberAndName(12, new Map([[12, "Alexandria"]]), 3), "12 Alexa…");
 });

@@ -77,8 +77,9 @@ test("第一次识别：找完人问人数、点名，步骤条一直停在「�
   assert.equal(asking.step, "analysis", "asking how many dancers is part of step 2");
   assert.equal(asking.body, "AnalysisStep", "the page behind the sheet is still the recognition page, not 准备舞蹈视频 with 开始识别");
   assert.equal(asking.analysis.props.detected, true, "the recognition page knows finding people is done");
-  // 找人的结果只在内存里：这时离开要先问（审查 41-1a 建议 3），根布局收到外部 .dance 时也据此先问。
-  assert.equal(page.h.load("src/state/analysisBusy.ts").isAnalysisBusy(), true, "waiting for the count is recognition in progress");
+  // 以前找人的结果只在内存里，这时离开要先问（审查 41-1a 建议 3）。2026-12-25 起它跟着作品存下来，下次打开接着填人数：
+  // 这时离开、或者打开外面发来的 .dance，什么都不丢，不再问。点了编号以后照样要问（见下面点名那几步）。
+  assert.equal(page.h.load("src/state/analysisBusy.ts").isAnalysisBusy(), false, "waiting for the count: nothing would be lost");
 
   // 卡片露出来的那一次渲染里数字还没填进去（effect 在渲染之后才跑）：按钮要取下一次渲染的。
   labelled(page.look().tree, "开始点名").props.onPress();
@@ -86,6 +87,8 @@ test("第一次识别：找完人问人数、点名，步骤条一直停在「�
     const naming = note(await nameOnce(page, index));
     assert.equal(naming.step, "analysis", `naming ${index + 1} is part of step 2`);
     assert.equal(naming.body, "VideoStep", "the naming panel is shown on the video component");
+    // 第 1 次是自动编好的，自己一个都没点：走了什么都不丢，不问。自己点过的那一次会丢，要问。
+    if (index < 2) assert.equal(page.h.load("src/state/analysisBusy.ts").isAnalysisBusy(), index > 0, `naming ${index + 1}: leaving asks only when marks would be lost`);
   }
   // 点完名直接出结果：第一次识别的结果就是作品，页面到「检查」。
   const done = note(await page.until((now) => page.h.state.choreography.formations.length > 0 && now, "the result"));
@@ -94,6 +97,58 @@ test("第一次识别：找完人问人数、点名，步骤条一直停在「�
   page.look();
   assert.equal(page.h.load("src/state/analysisBusy.ts").isAnalysisBusy(), false, "with the result there, nothing is in progress");
   assert.equal(steps.includes("video"), false, `steps only move forward: ${steps.join(" → ")}`);
+});
+
+// 主人 2026-12-25「点名随点随存」（盲审第七轮 1.4）：真实的页面、识别 hook 和 reducer 连起来走一遍。
+test("点完一次点名就离开：不问；回到视频页写「接着点名」，点了从第 2 次点起，人数不再问", async () => {
+  const native = fakeDetectionNative();
+  const page = openProject(native);
+  page.look().video.props.onStartAnalysis();
+  await page.until((now) => labelled(now.tree, "开始点名"), "the dancer-count sheet");
+  labelled(page.look().tree, "开始点名").props.onPress();
+  await nameOnce(page, 0);
+  await page.until((now) => now.video?.props.anchorNaming?.anchorIndex === 1, "naming 2");
+  assert.equal(page.h.load("src/state/analysisBusy.ts").isAnalysisBusy(), false, "round 1 is saved and nothing is marked in round 2");
+
+  // 点了一个人再取消：说清前面的留着、这一次的不留。
+  page.look().video.props.onPlaceNaming({ x: LANES[0] / 1920, y: 500 / 1080 });
+  await page.look().video.props.onUndoNaming();
+  page.look();
+  assert.equal(page.h.load("src/state/analysisBusy.ts").isAnalysisBusy(), false, "undone again");
+  page.look().video.props.onPlaceNaming({ x: LANES[0] / 1920, y: 500 / 1080 });
+  const cancelling = page.look().video.props.onCancelTargets();
+  assert.equal(page.h.alerts.at(-1)[1], "前面点完的 1 次会留着，回到视频页可以接着点；这一次点的不留。");
+  page.h.alerts.at(-1)[2].find((button) => button.text === "放弃点名").onPress();
+  await cancelling;
+
+  const back = await page.until((now) => now.video && !now.video.props.anchorNaming && now, "the video page");
+  assert.deepEqual(back.video.props.savedNaming, { rounds: 1, people: LANES.length, finished: false });
+
+  // 「重新点名」先问；反悔了，点过的还在。
+  back.video.props.onRestartNaming();
+  assert.equal(page.h.alerts.at(-1)[0], "从头点名？");
+  assert.match(page.h.alerts.at(-1)[1], /上次点完的 1 次会丢掉/);
+  page.h.alerts.at(-1)[2].find((button) => button.text === "先留着").onPress();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(page.h.state.unfinishedNaming.clicks.length, 1);
+
+  const asked = page.h.alerts.length;
+  page.look().video.props.onStartAnalysis();
+  await page.until((now) => now.video?.props.anchorNaming?.anchorIndex === 1, "naming 2 again");
+  assert.equal(page.h.alerts.length, asked, "the button said it: nothing more to answer");
+  assert.equal(labelled(page.look().tree, "开始点名"), null, "the count is not asked again");
+  assert.equal(native.detectCalls, 1, "and nobody waits for the search again");
+
+  // 这一次什么都没点：取消就回去，不问。
+  await page.look().video.props.onCancelTargets();
+  await page.until((now) => now.video && !now.video.props.anchorNaming, "back on the video page");
+  assert.equal(page.h.alerts.length, asked);
+
+  // 真的从头来：从人数问起。
+  page.look().video.props.onRestartNaming();
+  page.h.alerts.at(-1)[2].find((button) => button.text === "重新点名").onPress();
+  await page.until((now) => labelled(now.tree, "开始点名"), "the count again");
+  assert.equal(page.h.state.unfinishedNaming ?? null, null);
 });
 
 test("每一次渲染都看：从点「开始识别」到出结果，步骤条没有一刻回到「视频」", async () => {
@@ -148,7 +203,7 @@ test("在「几位舞者？」上点取消只收起卡片，仍在第 2 步；�
   assert.equal(labelled(after.tree, "开始点名"), null);
 });
 
-test("第一次识别时从人数卡去标地面：借视频页标，步骤条仍是「识别」，标完卡片回来", async () => {
+test("第一次识别时从人数卡去标地面：借视频页标，步骤条仍是「识别」，自己点了回去卡片才回来", async () => {
   const page = openProject(fakeDetectionNative());
   page.look().video.props.onStartAnalysis();
   const asking = await page.until((now) => labelled(now.tree, "标一下舞台地面") && now, "the floor entry in the sheet");
@@ -156,8 +211,15 @@ test("第一次识别时从人数卡去标地面：借视频页标，步骤条�
   const marking = page.look();
   assert.deepEqual([marking.step, marking.body], ["analysis", "VideoStep"]);
   assert.equal(marking.video.props.calibrationMode, true);
+  assert.ok(marking.video.props.floorOnly, "the borrowed page is told it only marks the floor");
   assert.equal(labelled(marking.tree, "开始点名"), null, "the sheet steps aside while marking");
+  // 标地面这个状态关掉（第 4 个角点完也是这样关的）页面先不走：留在这页看一眼标成什么样（盲审第四轮：
+  // 点完第 4 个角立刻跳回人数卡，没看到标的框）。点「标好了」或「不标了」才回人数卡。
   marking.video.props.onToggleCalibration();
+  const looking = page.look();
+  assert.deepEqual([looking.step, looking.body], ["analysis", "VideoStep"]);
+  assert.equal(labelled(looking.tree, "开始点名"), null, "still on the floor page");
+  looking.video.props.floorOnly.onCancel();
   const back = page.look();
   assert.deepEqual([back.step, back.body], ["analysis", "AnalysisStep"]);
   assert.ok(labelled(back.tree, "开始点名"), "the sheet is back");
@@ -168,15 +230,17 @@ test("已有队形的项目重新识别：找完人问人数时不跳到检查�
   const base = harness().state;
   const state = { ...base, videoStatus: "loaded", videoInfo: VIDEO, choreography: { ...base.choreography, formations: [{
     formationId: "manual-1", name: "Manual", videoTime: 2, dancers: [{ id: 1, name: "One", x: 20, y: 80 }],
-    isAIGenerated: false, isManuallyEdited: true,
+    isAIGenerated: true, isManuallyEdited: true,
   }] } };
   const page = openProject(fakeDetectionNative(), state);
   const review = page.look();
-  assert.deepEqual([review.step, review.body], ["review", "ReviewStep"]);
+  // 检查页上不显示三步进度（2026-12-23 走查：手机上这一行让给视频和队形图），所以这里读不到步骤。
+  assert.deepEqual([review.step, review.body], [null, "ReviewStep"]);
   find(review.tree, (node) => node.type === "ReviewStep").props.onPrepareVideo();
   const prepare = page.look();
   assert.equal(prepare.body, "VideoStep");
-  assert.equal(prepare.step, "review", "a project that already has formations is not shown as if it were at step 1");
+  // 亮「1 视频」像一个新项目（盲审 2.8），亮「3 检查」又和「准备舞蹈视频」这一页对不上（第七轮 3.35）：开始识别了才显示。
+  assert.equal(prepare.step, null, "a recognised project is shown neither at step 1 nor at step 3 on the video page");
   prepare.video.props.onStartAnalysis();
   const asking = await page.until((now) => labelled(now.tree, "开始点名") && now, "the dancer-count sheet");
   assert.deepEqual([asking.step, asking.body], ["analysis", "AnalysisStep"], "not the review page with a sheet on top");
@@ -184,7 +248,7 @@ test("已有队形的项目重新识别：找完人问人数时不跳到检查�
   labelled(asking.tree, "取消").props.onPress();
   assert.deepEqual([page.look().step, page.look().body], ["analysis", "AnalysisStep"], "closing the sheet keeps the recognition waiting");
   const after = await abandonRecognition(page);
-  assert.deepEqual([after.step, after.body], ["review", "ReviewStep"], "abandoning goes back to the formations that were there");
+  assert.deepEqual([after.step, after.body], [null, "ReviewStep"], "abandoning goes back to the formations that were there");
   assert.equal(page.h.state.choreography.formations[0].formationId, "manual-1");
 });
 

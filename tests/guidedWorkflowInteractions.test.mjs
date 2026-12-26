@@ -115,8 +115,10 @@ test("a hand-made project with no video is not asked to import or re-link one, a
   const lostTree = lost.render(lostStep, { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
     onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {} });
   assert.ok(find(lostTree, (node) => node.props?.accessibilityLabel === "重新选视频"));
+  // 2026-12-23：三步进度只在走「视频 → 识别」那段路时出现。到了检查页这条路已经走完（识别完先到编排谱，检查是从那里自己点进来的），
+  // 不再占一行；手机上这一行的高度留给视频和队形图。
   const lostPage = harness({ ...manualProject(), videoStatus: "error", videoMetadata: { duration: 30, format: "mp4" } });
-  assert.ok(find(lostPage.render(lostPage.load("src/screens/GuidedProjectEditor.tsx").default), (node) => node.type === "WorkflowProgress"));
+  assert.equal(find(lostPage.render(lostPage.load("src/screens/GuidedProjectEditor.tsx").default), (node) => node.type === "WorkflowProgress"), null);
 });
 
 test("reopened manual project opens its existing formation without a video", () => {
@@ -136,8 +138,29 @@ test("a work created from the home page opens its formation once the guided page
   const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
   h.render(screen);
   h.render(screen);
-  assert.deepEqual(h.routes, [{ pathname: "/formation/[formationId]", params: { formationId: "manual-1" } }]);
+  // entry=auto：这样进的编辑页，返回回作品库（主人 2026-12-25 定：返回回到来的那一页；这一页用户没见过）。
+  assert.deepEqual(h.routes, [{ pathname: "/formation/[formationId]", params: { formationId: "manual-1", entry: "auto" } }]);
   assert.equal(h.state.selectedFormationId, "manual-1");
+});
+
+// 2026-12-24 盲审第二轮：打开示例会先闪一下检查页（「队形已经准备好」），再进改队形页。
+test("the guided page draws nothing of its own while it only hands over, and has its content ready once covered", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = harness(manualProject());
+  h.load("src/state/pendingFormationOpen.ts").setPendingFormationOpen("manual-1");
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  const first = h.render(screen);
+  assert.equal(first.props.testID, "guided-passing-through", "the first frame is an empty page in the app's background");
+  assert.ok(!find(first, (node) => node.type === "ReviewStep"), "the checking page is not flashed");
+  assert.equal(h.routes.length, 1, "the formation page is pushed straight away");
+  assert.equal(h.render(screen).props.testID, "guided-passing-through", "and stays empty while that page slides over it");
+  t.mock.timers.tick(500);
+  assert.ok(find(h.render(screen), (node) => node.type === "ReviewStep"), "underneath, the checking page is drawn for the way back");
+
+  // 没有要接着打开的页：第一帧就是自己的内容。
+  const plain = harness(manualProject());
+  const plainScreen = plain.load("src/screens/GuidedProjectEditor.tsx").default;
+  assert.ok(find(plain.render(plainScreen), (node) => node.type === "ReviewStep"));
 });
 
 // 2026-12-23 盲审：手工项目（没有视频）在检查页点「加队形」，被拦在「请先把视频拖到别的时刻」，加不了第二个队形。
@@ -161,7 +184,7 @@ test("opening, creating and leaving formations pause before navigation", async (
     const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
     const tree = h.render(screen);
     if (action === "home") await find(tree, (node) => node.props?.accessibilityLabel === "返回首页").props.onPress();
-    else find(tree, (node) => node.type === "ReviewStep").props[action]("manual-1");
+    else find(tree, (node) => node.type === "ReviewStep").props[action](action === "onCreateFormation" ? undefined : "manual-1");
     assert.deepEqual(h.navigationPlayback, [false], action);
     assert.equal(h.editor.isPlaying, false);
     if (action === "onCreateFormation") assert.equal(h.state.choreography.formations.at(-1).videoTime, 13);
@@ -879,6 +902,28 @@ test("marking the floor is an optional one-line entry, never a card in front of 
   assert.doesNotMatch(renderedText(tree), /校准/);
 });
 
+test("the naming status line never says all done while two numbers sit on the same dancer", () => {
+  // 2026-12-24 盲审第四轮 1.2：状态行写「已标 6/6 · 都点好了，点“下一个时刻”继续」，下面紧跟着两行「点在了同一个人身上」，
+  // 底部按钮是灰的「有 2 处要重点」。三处说的要是同一件事。
+  const h = harness(manualProject());
+  const step = h.load("src/components/workflow/VideoStep.tsx").default;
+  const both = [{ x: .15, y: .5 }, { x: .15, y: .5 }];
+  const clash = videoStepProps({ anchorNaming: { ...namingProps(both), activeDancer: null, explicit: false,
+    problems: ["和 2 号点在了同一个人身上", "和 1 号点在了同一个人身上"] } });
+  let tree = h.render(step, clash.props);
+  assert.doesNotMatch(renderedText(tree), /都点好了/);
+  assert.match(renderedText(tree), /有 2 处要重点：先点上面带「!」的编号，再在画面上点对的人/);
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "下一个时刻").props.disabled, true);
+  assert.match(renderedText(find(tree, (n) => n.props?.accessibilityLabel === "下一个时刻")), /有 2 处要重点/, "the button gives the same reason");
+
+  // 选了要重点的编号：说现在重点几号。
+  tree = h.render(step, videoStepProps({ anchorNaming: { ...clash.props.anchorNaming, activeDancer: 2, explicit: true } }).props);
+  assert.match(renderedText(tree), /现在重点\s*2\s*号/);
+  // 没有问题时还是原来那句。
+  tree = h.render(step, videoStepProps({ anchorNaming: { ...namingProps([{ x: .15, y: .5 }, { x: .6, y: .5 }]), activeDancer: null, explicit: false } }).props);
+  assert.match(renderedText(tree), /都点好了，点“下一个时刻”继续/);
+});
+
 test("naming panel turns a tap on the frame into a normalised point and gates the buttons", () => {
   const h = harness(manualProject());
   const step = h.load("src/components/workflow/VideoStep.tsx").default;
@@ -893,12 +938,15 @@ test("naming panel turns a tap on the frame into a normalised point and gates th
   find(tree, (n) => n.props?.accessibilityLabel === "看全景")?.props.onPress();
   tree = h.render(step, props);
   const target = find(tree, (n) => n.props?.accessibilityLabel === "在 0:05 的画面上点 1 号舞者");
-  for (const locationX of [100, 500]) {
-    const touch = { nativeEvent: { locationX, locationY: 45, pageX: locationX, pageY: 45, touches: [{ pageX: locationX, pageY: 45 }] } };
+  // 60：点在人框里；300：离谁都远，不算（2026-12-23，以前照样落一个编号）；500：画框外面。
+  for (const locationX of [60, 300, 500]) {
+    const touch = { nativeEvent: { locationX, locationY: 90, pageX: locationX, pageY: 90, touches: [{ pageX: locationX, pageY: 90 }] } };
     target.props.onPanResponderGrant(touch);
     target.props.onPanResponderRelease(touch);
   }
-  assert.deepEqual(calls, [["point", { x: 0.25, y: 0.2 }]], "a tap outside the frame is ignored");
+  assert.equal(calls.length, 1, "only the tap on a dancer is recorded");
+  assert.equal(calls[0][0], "point");
+  assert.ok(Math.abs(calls[0][1].x - 0.15) < 1e-9 && Math.abs(calls[0][1].y - 0.4) < 1e-9);
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "下一个时刻").props.disabled, true);
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "撤销上一位舞者").props.disabled, true);
   find(tree, (n) => n.props?.accessibilityLabel === "1 号这个时刻看不见").props.onPress();
@@ -925,7 +973,48 @@ test("naming panel turns a tap on the frame into a normalised point and gates th
   assert.deepEqual(full.calls, [["confirm"], ["cancel"]]);
 });
 
+// 盲审第十轮 1.10：第 2、3 次点名的页面上没有「上一个时刻」，点了下一步才想起刚才点错了，只能取消整个点名。
+test("from the second moment on, the bottom bar can go back to the previous one, even with this page half marked", () => {
+  const h = harness(manualProject());
+  const step = h.load("src/components/workflow/VideoStep.tsx").default;
+  const went = [];
+  const draw = (naming, extra = {}) => h.render(step, videoStepProps({ anchorNaming: { ...namingProps([{ x: .15, y: .5 }, undefined]), ...naming }, onPreviousNaming: () => went.push(true), ...extra }).props);
+  const button = (tree) => find(tree, (n) => n.props?.accessibilityLabel === "上一个时刻" && n.props.onPress);
+  assert.equal(button(draw({ anchorIndex: 0 })), null, "nothing before the first moment");
+  const second = draw({ anchorIndex: 1 });
+  assert.equal(button(second).props.disabled ?? false, false);
+  button(second).props.onPress();
+  assert.deepEqual(went, [true]);
+  assert.ok(find(second, (n) => n.props?.accessibilityLabel === "取消点名"));
+  assert.ok(find(second, (n) => n.props?.accessibilityLabel === "下一个时刻"));
+  // 回到第一次：后面点过的会跟着换号，说一声。
+  assert.match(renderedText(draw({ anchorIndex: 0, leadsLater: true })), /在这里换了谁的编号，后面点过的几次跟着换。/);
+  assert.doesNotMatch(renderedText(draw({ anchorIndex: 0 })), /后面点过的几次/);
+});
+
 // 2026-12-04：点名后的预检卡取消了（不再拦），只剩「视频太短」这一张。
+// 盲审第十轮 4.12：点名页只写编号，起过的名字一个都看不到。补点名时编号不变，名字跟着写；重新点一遍时编号从头编，只列出原来几号是谁供对照。
+test("the naming page shows the names the user gave: on the pictures when adding a naming, as a list when naming from scratch", () => {
+  const h = harness(manualProject());
+  const panel = h.load("src/components/workflow/AnchorNamingPanel.tsx").default;
+  const names = new Map([[2, "小雨"], [1, "大伟"]]);
+  const reference = { imageUri: "file:///frame.jpg", imageSize: { width: 1280, height: 720 },
+    boxes: [{ x1: .1, y1: .2, x2: .2, y2: .8 }, { x1: .5, y1: .2, x2: .6, y2: .8 }], points: [{ x: .15, y: .5 }, { x: .55, y: .5 }] };
+  const { props } = videoStepProps({});
+  const draw = (naming, extra = {}) => h.render(panel, { ...props, onPoint() {}, onUndo() {}, onSkip() {}, onConfirm() {}, onCancel() {}, naming: { ...namingProps(), ...naming }, names, ...extra });
+  const former = (tree) => find(tree, (n) => n.props?.testID === "naming-former-names");
+  const first = draw({ anchorIndex: 0 });
+  assert.equal(renderedText(former(first)), "原来的编号：1 大伟、2 小雨");
+  assert.equal(former(draw({ anchorIndex: 0 }, { names: new Map() })), null, "nobody named: no line");
+  assert.equal(former(draw({ anchorIndex: 1, reference })), null, "said once, at the start");
+  // 重新点的第 2 次：那张小图是「新的 2 号」，不能写上旧 2 号的名字。
+  assert.doesNotMatch(renderedText(draw({ anchorIndex: 1, reference })), /小雨/);
+  const repair = draw({ anchorIndex: 0, anchorCount: 1, repair: true, reference });
+  assert.equal(former(repair), null);
+  const crop = find(repair, (n) => /^2 号第一次的样子/.test(n.props?.accessibilityLabel ?? ""));
+  assert.match(renderedText(crop), /2[\s\S]*小雨/);
+});
+
 test("the short-video card routes each button", () => {
   const h = harness(manualProject());
   const stepModule = h.load("src/components/workflow/VideoStep.tsx");
@@ -940,11 +1029,13 @@ test("the short-video card routes each button", () => {
   assert.match(text(tree), /视频太短/);
   find(tree, (n) => n.props?.accessibilityLabel === "换一段视频").props.onPress();
   find(tree, (n) => n.props?.accessibilityLabel === "仍要识别").props.onPress();
-  find(tree, (n) => n.props?.accessibilityLabel === "我自己摆队形").props.onPress();
+  // 这个作品里已经有队形：点下去是打开它，按钮也这样叫（盲审第十轮 4.24）。
+  find(tree, (n) => n.props?.accessibilityLabel === "改队形").props.onPress();
   assert.deepEqual(short.calls, [["answer", false], ["relink"], ["answer", true], ["answer", false], ["manual"]]);
   assert.equal(h.alerts.length, 0, "nothing has been named yet, so leaving needs no confirmation");
 
   const copy = stepModule.describeIdentityNotice({ kind: "short-video", durationSeconds: 5 });
+  assert.equal(copy.declineLabel, "我自己摆队形", "nothing to open yet");
   for (const banned of ["自动识别", "精准", "%"]) {
     assert.equal(`${copy.title}${copy.text}`.includes(banned), false, `copy must not promise "${banned}"`);
   }
@@ -954,7 +1045,7 @@ test("correction bar swaps two chosen numbers from the paused time", () => {
   const h = harness(manualProject(), { editor: { currentTime: 12.34 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
   const swaps = [];
-  const props = { expectedPeople: 4, correctionCount: 0, onSwap: (...args) => { swaps.push(args); return true; } };
+  const props = { expectedPeople: 4, onSwap: (...args) => { swaps.push(args); return true; } };
   let tree = h.render(bar, props);
   const action = () => find(tree, (n) => n.props?.accessibilityLabel?.includes?.("对调"));
   assert.equal(action().props.disabled, true);
@@ -975,7 +1066,7 @@ test("the swap button shows where the swap stops, and the swap can be extended t
   const h = harness(manualProject(), { editor: { currentTime: 12.34 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
   const swaps = [];
-  const props = { expectedPeople: 4, correctionCount: 0, onSwap: (...args) => { swaps.push(args); return true; },
+  const props = { expectedPeople: 4, onSwap: (...args) => { swaps.push(args); return true; },
     endFor: (time, a, b) => (a === 2 && b === 3 ? { time: 20, kind: "crowding" } : null) };
   let tree = h.render(bar, props);
   find(tree, (n) => n.props?.accessibilityLabel === "选择 2 号").props.onPress();
@@ -994,15 +1085,30 @@ test("the swap button shows where the swap stops, and the swap can be extended t
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾"), null);
   const first = { ...props, lastSwap: { applied: true, keptManual: 0 } };
   tree = h.render(bar, first);
-  assert.match(renderedText(tree), /已对调 0:12 到 0:20 的 2 号和 3 号/);
+  assert.match(renderedText(tree), /已对调 2 ↔ 3，0:12–0:20。/);
   assert.match(renderedText(tree), /0:20 他俩又挤到一起，后面请另看。/);
   find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾").props.onPress();
   assert.deepEqual(swaps.at(-1), [20, 2, 3], "extending swaps again from the end point, with no end");
   tree = h.render(bar, first);
-  assert.doesNotMatch(renderedText(tree), /已对调|延到结尾/, "the first result does not stand in for the extension");
+  assert.doesNotMatch(renderedText(tree), /已对调|已延到结尾/, "the first result does not stand in for the extension");
   tree = h.render(bar, { ...props, lastSwap: { applied: true, keptManual: 0 } });
-  assert.match(renderedText(tree), /已把 2 号和 3 号的对调延到结尾/);
+  assert.match(renderedText(tree), /2 ↔ 3 的对调已延到结尾/);
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾"), null);
+});
+
+// 盲审第五轮 1.10 / 4.20：「已撤销上一次修改。」翻到别的队形、确认了几个队形以后还一直挂着。
+test("what the last undo said goes away once the page moves to another formation or a formation is confirmed", () => {
+  const h = harness(manualProject(), { editor: { currentTime: 12 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const props = { expectedPeople: 4, onSwap: () => true, onUndo: () => true, canUndo: true, resetKey: "f5:0" };
+  const view = (extra = {}) => { h.render(bar, { ...props, ...extra }); return h.render(bar, { ...props, ...extra }); };
+  find(view(), (n) => n.props?.accessibilityLabel === "撤销上一次对调或补点名").props.onPress();
+  assert.match(renderedText(view()), /已撤销上一次修改。/);
+  assert.match(renderedText(view()), /已撤销上一次修改。/, "it stays while nothing else happens");
+  assert.doesNotMatch(renderedText(view({ resetKey: "f6:0" })), /已撤销上一次修改。/, "another formation: gone");
+  find(view({ resetKey: "f6:0" }), (n) => n.props?.accessibilityLabel === "撤销上一次对调或补点名").props.onPress();
+  assert.match(renderedText(view({ resetKey: "f6:0" })), /已撤销上一次修改。/);
+  assert.doesNotMatch(renderedText(view({ resetKey: "f6:1" })), /已撤销上一次修改。/, "the last formation was confirmed in place: gone too");
 });
 
 // 盲审第七轮 1.2：停在队形中间对调，从停着的那一刻切开。给了 startFor 就从它说的那一刻换起，按钮、结果和真正换的是同一段。
@@ -1010,7 +1116,7 @@ test("the swap starts where startFor says, not at the paused moment, and the but
   const h = harness(manualProject(), { editor: { currentTime: 22.4 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
   const swaps = [];
-  const props = { expectedPeople: 4, correctionCount: 0, onSwap: (...args) => { swaps.push(args); return true; },
+  const props = { expectedPeople: 4, onSwap: (...args) => { swaps.push(args); return true; },
     startFor: () => 20, endFor: () => ({ time: 27.4, kind: "naming" }) };
   let tree = h.render(bar, props);
   find(tree, (n) => n.props?.accessibilityLabel === "选择 3 号").props.onPress();
@@ -1022,7 +1128,7 @@ test("the swap starts where startFor says, not at the paused moment, and the but
   action.props.onPress();
   assert.deepEqual(swaps, [[20, 3, 4, 27.4]]);
   tree = h.render(bar, { ...props, lastSwap: { applied: true, keptManual: 0 } });
-  assert.match(renderedText(tree), /已对调 0:20 到 0:27 的 3 号和 4 号/);
+  assert.match(renderedText(tree), /已对调 3 ↔ 4，0:20–0:27。/);
 });
 
 // 独立复查 2026-12-23：对调点下去就写「已对调」，可它是后台算的；没换成（算的时候作品变了、出错）时也照写。
@@ -1030,7 +1136,7 @@ test("a swap that did not go through is not reported as done", () => {
   const h = harness(manualProject(), { editor: { currentTime: 12.34 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
   const earlier = { applied: true, keptManual: 0 };
-  const props = { expectedPeople: 4, correctionCount: 1, onSwap: () => true, lastSwap: earlier,
+  const props = { expectedPeople: 4, onSwap: () => true, lastSwap: earlier,
     endFor: () => ({ time: 20, kind: "naming" }) };
   let tree = h.render(bar, props);
   find(tree, (n) => n.props?.accessibilityLabel === "选择 2 号").props.onPress();
@@ -1039,19 +1145,19 @@ test("a swap that did not go through is not reported as done", () => {
   tree = h.render(bar, props);
   find(tree, (n) => n.props?.accessibilityLabel === "从 12.3 秒到 20.0 秒对调 2 号和 3 号").props.onPress();
   tree = h.render(bar, props);
-  assert.doesNotMatch(renderedText(tree), /已对调 0:12/, "the result of an earlier swap is not this one's");
+  assert.doesNotMatch(renderedText(tree), /已对调 2/, "the result of an earlier swap is not this one's");
   // 还在算的时候又点了一个人：结果到了照样要说。
   find(tree, (n) => n.props?.accessibilityLabel === "选择 1 号").props.onPress();
   tree = h.render(bar, { ...props, lastSwap: { applied: false, keptManual: 0 } });
   assert.match(renderedText(tree), /对调没有生效，编号没有变。/);
-  assert.doesNotMatch(renderedText(tree), /已对调 0:12/);
+  assert.doesNotMatch(renderedText(tree), /已对调 2/);
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾"), null, "nothing to extend");
 });
 
 test("a swap that cannot start says so at once", () => {
   const h = harness(manualProject(), { editor: { currentTime: 12.34 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
-  const props = { expectedPeople: 4, correctionCount: 0, onSwap: () => false };
+  const props = { expectedPeople: 4, onSwap: () => false };
   let tree = h.render(bar, props);
   find(tree, (n) => n.props?.accessibilityLabel === "选择 2 号").props.onPress();
   tree = h.render(bar, props);
@@ -1067,7 +1173,7 @@ test("doubtful dancers who bunched up get the reason, with a tappable time that 
   const h = harness(manualProject(), { editor: { currentTime: 30 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
   const seeks = [];
-  const props = { expectedPeople: 4, correctionCount: 0, onSwap: () => true, doubtful: [2, 4],
+  const props = { expectedPeople: 4, onSwap: () => true, doubtful: [2, 4],
     doubtEvents: [{ time: 12, dancers: [2, 4] }], onSeek: (time) => seeks.push(time) };
   const tree = h.render(bar, props);
   assert.match(renderedText(tree), /2、4 号在\s*0:12\s*挤到一起过，之后编号可能串了/);
@@ -1080,7 +1186,7 @@ test("doubtful dancers who bunched up get the reason, with a tappable time that 
 test("after manual edits the correction bar says the video numbers changed and how many edited formations were kept", () => {
   const h = harness(manualProject(), { editor: { currentTime: 63 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
-  const props = { expectedPeople: 4, correctionCount: 0, onSwap: () => true };
+  const props = { expectedPeople: 4, onSwap: () => true };
   let tree = h.render(bar, props);
   find(tree, (n) => n.props?.accessibilityLabel === "选择 1 号").props.onPress();
   tree = h.render(bar, props);
@@ -1090,10 +1196,10 @@ test("after manual edits the correction bar says the video numbers changed and h
   assert.doesNotMatch(renderedText(tree), /只交换这一刻起已有队形/);
   find(tree, (n) => n.props?.accessibilityLabel?.includes?.("从 63.0 秒到结尾对调")).props.onPress();
   tree = h.render(bar, props);
-  assert.doesNotMatch(renderedText(tree), /已从 1:03 起对调/, "not before it has been worked out");
+  assert.doesNotMatch(renderedText(tree), /已对调/, "not before it has been worked out");
   // 几个手动改过的队形没动，要等算完才知道（以前点下去就读，读到的总是 0）。
   tree = h.render(bar, { ...props, lastSwap: { applied: true, keptManual: 2 } });
-  assert.match(renderedText(tree), /已从 1:03 起对调 1 号和 2 号，视频编号和到结尾的队形已更新；手动改过的 2 个队形没动，已标待确认。/);
+  assert.match(renderedText(tree), /已对调 1 ↔ 2，1:03 到结尾。视频编号和这段的队形已更新。手动改过的 2 个队形没动，已标待确认。/);
   assert.doesNotMatch(renderedText(tree), /只交换了已有队形里两人的站位/);
 });
 
@@ -1102,8 +1208,8 @@ test("with nobody picked the correction bar offers tapping everyone here, and sh
   const h = harness(manualProject(), { editor: { currentTime: 64 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
   const asked = [];
-  const props = { expectedPeople: 4, correctionCount: 0, onSwap: () => true,
-    onAddNaming: async (time) => { asked.push(time); return "已按补点重新认人，前后的编号和队形都更新了。"; } };
+  const props = { expectedPeople: 4, onSwap: () => true,
+    onAddNaming: async (time) => { asked.push(time); return { text: "已按补点重新认人，前后的编号和队形都更新了。", done: true }; } };
   let tree = h.render(bar, props);
   assert.match(renderedText(tree), /编号不对？停在出错处，点两人对调或补点名/);
   find(tree, (n) => n.props?.accessibilityLabel === "此处补点名").props.onPress();
@@ -1137,21 +1243,25 @@ test("a failed change of dancer count after confirming goes back to the number f
   assert.match(renderedText(tree), /没有找到能看清 6 个人的画面/);
 });
 
-// 审查 41-1a 建议 3：找完人、等填人数时离开，找人的结果（只在内存里）就白做了：这一步也算识别进行中。
-// 2026-12-24：「识别进行中」改看作品里记着的请求号（识别 hook 从开始到结束一直留着它，等人数时也在；
-// 真 hook 的这一段见 recognitionStepFlow.test.mjs），不再由页面按「在不在等人数」单独判断。
-test("waiting for the dancer count counts as recognition in progress", () => {
+// 审查 41-1a 建议 3 当时定的是：找完人、等填人数时离开也要先问，因为找人的结果只在内存里，离开就白做了。
+// 2026-12-25 起找人的结果跟着作品存下来（主人：识别一做完就存项目），第一次识别停在这里离开什么都不丢，不再问。
+// 留不住的两种照旧要问：已经有结果的作品重新识别（重开后不读回这一份），和点过编号以后。
+test("waiting for the dancer count asks before leaving only when the people found would be lost", () => {
   const request = { initial: 5, max: 15, submit() {}, cancel() {} };
-  const h = harness({ ...manualProject(), activeAnalysisRequestId: "run-1" }, { analysis: { status: "idle", peopleRequest: request } });
-  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
-  h.render(screen);
-  h.render(screen);
-  assert.equal(h.load("src/state/analysisBusy.ts").isAnalysisBusy(), true);
-  const idle = harness(manualProject(), { analysis: { status: "idle", peopleRequest: null } });
-  const idleScreen = idle.load("src/screens/GuidedProjectEditor.tsx").default;
-  idle.render(idleScreen);
-  idle.render(idleScreen);
-  assert.equal(idle.load("src/state/analysisBusy.ts").isAnalysisBusy(), false);
+  const busy = (extra, analysis) => {
+    const h = harness({ ...manualProject(), ...extra }, { analysis: { status: "idle", peopleRequest: null, ...analysis } });
+    const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+    h.render(screen);
+    h.render(screen);
+    return h.load("src/state/analysisBusy.ts").isAnalysisBusy();
+  };
+  const running = { activeAnalysisRequestId: "run-1" };
+  const earlier = { engine: "coreml", platform: "ios", model: "m", sampleFps: 2, expectedPeople: 1, processedAt: "2026-12-24T00:00:00Z", applicationStatus: "applied",
+    targetPoints: [], targetCoverage: { totalFrameCount: 1, usableFrameCount: 1 }, frames: [], segments: [], formations: [], formationTransitions: [] };
+  assert.equal(busy(running, { peopleRequest: request, hasDetectionCache: true }), false, "first recognition: the people found are saved with the work");
+  assert.equal(busy({ ...running, autoAnalysis: earlier }, { peopleRequest: request, hasDetectionCache: true }), true, "recognising again: this scan would be lost");
+  assert.equal(busy(running, { status: "running", stage: "identifying", hasDetectionCache: true }), true, "numbers were marked");
+  assert.equal(busy({}, {}), false, "nothing going on");
 });
 
 // 审查 41-1a 建议 4：从人数卡片去标地面再回来（同一次请求收起又露出），改过的人数不能变回默认值；新的一次请求才重填。
@@ -1173,6 +1283,25 @@ test("the dancer count you typed survives hiding the sheet for the same request,
   h.render(sheet, next);
   tree = h.render(sheet, next);
   assert.equal(field(tree).props.value, "5", "a new request starts from its own suggestion");
+});
+
+// 盲审第十轮 1.9：人数超过建议时说一声，不拦着。
+test("more dancers than recommended gets a word about it, and nothing is blocked", () => {
+  const h = harness(manualProject());
+  const sheet = h.load("src/components/workflow/ExpectedPeopleSheet.tsx").default;
+  const submitted = [];
+  const props = { visible: true, mode: "start", initial: 5, max: 15, requestKey: {}, onSubmit: (people) => submitted.push(people), onCancel() {} };
+  const draw = () => { h.render(sheet, props); return h.render(sheet, props); };
+  const advice = () => find(draw(), (n) => n.props?.testID === "people-advice");
+  assert.equal(renderedText(advice()), "5 人以内认得最准。");
+  const minHeight = [advice().props.style].flat(Infinity).reduce((merged, part) => ({ ...merged, ...part }), {}).minHeight;
+  assert.ok(minHeight >= 34, "room for two lines is always kept: + does not slide from under the finger");
+  find(draw(), (n) => n.props?.accessibilityLabel === "增加一人").props.onPress();
+  assert.match(renderedText(advice()), /^6 人也能识别，只是人越多越容易认错/);
+  const start = find(draw(), (n) => n.props?.accessibilityLabel === "开始点名");
+  assert.ok(!start.props.disabled);
+  start.props.onPress();
+  assert.deepEqual(submitted, [6]);
 });
 
 // 审查 C-11：一个队形都没切出来时，复核页仍给播放条和「存此刻」，不显示"上次识别未完成"。
@@ -1305,6 +1434,9 @@ test("every formation has an edit entry; editing a preview formation adopts the 
   review().props.onOpenSync("overview");
   assert.deepEqual(h.routes.at(-1), { pathname: "/formation-sync", params: { tab: "overview" } });
   assert.equal(h.navigationPlayback.at(-1), false, "playback is paused before leaving the page");
+  // 手工作品的「播放队形」：告诉那一页到了就播。
+  review().props.onOpenSync("sync", { play: true });
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation-sync", params: { tab: "sync", play: "1" } });
 });
 
 test("the review page offers sync playback, the overview and an edit button for the selected formation", () => {
@@ -1316,7 +1448,8 @@ test("the review page offers sync playback, the overview and an edit button for 
     onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {},
     onOpenSync: (tab) => calls.push(["sync", tab]), onEditFormation: (id) => calls.push(["edit", id]),
   });
-  find(tree, (n) => n.props?.accessibilityLabel === "跟视频看").props.onPress();
+  // 手工作品没有视频：去编排谱的入口是底部的「播放队形」，不叫「跟视频看」（见下面那条测试）。
+  find(tree, (n) => n.props?.accessibilityLabel === "去编排谱播放队形").props.onPress();
   find(tree, (n) => n.props?.accessibilityLabel === "一览").props.onPress();
   find(tree, (n) => n.props?.accessibilityLabel === "编辑这个队形").props.onPress();
   assert.deepEqual(calls, [["sync", "sync"], ["sync", "overview"], ["edit", "manual-1"]]);
@@ -1336,6 +1469,54 @@ function previewWith(ids) {
     formationTransitions: ids.slice(1).map((id, index) => ({ transitionId: `t-${index}`, fromFormationId: ids[index], toFormationId: id, startTime: 8 + index * 10, endTime: 13 + index * 10, needsReview: true })),
   };
 }
+
+test("deleting the formation the review page is on keeps title, stage and video on one formation, and undo comes back to it", () => {
+  // 2026-12-24 盲审第四轮 3.1：在编辑页改过队形 3，回检查页把它删掉，标题和队形图跳到最后一个「6/6 · 队形 6」，
+  // 视频和时间条却停在 0:08。原因：删掉的正好是作品里「选中的队形」时，reducer 把选中换成最后一个，检查页把它当成
+  // 「用户在编辑页换了队形」跟了过去，而且只换了标题、没拨时间。
+  const state = manualProject();
+  const base = state.choreography.formations[0];
+  state.choreography.formations = [5, 15, 25, 35, 45].map((time, index) => ({ ...base, formationId: `f${index + 1}`,
+    name: `队形 ${index + 1} · 一排`, videoTime: time, needsReview: index > 0 }));
+  state.videoStatus = "loaded";
+  state.videoInfo = { uri: "file:///stage.mov", duration: 50 };
+  const h = harness(state);
+  const component = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false };
+  const page = () => { h.render(component, props); return h.render(component, props); };
+  const selected = () => find(page(), (node) => node.type === "FormationReviewSequence").props.selectedItemId;
+  const go = (id) => { const formation = h.state.choreography.formations.find((item) => item.formationId === id);
+    find(page(), (node) => node.type === "FormationReviewSequence").props.onSelect({ type: "formation", id, time: formation.videoTime, formation }); };
+
+  assert.equal(selected(), "f2", "the page opens on the first formation that needs review");
+  go("f3");
+  assert.equal(selected(), "f3");
+  assert.equal(h.editor.currentTime, 25);
+  // 进编辑页改它（编辑页打开时会把它记成作品里选中的队形），再回来。
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f3" });
+  assert.equal(selected(), "f3");
+
+  h.dispatch({ type: "DELETE_FORMATION", payload: "f3" });
+  assert.equal(h.state.selectedFormationId, "f5", "the store moves its own selection to the last formation");
+  assert.equal(selected(), "f4", "the page lands on the formation that took the deleted one's place, not on the last one");
+  assert.equal(h.editor.currentTime, 35, "and the video is on that formation's moment");
+  assert.match(renderedText(page()), /3 \/ 4\s+·\s+队形 3 · 一排\s+0:35/, "the title names the same formation and moment");
+
+  // 「撤销」：删掉的队形回来，页面回到它身上，时间也回去。
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  assert.equal(selected(), "f3");
+  assert.equal(h.editor.currentTime, 25);
+
+  // 没进过编辑页的队形删掉也一样：停在补上来的那个；删最后一个停在前一个。
+  go("f4");
+  assert.equal(selected(), "f4");
+  h.dispatch({ type: "DELETE_FORMATION", payload: "f4" });
+  assert.equal(selected(), "f5");
+  assert.equal(h.editor.currentTime, 45);
+  h.dispatch({ type: "DELETE_FORMATION", payload: "f5" });
+  assert.equal(selected(), "f3");
+  assert.equal(h.editor.currentTime, 25);
+});
 
 test("a formation can be called wrong: fix it or delete it, and deleting from a preview leaves the project alone", () => {
   const preview = previewWith(["auto-form-1", "auto-form-2", "auto-form-3"]);
@@ -1479,8 +1660,34 @@ test("the review note is told which formation is drawn below, so it cannot name 
 });
 
 // 2026-11-23 盲审：到最后一个队形时「下一个」消失，「不对」顶到它的位置，连点的最后一下点中「不对」。
+// 2026-12-24：三轮盲审都有人在手工作品上卡住（第一轮 1.20、2.19、5.11、6.8，第二轮 4.24，第三轮 1.22、3.13、4.13）：
+// 从编辑页返回落在给视频用的检查页，播放键是灰的、不说为什么，按钮叫「跟视频看」「视频与识别」，还有问识别结果的「不对」。
+test("a project with no video gets a page without video controls: its way to play is 播放队形", () => {
+  const h = harness(manualProject());
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const opened = [];
+  const tree = h.render(step, {
+    pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {}, onPrepareVideo() {},
+    onOpenSync: (tab, { beforeOpen, ...options }) => { beforeOpen?.(); opened.push([tab, options]); },
+  });
+  const labelled = (label) => find(tree, (n) => n.props?.accessibilityLabel === label);
+  assert.equal(find(tree, (n) => n.type === "ReviewTransport").props.timelineOnly, true, "no dead play button, no speed button");
+  assert.equal(labelled("这个队形不对"), null, "不对 asks about a recognition result; there is none here");
+  assert.equal(labelled("跟视频看"), null);
+  assert.equal(labelled("视频与识别"), null);
+  assert.ok(labelled("导入视频来识别队形"), "the video entry says what it does for this project");
+  assert.equal(labelled("下一个队形"), null);
+  assert.equal(labelled("已经是最后一个队形"), null);
+  labelled("去编排谱播放队形").props.onPress();
+  // 盲审第五轮 2.3：按钮写的是「播放队形」，到了那一页就播，不是只换一页、再点一次同名的按钮。
+  assert.deepEqual(opened, [["sync", { play: true }]]);
+  assert.equal(h.editor.currentTime, 0, "it plays from the start");
+});
+
 test("on the last formation the next button stays in its place, switched off, so 不对 never slides under the thumb", () => {
-  const base = manualProject();
+  // 有视频的作品（没有视频的作品没有「不对」，见上一条）。
+  const base = { ...manualProject(), videoStatus: "loaded", videoInfo: { uri: "file:///stage.mov", duration: 20 } };
   const state = { ...base, choreography: { ...base.choreography, formations: [...base.choreography.formations, {
     formationId: "manual-2", name: "Second", videoTime: 9, dancers: [{ id: 1, name: "One", x: 60, y: 40 }], isAIGenerated: false, isManuallyEdited: true }] } };
   const h = harness(state);
@@ -1557,7 +1764,29 @@ function reviewWorkbench(ids = ["auto-form-1", "auto-form-2", "auto-form-3"]) {
   return { h, render, selected, preview };
 }
 
-test("confirming a formation moves straight to the next one still waiting, with the video on it", () => {
+// 走查 H-4：检查页垫在编排谱下面时，把全 App 共用的播放时间拨到了第一个待确认的队形，
+// 编排谱一打开白线就在 0:08，「一起播放」不从头放。盖着的时候不选、不拨；露出来再选。
+test("under another page the review page leaves the playback time alone; once shown it lands on the first one waiting", () => {
+  const preview = previewWith(["auto-form-1", "auto-form-2", "auto-form-3"]);
+  preview.formations[0].needsReview = false;
+  const state = { ...manualProject(), analysisPreview: preview, reviewSource: "preview",
+    videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {} };
+  const render = (extra) => { h.render(step, { ...props, ...extra }); return h.render(step, { ...props, ...extra }); };
+  h.editor.currentTime = 2;
+  const covered = render({ inBackground: true });
+  assert.equal(h.editor.currentTime, 2, "the time the other page is showing is not touched");
+  assert.equal(find(covered, (n) => n.type === "FormationReviewSequence").props.selectedItemId, null, "nothing is picked on the user's behalf yet");
+  const shown = render({ inBackground: false });
+  assert.equal(find(shown, (n) => n.type === "FormationReviewSequence").props.selectedItemId, "auto-form-2");
+  assert.equal(h.editor.currentTime, 15, "and the video goes to that formation");
+});
+
+test("confirming a formation moves straight to the next one still waiting, with the video on it", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
   const { h, render, selected } = reviewWorkbench();
   assert.equal(selected(), "auto-form-1");
   find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
@@ -1566,12 +1795,243 @@ test("confirming a formation moves straight to the next one still waiting, with 
   assert.equal(h.editor.currentTime, 15, "the video is on the next formation's moment");
   assert.equal(h.editor.isPlaying, false);
 
+  // 手指连点的第二下落在刚跳过来、还没看过的队形上：不算。
+  find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
+  assert.equal(selected(), "auto-form-2", "a double tap does not confirm the formation nobody has looked at");
+  assert.equal(h.state.analysisPreview.formations[1].needsReview, true);
+  assert.match(renderedText(render()), /队形 1.*已确认 撤销/, "what was just confirmed stays readable after the jump");
+
+  t.mock.timers.tick(500);
   find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
   assert.equal(selected(), "auto-form-3");
+  t.mock.timers.tick(500);
   find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
   assert.equal(selected(), "auto-form-3", "nothing left to confirm: stay where we are");
   assert.equal(find(render(), (n) => n.props?.accessibilityLabel?.endsWith?.("正确")), null);
   assert.match(renderedText(render()), /新识别的结果/);
+});
+
+// 2026-12-24 盲审第三轮 1.3、2.8：点首页的卡片，页面进入「正在打开」把入口都停用，松手那一下送不到，
+// 回来以后卡片一直是按下的样子（变暗、缩小）。
+test("a button switched off while it is held does not stay looking pressed when it comes back", () => {
+  const h = harness(manualProject());
+  const Button = h.load("src/components/motion/PressableScale.tsx").default;
+  const look = (props) => { const node = h.render(Button, { accessibilityLabel: "card", ...props });
+    return { node, style: [node.props.style].flat(Infinity).filter(Boolean).reduce((all, part) => ({ ...all, ...part }), {}) }; };
+  assert.equal(look({}).style.opacity, 1);
+  look({}).node.props.onPressIn({});
+  assert.equal(look({}).style.opacity, 0.72, "held: dimmed");
+  // 页面忙起来：按钮停用，松手事件不会来。
+  look({ disabled: true });
+  look({ disabled: true });
+  const back = look({ disabled: false });
+  assert.equal(back.style.opacity, 1, "enabled again: back to rest, not still pressed");
+  assert.deepEqual(back.style.transform, [{ scale: 1 }]);
+});
+
+// 2026-12-23 走查：等识别的一分钟里，第 1 段进度条从一开始就是整条蓝的，像已经做完，也看不出在走。
+// 盲审第十轮 1.9：什么样的视频效果好只写在视频页最下面，第一次导入直接开始识别，根本看不到。
+test("while people are being found the page says what kind of video works best; once found it is about the next step", () => {
+  const h = harness({ ...harness().state, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 45 } }, { platform: "ios" });
+  const step = h.load("src/components/workflow/AnalysisStep.tsx").default;
+  const best = (props) => find(h.render(step, { stage: "detecting", progress: 0.2, onCancel() {}, ...props }), (n) => n.props?.testID === "best-video");
+  assert.match(renderedText(best({})), /舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上/);
+  assert.ok(best({ stage: null, progress: null }), "from the first moment");
+  assert.equal(best({ stage: null, detected: true, awaitingPeople: true }), null);
+  assert.equal(best({ stage: "identifying", detected: true }), null);
+});
+
+test("while people are being found the first segment fills with the real progress, starting empty", () => {
+  const h = harness(manualProject());
+  const step = h.load("src/components/workflow/AnalysisStep.tsx").default;
+  const fill = (props) => find(h.render(step, { onCancel() {}, ...props }), (n) => n.props?.testID === "detect-progress-fill");
+  const width = (node) => [node.props.style].flat(Infinity).filter(Boolean).reduce((all, part) => ({ ...all, ...part }), {}).width;
+  assert.equal(width(fill({ stage: "detecting", progress: null })), "0%", "no number yet: empty, not full");
+  assert.equal(width(fill({ stage: "detecting", progress: 0.426 })), "43%", "the same number the text shows");
+  assert.equal(width(fill({ stage: "detecting", progress: 7 })), "100%", "never past the end");
+  assert.equal(fill({ stage: "preparing", progress: 1 }), null, "once people are found the segment is simply done");
+  assert.equal(fill({ stage: null, detected: true }), null);
+});
+
+// 2026-12-23 走查（两处都记了）：全部检查完，标题还是「队形已经准备好」，主按钮变成灰着的「最后一个」，没有去处。
+test("when everything is confirmed the title says so and the main button leads to watching from the start", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const base = manualProject();
+  const formation = (id, time) => ({ formationId: id, name: `队形 ${id.slice(-1)} · 一排`, videoTime: time, needsReview: true,
+    dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isAIGenerated: true, isManuallyEdited: false });
+  const state = { ...base, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 },
+    choreography: { ...base.choreography, formations: [formation("auto-form-1", 5), formation("auto-form-2", 15)] } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const opened = [];
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {}, onRejectFormation() {},
+    onOpenSync: (tab, options) => { options.beforeOpen(); opened.push([tab, h.editor.currentTime]); },
+    onConfirmFormationReview: (id) => h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target: { source: "saved" }, payload: id }),
+    onConfirmTransitionReview() {} };
+  const render = () => { h.render(step, props); return h.render(step, props); };
+  const labels = (tree) => { const out = []; find(tree, (n) => { if (n.props?.accessibilityRole === "button" && n.props.accessibilityLabel) out.push(n.props.accessibilityLabel); return false; }); return out; };
+  const watch = () => find(render(), (n) => n.props?.accessibilityLabel === "从头跟视频看");
+
+  assert.equal(watch(), null, "not offered while something still waits");
+  const before = labels(render());
+  find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
+  t.mock.timers.tick(500);
+  find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
+  assert.equal(h.state.choreography.formations.every((item) => item.needsReview !== true), true);
+
+  const done = render();
+  assert.match(renderedText(done), /待确认的都看完了/, "the formations nobody was asked about are not called confirmed");
+  assert.doesNotMatch(renderedText(done), /队形已经准备好|最后一个/);
+  assert.match(renderedText(done), /队形 2.*已确认 撤销/, "the last confirmation can still be taken back");
+  const after = labels(done);
+  assert.equal(after.indexOf("从头跟视频看") - after.indexOf("这个队形不对"), before.indexOf("队形正确") - before.indexOf("这个队形不对"),
+    "the way out sits where 正确 was, so 不对 does not slide under the thumb");
+
+  // 连点的第二下落在刚换上来的「从头看」上：不算，人还在这一页。
+  watch().props.onPress();
+  assert.deepEqual(opened, [], "a double tap does not carry the user away before the result is seen");
+  t.mock.timers.tick(500);
+  watch().props.onPress();
+  assert.deepEqual(opened, [["sync", 0]], "opens the score on the play-along tab with the video at the start");
+});
+
+// 本来就没有待确认的作品：不说「待确认的都看完了」（没有待确认过什么），但出口一样在。
+test("a work with nothing to confirm keeps its plain title and still offers the way to watch", () => {
+  const base = manualProject();
+  const state = { ...base, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onOpenSync() {}, onConfirmFormationReview() {}, onConfirmTransitionReview() {} };
+  h.render(step, props);
+  const tree = h.render(step, props);
+  assert.match(renderedText(tree), /队形已经准备好/);
+  assert.doesNotMatch(renderedText(tree), /都看完了|已确认/);
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "从头跟视频看"));
+});
+
+test("a confirmation can be taken back from the line under the title, and the page returns to that formation", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const { h, render, selected } = reviewWorkbench();
+  const undo = () => find(render(), (n) => n.props?.accessibilityLabel === "撤销刚才的确认");
+  assert.equal(undo(), null, "nothing to take back yet");
+  find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
+  assert.equal(selected(), "auto-form-2");
+  // 盲审第十轮 1.24：以前只有字那么大（32×16）能点。触区 44 见方，多出来的往下伸，那一行自己还是 16 高，不推舞台。
+  const box = [undo().props.style].flat(Infinity).reduce((merged, part) => ({ ...merged, ...part }), {});
+  assert.ok(box.height >= 44 && box.minWidth >= 44, `${box.minWidth} × ${box.height}`);
+  const row = find(render(), (n) => [n.props?.children].flat(Infinity).some((child) => child?.props?.label === "撤销刚才的确认" || child?.props?.accessibilityLabel === "撤销刚才的确认"));
+  const rowStyle = [row.props.style].flat(Infinity).reduce((merged, part) => ({ ...merged, ...part }), {});
+  assert.equal(rowStyle.height, 16, "the line itself stays one line high");
+  undo().props.onPress();
+  assert.equal(h.state.analysisPreview.formations[0].needsReview, true, "waiting for a check again");
+  assert.equal(selected(), "auto-form-1", "back on the formation it was about");
+  assert.equal(h.editor.currentTime, h.state.analysisPreview.formations[0].videoTime, "and the video is back on its moment");
+  assert.equal(undo(), null);
+  // 撤销后马上能重新确认，不被防连点挡住。
+  find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
+  assert.equal(h.state.analysisPreview.formations[0].needsReview, false);
+
+  // 换位也一起确认时是两步改动，撤销要两步都退回。
+  t.mock.timers.tick(500);
+  const transitionsBefore = h.state.analysisPreview.formationTransitions;
+  find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
+  assert.equal(selected(), "auto-form-3");
+  undo().props.onPress();
+  assert.equal(selected(), "auto-form-2");
+  assert.equal(h.state.analysisPreview.formations[1].needsReview, true);
+  assert.equal(h.state.analysisPreview.formationTransitions, transitionsBefore);
+
+  // 自己换到别的队形以后，这句话不再跟着。
+  find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
+  assert.ok(undo());
+  const sequence = find(render(), (n) => n.type === "FormationReviewSequence");
+  sequence.props.onSelect({ id: "auto-form-1", type: "formation", time: h.state.analysisPreview.formations[0].videoTime, formation: h.state.analysisPreview.formations[0] });
+  assert.equal(undo(), null);
+});
+
+test("switching to the raw positions keeps the switch on screen so the user can switch back", () => {
+  const { h, render } = reviewWorkbench();
+  const first = h.state.analysisPreview.formations[0];
+  first.rawDancers = first.dancers.map((dancer) => ({ ...dancer, x: dancer.x + 6 }));
+  const radio = (label) => find(render(), (n) => n.props?.accessibilityLabel === label);
+  assert.ok(radio("显示识别到的原始站位"), "the formation was tidied, so both views are offered");
+  radio("显示识别到的原始站位").props.onPress();
+  assert.equal(radio("显示识别到的原始站位").props.accessibilityState.selected, true);
+  assert.ok(radio("显示标准队形"), "the way back is still there");
+  radio("显示标准队形").props.onPress();
+  assert.equal(radio("显示标准队形").props.accessibilityState.selected, true);
+});
+
+// 盲审第五轮 4.7：播放时页面悄悄换到后面的队形，「正确」确认的是没看过的那个。
+// 页面停着的队形还待确认时，把它交给播放条（播到它站定段末尾就停，见 reviewHoldAtEnd.test.mjs）；停下后说一句为什么停。
+test("a pending formation is handed to the transport to stop at, and the page says why the video stopped", () => {
+  const { h, render, selected } = reviewWorkbench();
+  const transport = () => find(render(), (n) => n.type === "ReviewTransport");
+  const note = () => find(render(), (n) => n.props?.testID === "review-held-note");
+  const id = selected();
+  assert.equal(h.state.analysisPreview.formations.find((f) => f.formationId === id).needsReview, true);
+  assert.equal(transport().props.holdFormationId, id, "the formation on the page is the one playback must not walk away from");
+  assert.equal(note(), null);
+  h.editor.isPlaying = false;
+  h.editor.currentTime = 8.05;
+  transport().props.onHeldAtEnd(id, 8.05);
+  assert.match(renderedText(note()), /这个队形播完了，停在这儿等你确认/);
+  h.editor.currentTime = 9;
+  assert.equal(note(), null, "dragged somewhere else: the sentence no longer applies");
+  h.editor.currentTime = 8.05;
+  h.editor.isPlaying = true;
+  assert.equal(note(), null, "playing again: gone");
+  h.editor.isPlaying = false;
+  assert.ok(note());
+  // 确认以后页面去了下一个待确认的队形：那句话不跟过去，交给播放条的也换成新的这个。
+  find(render(), (n) => /正确$/.test(n.props?.accessibilityLabel ?? "") && n.props?.accessibilityRole === "button").props.onPress();
+  render();
+  assert.notEqual(selected(), id);
+  assert.equal(note(), null);
+  assert.equal(transport().props.holdFormationId, selected());
+});
+
+// 盲审第五轮 4.8：从「过渡待确认」那张卡去「跟视频看一遍」，回来落在视频停着的前一个队形上，要再点一下才能确认。
+test("coming back from watching with the video returns to the pending card the user left, not to where the video stopped", () => {
+  const { h, render, selected } = reviewWorkbench();
+  const opened = [];
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const target = { source: "preview", processedAt: h.state.analysisPreview.processedAt };
+  let refuse = false;
+  const props = {
+    pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview: (id) => h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target, payload: id }),
+    onConfirmTransitionReview: (id) => h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", target, payload: id }),
+    onOpenSync: (tab, options) => { if (!refuse) options.beforeOpen(); opened.push(tab); },
+  };
+  const view = () => { h.render(step, props); return h.render(step, props); };
+  const now = () => find(view(), (n) => n.type === "FormationReviewSequence").props.selectedItemId;
+  const transport = () => find(view(), (n) => n.type === "ReviewTransport");
+  const left = now();
+  assert.equal(left, selected());
+  const watch = () => find(view(), (n) => n.props?.accessibilityLabel === "跟视频看" && n.props?.accessibilityRole === "button").props.onPress();
+  // 过去之前可能先问一句（正在重新认人）；选了「留下」就还在这一页，照常跟着视频走。
+  refuse = true;
+  watch();
+  transport().props.onPlayheadFormation("auto-form-3");
+  assert.equal(now(), "auto-form-3", "stayed: the title and 正确 must not stick to the formation left behind");
+  transport().props.onPlayheadFormation(left);
+  assert.equal(now(), left);
+  refuse = false; opened.length = 0;
+  watch();
+  assert.deepEqual(opened, ["sync"]);
+  // 在那一页把视频播到了第三个队形：这边盖在底下，不跟着换。
+  h.editor.currentTime = 24;
+  transport().props.onPlayheadFormation("auto-form-3");
+  assert.equal(now(), left, "the page underneath does not follow while the user is away");
+  h.focus();
+  assert.equal(now(), left);
+  assert.equal(h.editor.currentTime, h.state.analysisPreview.formations.find((f) => f.formationId === left).videoTime, "the video is back at that formation too");
+  assert.equal(h.editor.isPlaying, false);
+  // 回来以后照常跟着视频走。
+  transport().props.onPlayheadFormation("auto-form-3");
+  assert.equal(now(), "auto-form-3");
 });
 
 test("the stage follows the video: reaching another formation's time shows that formation without pausing or seeking", () => {
@@ -1683,7 +2143,7 @@ test("the who-is-who strip shows each number's cropped picture, swaps two tapped
     imageSize: { width: 1280, height: 720 },
     dancerBoxes: [{ x1: .1, y1: .4, x2: .2, y2: .9 }, { x1: .3, y1: .4, x2: .4, y2: .9 }, null] };
   const swaps = [];
-  const props = { expectedPeople: 3, correctionCount: 0, reference, onSwap: (...args) => { swaps.push(args); return true; } };
+  const props = { expectedPeople: 3, reference, onSwap: (...args) => { swaps.push(args); return true; } };
   let tree = h.render(bar, props);
   const person = (id) => find(tree, (n) => n.props?.accessibilityLabel === `选择 ${id} 号`);
   const picture = (id) => find(person(id), (n) => typeof n.props?.source?.uri === "string" && n.props.source.uri.startsWith("file:///anchor-"));
@@ -1763,8 +2223,27 @@ test("turning the iPad or opening / closing an iPhone Duo keeps the same review 
   layoutTo(951, 600);
   const openDuo = look();
   assert.ok(find(render(), (n) => n.props?.testID === "review-side-by-side"), "open Duo held sideways: two columns");
-  assert.deepEqual(openDuo.places, phone.places, "the video and stage are not rebuilt when the layout changes");
+  // 2026-12-23：手机上队形图和编号小图左右并排（在对照条里面），从手机排法换到宽屏排法时队形图会换位置重画一次；
+  // 它只是一张只读的图，没有要保住的状态。视频播放器必须还是同一个，不能重新载入。
+  assert.equal(openDuo.places[0], phone.places[0], "the video player is not rebuilt when the layout changes");
   assert.equal(openDuo.scrolls, false);
+  // 平板横竖转（都不是手机排法）：视频和队形图都还在原位。
+  layoutTo(834, 1100);
+  const tall = look();
+  layoutTo(1194, 800);
+  const wide = look();
+  assert.deepEqual(wide.places, tall.places, "turning the iPad rebuilds neither the video nor the stage");
+  assert.deepEqual(wide.places, openDuo.places);
+});
+
+// 2026-12-24 盲审第二轮：进检查页先闪一下另一套排版（还不知道屏幕多大时排的那一遍），再跳成正式排版。
+test("the review page stays invisible until its area is measured, so the unmeasured arrangement is never seen", () => {
+  const { render } = reviewWorkbench();
+  const flat = (style) => [style].flat(Infinity).filter(Boolean).reduce((merged, part) => ({ ...merged, ...part }), {});
+  const root = () => find(render(), (n) => n.props?.onLayout);
+  assert.equal(flat(root().props.style).opacity, 0, "nothing to see before the first measurement");
+  root().props.onLayout({ nativeEvent: { layout: { width: 390, height: 700 } } });
+  assert.equal(flat(root().props.style).opacity, undefined, "shown as soon as the size is known");
 });
 
 // 2026-11-24 盲审（严重，5/5）：手机复核页的队形图小到看不清。
@@ -1786,7 +2265,14 @@ test("on a phone with a video the stage gets a readable height, the page scrolls
   const phone = render();
   const page = find(phone, (n) => n.type === "ScrollView" && !n.props.horizontal);
   assert.equal(page.props.scrollEnabled, true);
-  assert.ok(stageHeight(phone) >= 280, `stage area height ${stageHeight(phone)}`);
+  // 2026-12-23：以前量的是整块队形区（含标题行、开关、说明），里面的图实际只有 173–195pt，而且在屏幕外面。
+  // 现在量图自己：箭头挪到标题行、编号小图并排到右边，图按「和视频同屏放得下」来定边长，最小 180。
+  assert.ok(stageHeight(phone) >= 200, `stage height ${stageHeight(phone)}`);
+  assert.equal(find(phone, (n) => n.type === "FormationReviewSequence").props.hideArrows, true, "the arrows moved to the title row");
+  assert.ok(find(phone, (n) => n.props?.accessibilityLabel === "下一个队形或过渡"), "and are still there");
+  layoutTo(375, 562);
+  assert.equal(stageHeight(render()), 180, "the smallest phone still gets a stage it can read");
+  layoutTo(390, 700);
   assert.equal(find(page, (n) => n.props?.accessibilityLabel === "这个队形不对" || n.props?.accessibilityLabel?.endsWith?.("正确")), null,
     "the action row is not inside the scrolling part");
   assert.ok(find(phone, (n) => n.props?.accessibilityLabel?.endsWith?.("正确")), "it is still on the page, pinned");
@@ -1840,10 +2326,52 @@ test("the who-is-who strip drops a dancer who was removed from the whole dance",
   // 改错条照给的名单画：没列的人没有小图。
   const strip = harness(manualProject());
   const tree = strip.render(strip.load("src/components/workflow/IdentityCorrectionBar.tsx").default,
-    { expectedPeople: 5, roster: [1, 2, 4, 5], correctionCount: 0, onSwap: () => true });
+    { expectedPeople: 5, roster: [1, 2, 4, 5], onSwap: () => true });
   const person = (id) => find(tree, (n) => n.props?.accessibilityLabel === `选择 ${id} 号`);
   assert.ok(person(1) && person(2) && person(4) && person(5));
   assert.equal(person(3), null);
+});
+
+// 「只改这个队形」没换成时以前一律说「这个队形里没有这两个人」，多半只缺一个，看不出是几号。
+test("swapping just in this formation says which number is missing from it, and asks for nothing", () => {
+  const strip = harness(manualProject());
+  const bar = strip.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const calls = [];
+  let result = true;
+  const look = (presentHere) => strip.render(bar, { expectedPeople: 5, onSwap: () => true, presentHere,
+    onSwapInFormation: (a, b) => { calls.push([a, b]); return result; } });
+  const swapHere = (presentHere, a, b) => {
+    for (const id of [a, b]) find(look(presentHere), (n) => n.props?.accessibilityLabel === `选择 ${id} 号`).props.onPress();
+    find(look(presentHere), (n) => n.props?.accessibilityLabel === `只在这个队形里对调 ${a} 号和 ${b} 号`).props.onPress();
+    return renderedText(look(presentHere));
+  };
+  const deselect = (presentHere, ...ids) => { for (const id of ids) find(look(presentHere), (n) => n.props?.accessibilityLabel === `选择 ${id} 号`).props.onPress(); };
+  assert.match(swapHere([1, 2, 4, 5], 1, 3), /这个队形里没有 3 号，不能只在这里对调。/);
+  deselect([1, 2, 4, 5], 1, 3);
+  assert.match(swapHere([1, 2], 3, 4), /这个队形里没有 3、4 号/);
+  assert.deepEqual(calls, [], "the numbers are not both here: nothing to work out");
+  deselect([1, 2], 3, 4);
+  assert.match(swapHere([1, 2, 3], 1, 2), /已在这个队形里对调 1 ↔ 2，其余队形不变。/);
+  result = false;
+  const refused = swapHere([1, 2, 3], 1, 2);
+  assert.match(refused, /没有可对调的识别结果。/, "both are here: never blame a missing dancer");
+  assert.doesNotMatch(refused, /这个队形里没有/);
+});
+
+// 识别没认出来的人在队形里是「?」，不算在：检查页把认出来的编号传给改错条。
+test("the review page tells the correction strip who was recognised in the selected formation", () => {
+  const h = harness({ ...harness().state, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 } },
+    { platform: "ios", stubs: { IdentityCorrectionBar: { __esModule: true, default: "IdentityCorrectionBar" } } });
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: fivePeopleRun(h), replaceExisting: true });
+  h.dispatch({ type: "REFIT_FORMATIONS", payload: { patches: h.state.choreography.formations.map((formation) => ({
+    formationId: formation.formationId,
+    dancers: formation.dancers.filter((dancer) => dancer.id !== 3).map((dancer) => dancer.id === 5 ? { ...dancer, unidentified: true } : dancer),
+  })) } });
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onSwapDancers: () => true };
+  h.render(step, props);
+  assert.deepEqual([...find(h.render(step, props), (n) => n.type === "IdentityCorrectionBar").props.presentHere].sort(), [1, 2, 4]);
 });
 
 // 独立复查 2026-12-23：检查页不管在算什么都写「正在按补点重新认人…」，对调时用户看到的是补点名的话；
@@ -1951,14 +2479,18 @@ test("save-this-moment on a moment that already has a formation asks to replace 
   assert.equal(added.videoTime, 8);
   assert.deepEqual(selected, [added.formationId], "the review moves to what was just saved");
 
-  // 真机上的情形：视频还停在刚加的「新队形」上，再点「存此刻」。以前 reducer 以「同一时刻已有队形」静默拒绝，什么都不发生。
+  // 真机上的情形：视频还停在刚加的那个队形上，再点「存此刻」。以前 reducer 以「同一时刻已有队形」静默拒绝，什么都不发生。
   saveThisMoment(8.2);
   assert.match(h.alerts.at(-1)[0], /用此刻的站位替换这个队形/);
-  assert.match(h.alerts.at(-1)[1], new RegExp(added.name));
+  assert.match(h.alerts.at(-1)[1], /属于「队形 2 · 一排」/, "called what the page calls it: its place and its shape");
   assert.equal(h.state.choreography.formations.length, 3, "nothing changes before the user says so");
+  // 没有自己摆过的站位可丢：不吓人，但首选仍是「先不换」。
+  assert.doesNotMatch(h.alerts.at(-1)[1], /自己摆过/);
+  assert.deepEqual(h.alerts.at(-1)[2].map(({ text, style, isPreferred }) => [text, style, Boolean(isPreferred)]),
+    [["先不换", "cancel", true], ["替换", "default", false]]);
   pressAlert("替换");
   assert.equal(h.state.choreography.formations.length, 3, "replacing never adds a formation");
-  assert.equal(h.actions.at(-1).type, "UPDATE_FORMATION_DANCERS");
+  assert.equal(h.actions.at(-1).type, "REFIT_FORMATIONS", "positions the software worked out: an earlier 正确 no longer counts");
   assert.deepEqual(selected, [added.formationId, added.formationId]);
 
   // 识别出来的队形站位被改坏了：停在它的站定段里点「存此刻」→ 替换，回到这一刻识别到的位置，名字不变。
@@ -1975,8 +2507,19 @@ test("save-this-moment on a moment that already has a formation asks to replace 
   // 取消：什么都不改。
   const before = h.state.choreography.formations;
   saveThisMoment(3);
-  pressAlert("取消");
+  pressAlert("先不换");
   assert.equal(h.state.choreography.formations, before);
+});
+
+// 队形可以排到视频之后（Winter 2026-12-25）。停在那里点「存此刻」，以前说「不是每个人都认出来了」：根本没有画面。
+test("save-this-moment past the end of the video says there is no picture there, and changes nothing", () => {
+  const { h, selected, saveThisMoment } = appliedReview();
+  const before = h.state.choreography.formations;
+  saveThisMoment(18);
+  assert.match(h.alerts.at(-1)[1], /视频已放完，这一刻没有画面/);
+  assert.doesNotMatch(h.alerts.at(-1)[1], /认出来/);
+  assert.equal(h.state.choreography.formations, before);
+  assert.deepEqual(selected, []);
 });
 
 // 2026-12-25 盲审第五轮 3.7：手动摆好的队形，在检查页点「存此刻 → 替换」后摆的位置没了，
@@ -1990,7 +2533,10 @@ test("save-this-moment replace says hand-placed positions go too, and offers an 
     .dancers.map((dancer) => [dancer.id, dancer.x, dancer.y]);
 
   saveThisMoment(3);
-  assert.match(h.alerts.at(-1)[1], /手动摆过的位置也会换掉/, "the question says what is lost");
+  assert.match(h.alerts.at(-1)[1], /这个队形你自己摆过，摆的位置会没有/, "the question says what is lost");
+  // 盲审第十轮 4.8：蓝色的主按钮原来是「替换」，看也没看就点下去，摆的就没了。首选是不丢东西的那个，「替换」是红的。
+  assert.deepEqual(h.alerts.at(-1)[2].map(({ text, style, isPreferred }) => [text, style, Boolean(isPreferred)]),
+    [["先不换", "cancel", true], ["替换", "destructive", false]]);
   pressAlert("替换");
   assert.notDeepEqual(positions(), placed.map((dancer) => [dancer.id, 5, 5]));
   assert.match(h.alerts.at(-1)[0], /已换成此刻的站位/);
@@ -2101,8 +2647,9 @@ test("the review's save-this-moment button hands over a callback that moves the 
   // 2026-11-30 改（原来一开始选中第一个、存完移到最后一个）：第二个队形是歪的 2-1-2，现在标「形状待确认」，
   // 复核页一开始先选中待确认的它；存完把舞台移到第一个，同样验证回调会移动选择。
   assert.equal(selected(), last);
-  const button = find(render(), (n) => n.props?.accessibilityLabel === "把视频此刻存成一个队形");
-  assert.ok(button, "存此刻 is offered");
+  // 盲审第十轮 4.8：视频正停在一个队形里，按钮写明会替换它；两个队形之间才叫「存此刻」（见 swapButtonsDock.test.mjs）。
+  const button = find(render(), (n) => /^用此刻的站位替换「.+」$/.test(n.props?.accessibilityLabel ?? ""));
+  assert.ok(button, "saving this moment is offered");
   button.props.onPress();
   assert.equal(typeof saved, "function");
   saved(first);

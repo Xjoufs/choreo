@@ -45,6 +45,10 @@ test("video panel keys the player by URI and retry cleanup runs in a layout effe
 
 test("video panel renders playback recovery that reloads the source", () => {
   assert.match(panelSource, /PLAYBACK_FAILED/);
+  // 2026-12-23：播放器的英文原文不上屏，只进日志；屏幕上说能做什么。
+  assert.match(panelSource, /console\.warn\("\[video\] playback failed:", playbackState\.message\)/);
+  assert.match(panelSource, /code: "PLAYBACK_FAILED" as const, message: "可能是视频被删了、挪了位置，或者格式不支持。先点重试，不行就重新选。"/);
+  assert.doesNotMatch(panelSource, /message: playbackState\.message/);
   assert.match(panelSource, /重新选视频/);
   assert.match(panelSource, /reloadRequest/);
   assert.match(playerSource, /replaceAsync\(\{ uri \}\)/);

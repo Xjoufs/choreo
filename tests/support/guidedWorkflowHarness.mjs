@@ -6,6 +6,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { animatedStub, uiStubs } from "./uiStubs.mjs";
+
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
@@ -17,6 +19,9 @@ export function harness(initialState, overrides = {}) {
   const slots = [];
   let effects = [];
   let focusCleanup;
+  let focusCallbacks = [];
+  /** 这一页是不是最上面那一页（useIsFocused）；测试用 setFocused 把别的页盖上来。 */
+  let screenFocused = true;
   const actions = [];
   const routes = [];
   const alerts = [];
@@ -62,6 +67,7 @@ export function harness(initialState, overrides = {}) {
         effects.push({ slot, callback });
       }
     },
+    useLayoutEffect: (callback, deps) => react.useEffect(callback, deps),
   };
   const editor = { currentTime: 0, isPlaying: false, playbackSpeed: 1, ...overrides.editor };
   const editorDispatch = (action) => {
@@ -88,9 +94,11 @@ export function harness(initialState, overrides = {}) {
     "react/jsx-runtime": { jsx: element, jsxs: element },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": {
-      ...Object.fromEntries(["Modal", "Pressable", "ScrollView", "Text", "TextInput", "View", "SafeAreaView"].map((name) => [name, name])),
+      ...Object.fromEntries(["ActivityIndicator", "Image", "Modal", "Pressable", "ScrollView", "Text", "TextInput", "View", "SafeAreaView"].map((name) => [name, name])),
       StyleSheet: { create: (styles) => styles },
-      Dimensions: { get: () => ({ width: 390, height: 844 }) },
+      ...animatedStub(),
+      Dimensions: { get: () => ({ width: 390, height: 844 }), addEventListener: () => ({ remove() {} }) },
+      useWindowDimensions: () => overrides.window ?? { width: 390, height: 844 },
       Alert: { alert: (...args) => alerts.push(args), prompt: (...args) => prompts.push(args) },
       AppState: appState,
       Platform: { OS: overrides.platform ?? "web" },
@@ -103,7 +111,8 @@ export function harness(initialState, overrides = {}) {
     "expo-router": {
       router: { push: (route) => { navigationPlayback.push(editor.isPlaying); routes.push(route); },
         dismissTo: (route) => { navigationPlayback.push(editor.isPlaying); routes.push(route); } },
-      useFocusEffect: (callback) => react.useEffect(() => {
+      useIsFocused: () => screenFocused,
+      useFocusEffect: (callback) => { focusCallbacks.push(callback); return react.useEffect(() => {
         const cleanup = callback();
         let active = true;
         focusCleanup = () => {
@@ -112,7 +121,7 @@ export function harness(initialState, overrides = {}) {
           cleanup?.();
         };
         return focusCleanup;
-      }, [callback]),
+      }, [callback]); },
     },
     useChoreography: { useChoreography: () => ({ state, dispatch }) },
     useEditor: {
@@ -120,14 +129,14 @@ export function harness(initialState, overrides = {}) {
       useEditorDispatch: () => editorDispatch,
       useEditorStateRef: () => ({ get current() { return editor; } }),
     },
-    useLeaveGuard: { useLeaveGuard: () => () => {} },
+    useLeaveGuard: { useLeaveGuard: () => () => {}, get leaveQuestion() { return load("src/hooks/useLeaveGuard.ts").leaveQuestion; } },
     useVideoPicker: { useVideoPicker: () => ({ pickVideo: overrides.pickVideo ?? (async () => ({ status: "cancel" })) }) },
     useProjectFileActions: { useProjectFileActions: () => ({ confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {}, ...overrides.projectActions }) },
     useAutoFormationAnalysis: { useAutoFormationAnalysis: () => controllers },
     ChoreoPose: { getConfiguredNativePoseEngine: () => "coreml" },
     ...Object.fromEntries(["VideoPanel", "FormationReviewSequence", "ReviewTransport", "ReviewStep", "VideoStep", "AnalysisStep", "WorkflowProgress", "ProjectOverflowMenu", "PoseDebugBar"].map((name) => [name, { __esModule: true, default: name }])),
-    // Entry animation is presentation only; render its children as a plain container.
-    FadeInView: { __esModule: true, default: "FadeInView" },
+    // 公共组件的动效是呈现，替身见 uiStubs.mjs。
+    ...uiStubs(element),
     // 检测结果的磁盘缓存：测试里不碰文件系统，读不到（等于缓存被系统清掉）。
     detectionCache: { __esModule: true, detectionCacheKey: (uri, revision) => `${uri}#${revision}`,
       saveDetectionCache() {}, loadDetectionCache: async () => null },
@@ -161,6 +170,10 @@ export function harness(initialState, overrides = {}) {
   return {
     load, actions, routes, alerts, prompts, controllers, dispatch, react, editor, navigationPlayback, setAppState,
     blur() { focusCleanup?.(); },
+    /** 别的页盖到这一页上面（false）或者回到这一页（true）。 */
+    setFocused(value) { screenFocused = value; },
+    /** 从别的页回到这一页：上一次渲染里登记的「获得焦点时做的事」再做一遍。 */
+    focus() { focusCallbacks.slice().forEach((callback) => callback()); },
     unmount() { slots.forEach((slot) => {
       if (typeof slot?.cleanup === "function") {
         slot.cleanup();
@@ -171,6 +184,7 @@ export function harness(initialState, overrides = {}) {
     render(component, props) {
       cursor = 0;
       effects = [];
+      focusCallbacks = [];
       const result = component(props);
       effects.forEach(({ slot }) => slot.cleanup?.());
       effects.forEach(({ slot, callback }) => { slot.cleanup = callback(); });

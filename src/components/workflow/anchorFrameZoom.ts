@@ -64,6 +64,36 @@ export function framePointToImage(view: FrameView, at: FramePoint): FramePoint |
   return [at.x, at.y, x, y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1) ? { x, y } : null;
 }
 
+/** 点偏了，离人框这么近（屏幕上的点数）还算点中他。 */
+const TAP_REACH = 16;
+
+/**
+ * 手指点在画面上的一下算谁的：
+ * - 落在某个人框里：原样用。
+ * - 落在所有框外，但离最近的框不超过 reach（屏幕上的点数）：算点中他，把点夹进他的框里。
+ *   人离镜头远时人框只有十几点宽，手指很容易点偏一点。
+ * - 更远：这一下不算（返回 null）。框外的点过不了「下一个时刻」，记下来只会让编号飘在半空、还跳到下一位。
+ * scale 是画面上一个归一化单位在屏幕上有多少点（画框宽高 × 放大倍数）。没有人框时不拦，原样用。
+ */
+export function snapTapToBox(point: FramePoint, boxes: FrameBox[], scale: { x: number; y: number }, reach = TAP_REACH): FramePoint | null {
+  if (boxes.length === 0) return point;
+  if (boxes.some((box) => point.x >= box.x1 && point.x <= box.x2 && point.y >= box.y1 && point.y <= box.y2)) return point;
+  let best: { box: FrameBox; distance: number } | null = null;
+  for (const box of boxes) {
+    const dx = Math.max(box.x1 - point.x, 0, point.x - box.x2) * scale.x;
+    const dy = Math.max(box.y1 - point.y, 0, point.y - box.y2) * scale.y;
+    const distance = Math.hypot(dx, dy);
+    if (!best || distance < best.distance) best = { box, distance };
+  }
+  if (!best || !(best.distance <= reach)) return null;
+  // 夹到框里面一点（不压在边线上），判断「点在谁身上」时不会因为浮点误差又落到框外。
+  const inset = (low: number, high: number, value: number) => {
+    const margin = Math.min((high - low) / 4, 1e-3);
+    return Math.max(low + margin, Math.min(high - margin, value));
+  };
+  return { x: inset(best.box.x1, best.box.x2, point.x), y: inset(best.box.y1, best.box.y2, point.y) };
+}
+
 /** 换一个倍数，保持 focus（画框内归一化位置）底下的画面点不动。 */
 export function zoomAbout(view: FrameView, zoom: number, focus: FramePoint = { x: 0.5, y: 0.5 }): FrameView {
   const next = clamp(zoom, 1, MAX_FRAME_ZOOM);

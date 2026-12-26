@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Image, PanResponder, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
+import { Image, PanResponder, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import Svg, { Line, Polygon } from "react-native-svg";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../../constants/theme";
@@ -7,6 +7,7 @@ import { boxInMirror, extendLine, mirrorCoversMost, mirrorSideTooThin, type Norm
 import { mirrorSidePolygon } from "./mirrorShadeGeometry";
 import { tx } from "../../i18n/tx";
 import type { MirrorExclusion } from "../../types";
+import PressableScale from "../motion/PressableScale";
 
 type Point = { x: number; y: number };
 
@@ -38,13 +39,15 @@ export interface MirrorLineEditorProps {
   onClear?: () => void;
   /** 拖线时停住外层滚动（和点名画面同一个开关）。 */
   onGestureActive?: (active: boolean) => void;
+  /** 和点名画面同一个限高：进出划镜子线时画面不变大小。 */
+  maxHeight?: number;
 }
 
 /**
  * 划镜子线（新视频适配设计稿第四、七节）：全景画面上拖出一条线 → 点镜子在哪一边 → 「用这条线」。
  * 拖线时整块画框接手触摸、外层不滚；任意方向都能划，线自动延长贯穿画面；确认前点另一边直接换边。
  */
-export default function MirrorLineEditor({ imageUri, imageSize, boxes, current, onUse, onCancel, onClear, onGestureActive }: MirrorLineEditorProps) {
+export default function MirrorLineEditor({ imageUri, imageSize, boxes, current, onUse, onCancel, onClear, onGestureActive, maxHeight }: MirrorLineEditorProps) {
   const [layout, setLayout] = useState({ width: 0, height: 0 });
   const [line, setLine] = useState<{ a: Point; b: Point } | null>(current ? { a: current.a, b: current.b } : null);
   const [drag, setDrag] = useState<{ a: Point; b: Point } | null>(null);
@@ -113,9 +116,12 @@ export default function MirrorLineEditor({ imageUri, imageSize, boxes, current, 
 
   return (
     <View style={styles.block}>
-      <Text accessibilityLiveRegion="polite" style={styles.prompt}>{prompt}</Text>
+      {/* 写在画面上面、不占高度：进出划线时画面都在原处不动。上面那块地方是点名页收起来的说明和编号留出来的。 */}
+      <View pointerEvents="none" style={styles.heading}>
+        <Text accessibilityRole="header" style={styles.title}>{current ? tx("改镜子线") : tx("标镜子")}</Text>
+      </View>
       <View
-        style={[styles.frame, { aspectRatio }]}
+        style={[styles.frame, { aspectRatio }, maxHeight ? { maxWidth: Math.round(maxHeight * aspectRatio) } : null]}
         onLayout={(event: LayoutChangeEvent) => setLayout(event.nativeEvent.layout)}
         accessible
         accessibilityLabel={tx("划镜子线的画面")}
@@ -139,26 +145,29 @@ export default function MirrorLineEditor({ imageUri, imageSize, boxes, current, 
           ) : null}
         </View>
       </View>
+      {/* 现在该做什么写在画面下面、按钮上面：「标镜子」在画面下面，小屏上要往下滚才点得到，写在画面上面就在屏幕外了。 */}
+      <Text accessibilityLiveRegion="polite" style={styles.prompt}>{prompt}</Text>
       {hint ? <Text accessibilityRole="alert" style={styles.warning}>{hint}</Text> : null}
       {thin ? <Text accessibilityRole="alert" style={styles.warning}>{tx("镜子这一边太窄了，请沿着镜子边缘重划。")}</Text> : null}
       {coversMost && !thin ? <Text accessibilityRole="alert" style={styles.warning}>{tx("这边框住了画面里大部分人，是不是选反了？")}</Text> : null}
       <View style={styles.row}>
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("用这条线")} accessibilityState={{ disabled: !mirror || thin }}
+        <PressableScale accessibilityRole="button" accessibilityLabel={tx("用这条线")} accessibilityState={{ disabled: !mirror || thin }}
           disabled={!mirror || thin} onPress={() => mirror && onUse(mirror)} style={[styles.primary, (!mirror || thin) && styles.disabled]}>
           <Text style={styles.primaryText}>{tx("用这条线")}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("重划")} disabled={!line}
+        </PressableScale>
+        <PressableScale accessibilityRole="button" accessibilityLabel={tx("重划")} disabled={!line}
           onPress={() => { setLine(null); setSidePoint(null); setHint(null); }} style={[styles.secondary, !line && styles.disabled]}>
           <Text style={styles.secondaryText}>{tx("重划")}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("取消")} onPress={onCancel} style={styles.secondary}>
-          <Text style={styles.secondaryText}>{tx("取消")}</Text>
-        </Pressable>
+        </PressableScale>
+        {/* 不写「取消」：那是取消整个点名的按钮的叫法，写一样的字会以为点过的人都没了（盲审第九轮 4.30）。 */}
+        <PressableScale accessibilityRole="button" accessibilityLabel={current ? tx("不改了，回去点名") : tx("不画了，回去点名")} onPress={onCancel} style={styles.secondary}>
+          <Text style={styles.secondaryText}>{current ? tx("不改了") : tx("不画了")}</Text>
+        </PressableScale>
       </View>
       {onClear ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("清除镜子线")} onPress={onClear} style={styles.secondary}>
+        <PressableScale accessibilityRole="button" accessibilityLabel={tx("清除镜子线")} onPress={onClear} style={styles.secondary}>
           <Text style={styles.secondaryText}>{tx("清除镜子线")}</Text>
-        </Pressable>
+        </PressableScale>
       ) : null}
     </View>
   );
@@ -166,6 +175,8 @@ export default function MirrorLineEditor({ imageUri, imageSize, boxes, current, 
 
 const styles = StyleSheet.create({
   block: { gap: STUDIO_SPACE.sm },
+  heading: { position: "absolute", left: 0, right: 0, bottom: "100%", paddingBottom: STUDIO_SPACE.sm },
+  title: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
   prompt: { color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.body, fontWeight: "700" },
   frame: { width: "100%", overflow: "hidden", borderRadius: STUDIO_RADIUS.control, backgroundColor: "#000" },
   box: { position: "absolute", borderWidth: 1, borderColor: "rgba(255,255,255,0.7)" },

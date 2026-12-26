@@ -86,6 +86,32 @@ test("在「现在的」里对调，等着看的新识别结果和选中的队�
   assert.equal(h.state.analysisPreview, waiting);
 });
 
+// 盲审第九轮 4.2：看着「新识别的」时有一个没说明的「撤销」，点了撤掉的是「现在的」那份作品里的换号。
+test("只有眼前这一份上做的对调能在这里撤：看着「新识别的」时不给「现在的」那份的撤销，反过来也一样", async () => {
+  const { h, api } = open((built) => ({ ...adopted(built),
+    analysisPreview: { ...built, processedAt: "2026-12-23T10:00:00Z", applicationStatus: "preview" } }));
+  assert.equal(api().swapDancersFrom(7, 1, 2), true);
+  await idle(api);
+  const swapped = h.state.autoAnalysis;
+  h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "preview" });
+  assert.equal(api().canUndoSwap, false);
+  assert.equal(api().undoSwap(), false);
+  assert.equal(h.state.autoAnalysis, swapped, "the work itself is untouched");
+  // 就在这份预览里做的，照旧能撤。
+  const waiting = h.state.analysisPreview;
+  assert.equal(api().swapDancersFrom(7, 1, 2), true);
+  await idle(api);
+  assert.equal(api().canUndoSwap, true);
+  h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
+  assert.equal(api().canUndoSwap, false);
+  h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "preview" });
+  assert.equal(api().undoSwap(), true);
+  assert.equal(h.state.analysisPreview, waiting);
+  assert.equal(api().canUndoSwap, false, "what is left to undo was made on the other one");
+  h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
+  assert.equal(api().canUndoSwap, true, "and it is offered there again");
+});
+
 /** 预览里在走位途中（7 秒）存一刻，再把最后一个队形换成 23 秒的站位。 */
 function withSavedMoments(h, run) {
   const { planMomentSave, withFormationDancers, withMomentInserted } = h.load("src/cv/runCorrections.ts");
@@ -131,6 +157,7 @@ test("对调先显示正在重算再动手，期间再点什么都不理，算�
   assert.equal(api().swapDancersFrom(3, 1, 2, 5), true);
   assert.equal(api().repairing, true, "busy from the tap itself");
   assert.match(api().busyText, /对调/);
+  assert.equal(api().rerecognising, false, "a swap is always written back: leaving loses nothing");
   assert.equal(h.state, before, "nothing is computed before the busy state is on screen");
   assert.equal(api().swapDancersFrom(9, 1, 2), false);
   assert.equal(api().canUndoSwap, false);
@@ -189,6 +216,7 @@ test("补点名从点下去就显示在忙；准备画面时再点一次不说�
   const first = api().addNamingAt(10);
   assert.equal(api().repairing, true, "busy from the tap itself");
   assert.match(api().busyText, /准备/);
+  assert.equal(api().rerecognising, false, "nobody has been tapped yet");
   const second = await api().addNamingAt(10);
   assert.deepEqual(second, { kind: "busy" });
   assert.equal(describeAddNaming(10, second), null);
@@ -196,7 +224,20 @@ test("补点名从点下去就显示在忙；准备画面时再点一次不说�
   assert.equal(api().busyText, null, "waiting for the user is not busy");
   nameEveryone(api);
   assert.match(api().busyText, /重新认人/);
+  assert.equal(api().rerecognising, true, "leaving now drops what was just tapped");
+  const sent = h.actions.length;
+  await until(() => h.actions.length > sent, "the result to be written back");
+  assert.equal(api().rerecognising, false, "written back: a tap still waiting in line is not asked about");
   assert.equal((await first).kind, "done");
   assert.equal(api().repairing, false);
   assert.equal(h.state.autoAnalysis.identity.clicks.length, 2);
+});
+
+test("停在视频放完之后点补点名：说没有画面，不说有人挡住，也不挪回最后几秒去点", async () => {
+  const { api } = open(adopted);
+  for (const time of [VIDEO.duration + 1, VIDEO.duration + 15]) {
+    assert.deepEqual(await api().addNamingAt(time), { kind: "video-over" });
+    assert.equal(api().repairing, false);
+    assert.equal(api().anchorNaming, null);
+  }
 });

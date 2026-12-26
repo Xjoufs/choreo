@@ -1,8 +1,9 @@
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Platform, StyleSheet, Text, View } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
 import type { ProjectFileActions } from "../../hooks/useProjectFileActions";
 import { tx } from "../../i18n/tx";
+import PressableScale from "../motion/PressableScale";
 
 export default function ProjectChangeDialog({ actions }: { actions: ProjectFileActions }) {
   if (Platform.OS !== "web" || typeof window === "undefined") return null;
@@ -11,10 +12,10 @@ export default function ProjectChangeDialog({ actions }: { actions: ProjectFileA
     // 和 iPhone 上项目页那一条说同一句话、同一个动作（GuidedProjectEditor）：自动保存失败时没有人要离开项目，
     // 原来写「当前项目未离开…再次选择不保存继续」，上面也没有能点的东西（盲测第 3 轮 4.9）。
     return actions.saveStatus === "error" ? (
-      <Pressable accessibilityRole="alert" accessibilityLabel={tx("未能保存到本机，点此重试")} style={styles.error}
+      <PressableScale accessibilityRole="alert" accessibilityLabel={tx("未能保存到本机，点此重试")} style={styles.error}
         onPress={() => void actions.save()}>
         <Text style={styles.errorText}>{tx("未能保存到本机：最近的修改还没存上。点此重试。")}</Text>
-      </Pressable>
+      </PressableScale>
     ) : null;
   }
   return (
@@ -24,21 +25,21 @@ export default function ProjectChangeDialog({ actions }: { actions: ProjectFileA
           <Text accessibilityRole="header" style={styles.title}>{tx("未能保存")}</Text>
           <Text style={styles.message}>{saving ? tx("正在保存，请稍候…") : tx("最近的修改没能存到本机。可以重试保存；选择不保存继续会丢失这些修改。")}</Text>
           <View style={styles.buttons}>
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("取消")} disabled={saving}
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("取消")} disabled={saving}
               accessibilityState={{ disabled: saving }} style={[styles.button, saving && styles.disabled]}
               onPress={() => void actions.resolveProjectChange("cancel")}>
               <Text style={styles.buttonText}>{tx("取消")}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("不保存继续")} disabled={saving}
+            </PressableScale>
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("不保存继续")} disabled={saving}
               accessibilityState={{ disabled: saving }} style={[styles.button, saving && styles.disabled]}
               onPress={() => void actions.resolveProjectChange("discard")}>
               <Text style={styles.discardText}>{tx("不保存继续")}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("保存并继续")} disabled={saving}
+            </PressableScale>
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("保存并继续")} disabled={saving}
               accessibilityState={{ disabled: saving }} style={[styles.button, styles.saveButton, saving && styles.disabled]}
               onPress={() => void actions.resolveProjectChange("save")}>
               <Text style={[styles.buttonText, styles.saveText]}>{tx("保存并继续")}</Text>
-            </Pressable>
+            </PressableScale>
           </View>
         </View>
       </View>

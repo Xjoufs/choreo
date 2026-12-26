@@ -60,6 +60,16 @@ export function withFormationAdded(formations: Formation[], added: Formation, ti
   return [...makingWay(formations, timeline, added.videoTime), added].sort((a, b) => a.videoTime - b.videoTime);
 }
 
+/**
+ * 去掉一个队形以后，给它让出过时间的那个队形回到了原来的结束：是哪一个，排第几。没有让过返回 null。before 是去掉之前的时间线。
+ */
+export function timeGivenBack(before: readonly TimelineBlock[], left: Formation[], holds: HoldSpan[] | undefined,
+  duration: number | null | undefined): Pick<TimelineBlock, "name" | "index"> | null {
+  const gaveWay = new Map(before.flatMap((block) => block.endBeforeWalk === undefined ? [] : [[block.formationId, block.end] as const]));
+  return buildFormationTimeline(left, holds, duration)
+    .find((block) => block.end >= (gaveWay.get(block.formationId) ?? Infinity) + SHOWN_STEP_SECONDS - 1e-6) ?? null;
+}
+
 /** 加进来以后它站几秒到几秒，别的队形的起止变了没有。before 是加之前的时间线。 */
 export function addedFormationEffect(before: readonly TimelineBlock[], formations: Formation[], holds: HoldSpan[] | undefined,
   duration: number | null | undefined, formationId: string): TimeEffect {

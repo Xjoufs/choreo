@@ -146,10 +146,10 @@ test("caption, previous / next and the time bar follow the moment on stage", () 
   const before = stageAtTime(timeline, 3);
   const after = stageAtTime(timeline, 50);
   assert.equal(describeMoment(holding), "队形 b　0:20–0:30");
-  assert.equal(describeMoment(moving), "换位中：队形 2 → 队形 3");
-  assert.equal(describeMoment(waiting), "空档：队形 2 之后，这段没有识别到站定的队形");
+  assert.equal(describeMoment(moving), "换位中：队形 b → 队形 c");
+  assert.equal(describeMoment(waiting), "空档：队形 b 之后，这段没有识别到站定的队形");
   assert.equal(describeMoment(before), "还没到第一个队形（0:10 开始）");
-  assert.equal(describeMoment(after), "最后一个队形之后（队形 3 到 0:44 结束）");
+  assert.equal(describeMoment(after), "最后一个队形之后（队形 c 到 0:44 结束）");
   assert.equal(describeMoment(stageAtTime([], 0)), "还没有队形");
   assert.equal(describeMoment(stageAtTime(buildFormationTimeline([A], undefined), 12.5)), "队形 a　0:12–0:13");
 
@@ -205,6 +205,8 @@ test("overview: numbers go into lanes above narrow blocks, crowded dots are spre
   assert.equal(overviewColumns(28, 343, 560), 3, "a phone keeps cards at least 96 wide and scrolls instead of shrinking to 6 columns");
   assert.equal(overviewColumns(200, 343, 560), 3, "too many to fit: as dense as the minimum card width allows, the list scrolls");
   assert.equal(overviewColumns(200, 900, 560), 6, "a wide iPad can still use up to 6 columns");
+  assert.equal(overviewColumns(12, 802, 860), 4);
+  assert.equal(overviewColumns(12, 802, 860, 4), 5, "notes written out over several lines make taller cards, so it takes another column to show them all at once");
   assert.equal(overviewColumns(0, 343, 560), 3);
   assert.equal(overviewColumns(12, 0, 0), 3);
 });

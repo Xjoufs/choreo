@@ -43,7 +43,7 @@ function read(path) {
   return untx(readFileSync(path, "utf8"));
 }
 
-function renderVideoStep(videoInfo, videoStatus) {
+function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, height: 844 }, extraProps = {}, formations = []) {
   const ts = require("typescript");
   const filename = "src/components/workflow/VideoStep.tsx";
   const output = ts.transpileModule(read(filename), {
@@ -66,9 +66,10 @@ function renderVideoStep(videoInfo, videoStatus) {
     "react-native": {
       Pressable: "Pressable",
       ScrollView: "ScrollView",
-      StyleSheet: { create: (styles) => styles },
+      StyleSheet: { create: (styles) => styles, hairlineWidth: 1 },
       Text: "Text",
       View: "View",
+      useWindowDimensions: () => windowSize,
     },
     "../../constants/theme": {
       STUDIO_COLORS: {},
@@ -77,11 +78,14 @@ function renderVideoStep(videoInfo, videoStatus) {
     },
     "../../state/useChoreography": {
       useChoreography: () => ({
-        state: { calibration: null, videoError: null, videoInfo, videoStatus },
+        state: { calibration: null, videoError: null, videoInfo, videoStatus, choreography: { formations } },
       }),
     },
     "../VideoPanel": { __esModule: true, default: "VideoPanel" },
+    "../../text/dancerNames": { dancerNames: () => new Map() },
+    "../motion/PressableScale": { __esModule: true, default: "Pressable" },
     "./AnchorNamingPanel": { __esModule: true, default: "AnchorNamingPanel" },
+    "./expectedPeople": { bestVideoText: () => "效果最好的视频" },
   };
   vm.runInNewContext(output, {
     exports: module.exports,
@@ -101,6 +105,7 @@ function renderVideoStep(videoInfo, videoStatus) {
     onRelinkVideo: () => {},
     onStartAnalysis: () => {},
     onToggleCalibration: () => {},
+    ...extraProps,
   });
 }
 
@@ -153,6 +158,7 @@ function renderVideoPanel(videoInfo, videoStatus) {
       View: "View",
       useWindowDimensions: () => ({ height: 844, width: 390 }),
     },
+    "expo-router": { useIsFocused: () => true },
     "../state/useChoreography": {
       useChoreography: () => ({
         dispatch: () => {},
@@ -213,7 +219,7 @@ test("mock VideoPanel renders only the approved import prompt", () => {
   assert.equal(flattenRenderedTree(tree).some((item) => item.type === "PlayerControls"), false);
 });
 
-test("real VideoPanel sources retain the chip and controls in every playback state", () => {
+test("real VideoPanel sources keep the controls in every playback state and are never labelled a sample", () => {
   for (const videoStatus of ["loaded", "loading", "error"]) {
     const tree = renderVideoPanel(
       { duration: 120, height: 1080, uri: "file:///clip.mp4", width: 1920 },
@@ -223,7 +229,9 @@ test("real VideoPanel sources retain the chip and controls in every playback sta
 
     // 2026-11-28（设计稿 L-02）：真实视频不再在画面角上显示机器生成的文件名。
     assert.equal(text.includes("clip.mp4"), false);
-    assert.equal(text.includes("示例视频"), videoStatus !== "loaded");
+    // 2026-12-24（盲审第三轮 2.6）：以前真实视频一进入加载或出错，角上就冒出「示例视频」，用户以为视频被换掉了。
+    // 示例作品没有视频，这个标签没有说得对的时候，整个去掉。
+    assert.equal(text.includes("示例视频"), false);
     assert.equal(flattenRenderedTree(tree).some((item) => item.type === "PlayerControls"), true);
   }
 });
@@ -240,6 +248,29 @@ test("mock video keeps real-video recovery actions reachable", () => {
     findByAccessibilityLabel(tree, "开始识别")[0]?.props.accessibilityState.disabled,
     true,
   );
+});
+
+// 2026-12-24 盲审第二轮：横屏 iPad 上「开始识别」排在视频下面，被屏幕底边切掉一半，「我自己摆队形」完全看不到。
+test("the start button is pinned below the scrolling content; a wide screen puts the other ways beside it", () => {
+  const video = { duration: 48, height: 1080, uri: "file:///dance.mp4", width: 1920 };
+  const part = (tree, pick) => flattenRenderedTree(tree).find(pick);
+  const labelsIn = (node) => ["开始识别", "我自己摆队形", "返回队形"].filter((label) => findByAccessibilityLabel(node, label).length === 1);
+
+  const phone = renderVideoStep(video, "loaded", { width: 390, height: 844 }, { onReviewFormations: () => {} });
+  assert.deepEqual(labelsIn(part(phone, (node) => node.props?.testID === "video-step-actions")), ["开始识别"], "a phone pins one row: the main button");
+  assert.deepEqual(labelsIn(part(phone, (node) => node.type === "ScrollView")), ["我自己摆队形", "返回队形"], "the other ways stay in the content above");
+
+  const tablet = renderVideoStep(video, "loaded", { width: 1194, height: 834 }, { onReviewFormations: () => {} });
+  assert.deepEqual(labelsIn(part(tablet, (node) => node.props?.testID === "video-step-actions")), ["开始识别", "我自己摆队形", "返回队形"]);
+  assert.deepEqual(labelsIn(part(tablet, (node) => node.type === "ScrollView")), [], "nothing is left to scroll to");
+});
+
+// 盲审第十轮 4.24：已经有 7 个队形，按钮还叫「我自己摆队形」，点下去打开的却是现有的队形。
+test("with formations in the project the by-hand button says it edits them", () => {
+  const video = { duration: 48, height: 1080, uri: "file:///dance.mp4", width: 1920 };
+  const tree = renderVideoStep(video, "loaded", undefined, { onReviewFormations: () => {} }, [{ formationId: "a" }]);
+  assert.equal(findByAccessibilityLabel(tree, "我自己摆队形").length, 0);
+  assert.equal(findByAccessibilityLabel(tree, "改队形").length, 1);
 });
 
 function loadAnalysisStepExports() {
@@ -271,6 +302,7 @@ function loadAnalysisStepExports() {
     "../../state/useChoreography": {
       useChoreography: () => ({ state: { videoInfo: null } }),
     },
+    "./expectedPeople": { bestVideoText: () => "效果最好的视频" },
   };
   vm.runInNewContext(read(filename), {
     exports: module.exports,
@@ -350,7 +382,9 @@ test("review counts and confirms formations by their plain needsReview flag, nev
   assert.equal(existsSync("src/components/workflow/reviewPresentation.ts"), false);
   assert.equal(existsSync("src/state/formationReview.ts"), false);
   assert.doesNotMatch(source, /reviewIssues|onResolveIssue|diagnosticSummary/);
-  assert.match(source, /const pendingCount = formations\.filter\(\(formation\) => formation\.needsReview === true\)\.length;/);
+  // 2026-12-24：数法挪到 src/utils/reviewPending.ts（只剩过渡待确认的卡也一起数），规则没变：只看 needsReview。
+  assert.match(source, /const pendingWork = pendingReviewWork\(formations, transitions\);\s+const pendingCount = pendingWork\.formations;/);
+  assert.match(read("src/utils/reviewPending.ts"), /if \(formation\.needsReview === true\) pending \+= 1;/);
   assert.match(source, /const formationPending = formation\.needsReview === true;/);
 });
 
@@ -359,7 +393,8 @@ test("review is video first and keeps one continuous read-only sequence", () => 
   // 2026-11-14：复核改成一屏的工作台，从上到下是视频 → 播放条 → 编号对照 → 队形图 → 操作，整页不再上下滚动。
   const video = source.indexOf("<VideoPanel");
   const transport = source.indexOf("<ReviewTransport");
-  const sequence = source.indexOf("<FormationReviewSequence");
+  // 2026-12-23：队形图单独定义（手机上和编号小图左右并排），这里看它放进页面的位置。
+  const sequence = source.indexOf("besideStage ? correctionBar(stageView)");
   // 2026-11-24：操作按钮这一排单独定义（手机上可滚时固定在底部），这里看它放进页面的位置。
   const actions = source.indexOf("{pinActions ? null : actions}");
   assert.match(source, /\{pinActions \? <View style=\{styles\.pinnedActions\}>\{actions\}<\/View> : null\}/);
@@ -371,10 +406,12 @@ test("review is video first and keeps one continuous read-only sequence", () => 
   assert.match(source, /<ScrollView scrollEnabled=\{tight\} bounces=\{tight\} contentContainerStyle=\{tight \? styles\.tightContent : styles\.fillContent\}>\{body\}<\/ScrollView>/,
     "the page may scroll only when the screen is too short to hold everything");
   assert.match(source, /column:\s*\{[\s\S]*?maxWidth:\s*960/);
-  assert.match(source, /<VideoPanel\s+reviewLabels=\{reviewLabels\}\s+onRelinkVideo=\{onRelinkVideo\}/);
+  assert.match(source, /<VideoPanel\s+reviewLabels=\{reviewLabels\}\s+reviewFrames=\{labelSource\?\.frames\}\s+onRelinkVideo=\{onRelinkVideo\}/);
   assert.match(source, /换成新的/);
   assert.match(source, /onPress=\{onApplyAnalysis\}/);
-  assert.match(source, /accessibilityLabel="识别详情"[\s\S]*?accessibilityState=\{\{ expanded: detailsExpanded \}\}/);
+  // 盲审第十轮 3.17 / 4.20：详情在底部弹层里打开，不再在页面中间展开（那样会把「正确」推到底栏下面）。
+  assert.match(source, /accessibilityLabel="识别详情"[\s\S]*?onPress=\{\(\) => setDetailsOpen\(true\)\}/);
+  assert.match(source, /<BottomSheet visible=\{detailsOpen\}/);
   assert.doesNotMatch(source, /PreviewFormation|previewDisclosure|toggleExpandedPreviewFormation/);
   assert.doesNotMatch(source, /低置信度|漏检|issueCount/);
 });
@@ -389,7 +426,7 @@ test("formation confirmation also accepts its inbound transition", () => {
   assert.match(review, /onConfirmFormationReview\(selectedFormation\.formationId\)/);
   // 过渡不再单独成卡（2026-11-12）：按 toFormationId 找到走向这个队形的那段过渡，在队形卡上一并确认。
   assert.match(review, /transition\.toFormationId === selectedFormation\.formationId && transition\.needsReview/);
-  assert.match(review, /if \(inboundTransition\) onConfirmTransitionReview\(inboundTransition\.transitionId\)/);
+  assert.match(review, /if \(inboundTransition\) \{\s*onConfirmTransitionReview\(inboundTransition\.transitionId\);/);
   assert.match(review, /队形正确/);
   assert.match(review, /编辑这个队形/);
   assert.doesNotMatch(review, /TransitionGroups|确认过渡/);
@@ -517,7 +554,9 @@ test("dedicated workspace keeps the stage primary and navigates a continuous for
   assert.match(source, /const formationStrip = side \? null : <ScrollView[^>]*horizontal/);
   assert.match(source, /const formationList = side \? <View testID="formation-side-list"/);
   assert.match(source, /formations\.map/);
-  assert.match(source, /router\.replace\(\{\s*pathname:\s*"\/formation\/\[formationId\]"/);
+  // 2026-12-24：换队形原地换（只改页面参数），不再 replace 换一页：整页连视频一起重建，每切一次闪两帧。
+  assert.match(source, /router\.setParams\(\{ formationId: targetId \}\)/);
+  assert.doesNotMatch(source, /router\.replace\(/);
   assert.doesNotMatch(
     source,
     // FormationTimeline 指的是那个时间线组件；取队形起止用的函数 buildFormationTimeline（src/cv）不算
@@ -559,6 +598,17 @@ test("compact video reuses one player and replaces the full control surface", ()
   assert.match(source, /compactPlayButton:\s*\{[\s\S]*?width:\s*44[\s\S]*?height:\s*44/);
 });
 
+// 2026-12-23 审查 G-3：真机上 locationX 是相对「手指最先碰到的最里层视图」算的。把手接触摸时，按住它一拖视频就跳回开头。
+test("the prep-page progress bar reads touches from the track, never from the knob, and keeps the drag when the page could scroll", () => {
+  const source = read("src/components/video/PlayerControls.tsx");
+  const at = source.indexOf("视频进度");
+  assert.ok(at > 0);
+  const track = source.slice(at);
+  assert.match(track, /<View pointerEvents="none" style=\{styles\.progressBar\}>/);
+  assert.match(track, /pointerEvents="none"\s+style=\{\[\s*styles\.progressThumb/);
+  assert.match(source, /onPanResponderTerminationRequest: \(\) => false/);
+});
+
 test("formation stage scales to the viewport within its margins", () => {
   const source = read("src/components/FormationEditor.tsx");
 
@@ -576,13 +626,15 @@ test("viewer and editor share a dark stage with one explicit dancer palette", ()
   const marker = read("src/components/DancerMarker.tsx");
   const backdrop = read("src/components/FormationStageBackdrop.tsx");
 
-  assert.match(viewer, /<FormationStageBackdrop\s*\/>/);
-  assert.match(editor, /<FormationStageBackdrop\s*\/>/);
+  assert.match(viewer, /<FormationStageBackdrop plain=\{compact\} frontGap=\{frontGap\}[^>]*\/>/);
+  assert.match(editor, /<FormationStageBackdrop workspace grid=\{!gridHidden\}\s*\/>/);
   assert.doesNotMatch(viewer, /DANCER_COLORS|getDancerColor|#fbfcfc/i);
   assert.match(marker, /dancerDisplayColor\(dancer\)/);
-  assert.match(backdrop, /舞台后方/);
-  assert.match(backdrop, /舞台前方/);
-  assert.match(backdrop, /fill="#0D0E15"/);
+  // 地面只画线；「舞台后方 / 观众」用普通文字写在舞台上（12 号字起），颜色只从 STAGE_COLORS 取。
+  assert.doesNotMatch(backdrop, /SvgText|#[0-9a-fA-F]{6}/);
+  assert.match(backdrop, /STAGE_COLORS\.floor/);
+  assert.match(viewer, /舞台后方/);
+  assert.match(viewer, /观众/);
 });
 
 test("dancer tap selects before optional name or color editing", () => {
@@ -593,7 +645,7 @@ test("dancer tap selects before optional name or color editing", () => {
 
   assert.ok(releaseStart >= 0 && terminateStart > releaseStart);
   assert.doesNotMatch(release, /setEditingDancerId/);
-  assert.match(source, /const DANCER_COLOR_PALETTE = \[/);
+  assert.match(source, /DANCER_COLOR_PALETTE\.map/);
   assert.match(source, /accessibilityLabel=\{tx\("设置舞者颜色/);
   assert.match(source, /onPress=\{\(\) => setDancerColor\(selectedDancer\.id, color\)\}/);
   assert.match(source, /minHeight:\s*44/);
@@ -718,4 +770,40 @@ test("editor route uses the guided controller and retires the vertical monolith"
     guided,
     /ProjectJourney|FormationReviewBanner|<FormationEditor|CorrectionPanel|<Timeline|BottomToolbar|StageBoard/,
   );
+});
+
+// 主人 2026-12-25：识别一做完就存项目。退出再打开、或者找完人后取消，回到这一页时要看得出那几分钟没有白等。
+test("a video whose people were already found offers to go on with the dancer count instead of starting over", () => {
+  const video = { duration: 48, height: 1080, uri: "file:///dance.mp4", width: 1920 };
+  const text = (tree) => flattenRenderedTree(tree).filter((node) => node.type === "Text").map((node) => node.props.children).flat(Infinity).filter((value) => typeof value === "string").join("|");
+  const fresh = renderVideoStep(video, "loaded");
+  assert.equal(findByAccessibilityLabel(fresh, "开始识别").length, 1);
+  assert.match(text(fresh), /准备舞蹈视频/);
+  const scanned = renderVideoStep(video, "loaded", undefined, { scanDone: true });
+  assert.equal(findByAccessibilityLabel(scanned, "接着填人数").length, 1);
+  assert.equal(findByAccessibilityLabel(scanned, "开始识别").length, 0);
+  assert.match(text(scanned), /已经逐帧找完人了，不用再等/);
+  assert.doesNotMatch(text(scanned), /准备舞蹈视频|再开始识别队形/);
+  // 上次的结果被系统清掉了：首页写着「点开接着做」，这里得说为什么又要从头找。
+  const lost = renderVideoStep(video, "loaded", undefined, { scanLost: true });
+  assert.match(text(lost), /已经不在这台设备上了，要重新逐帧找一遍/);
+  assert.equal(findByAccessibilityLabel(lost, "开始识别").length, 1);
+  // 已经有识别结果的作品是另一回事：重新识别。
+  assert.equal(findByAccessibilityLabel(renderVideoStep(video, "loaded", undefined, { scanDone: true, recognisedBefore: true }), "重新识别").length, 1);
+
+  // 点名点到一半的：接着点，或者从头点（盲审第七轮 1.4）。识别过的作品重新识别到一半也一样。
+  const savedNaming = { rounds: 2, people: 5, finished: false };
+  for (const recognisedBefore of [false, true]) {
+    const half = renderVideoStep(video, "loaded", undefined, { scanDone: true, savedNaming, onRestartNaming() {}, recognisedBefore });
+    assert.equal(findByAccessibilityLabel(half, "接着点名").length, 1);
+    assert.equal(findByAccessibilityLabel(half, "重新点名").length, 1);
+    assert.equal(findByAccessibilityLabel(half, "接着填人数").length + findByAccessibilityLabel(half, "重新识别").length, 0);
+    assert.match(text(half), /上次按 5 位舞者点完了 2 次，编号都留着。从下一次接着点就行/);
+  }
+  const wiped = renderVideoStep(video, "loaded", undefined, { scanLost: true, savedNaming, onRestartNaming() {} });
+  assert.equal(findByAccessibilityLabel(wiped, "接着点名").length, 1);
+  assert.match(text(wiped), /编号都留着。只是找人的结果已经不在这台设备上了，要先重新逐帧找一遍/);
+  const settled = renderVideoStep(video, "loaded", undefined, { scanDone: true, savedNaming: { ...savedNaming, finished: true }, onRestartNaming() {} });
+  assert.equal(findByAccessibilityLabel(settled, "接着识别").length, 1, "he said these rounds were enough: nothing left to mark");
+  assert.match(text(settled), /不用再点，接着就出结果/);
 });

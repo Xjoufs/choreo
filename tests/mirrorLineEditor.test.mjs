@@ -23,6 +23,7 @@ const reactNative = {
   Alert: { alert() {} },
   Platform: { OS: "ios" },
   PanResponder: { create: (config) => ({ panHandlers: config }) },
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
 };
 // 1280×720 的画面，6 个人站在下半幅（头顶在 0.45），上面是墙。
 const IMAGE = { width: 1280, height: 720 };
@@ -102,4 +103,19 @@ test("竖着划线把最左边一个人划进镜子：只有这一个人的框�
   s.tap(30, 100);
   assert.equal(s.dashed(), 1);
   assert.doesNotMatch(text(s.render()), WARNING);
+});
+
+// 盲审第九轮 4.30：线的「取消」和底部取消整个点名的「取消」写得一样，分不清点哪个会丢掉点过的人。
+test("leaving the line is worded as leaving the line, never as 取消", () => {
+  const h = harness(undefined, { platform: "ios", stubs: { "react-native": reactNative } });
+  const Editor = h.load("src/components/workflow/MirrorLineEditor.tsx").default;
+  const left = [];
+  const words = (current) => {
+    const tree = h.render(Editor, { imageUri: null, imageSize: IMAGE, boxes: BOXES, current, onUse() {}, onCancel: () => left.push(current ? "edit" : "new"), onClear: current ? () => {} : undefined });
+    find(tree, (node) => /回去点名$/.test(node.props?.accessibilityLabel ?? "")).props.onPress();
+    return findAll(tree, (node) => node.type === "Pressable").map(text);
+  };
+  assert.deepEqual(words(null), ["用这条线", "重划", "不画了"]);
+  assert.deepEqual(words({ a: { x: 0.1, y: 0 }, b: { x: 0.1, y: 1 }, sidePoint: { x: 0, y: 0.5 } }), ["用这条线", "重划", "不改了", "清除镜子线"]);
+  assert.deepEqual(left, ["new", "edit"]);
 });

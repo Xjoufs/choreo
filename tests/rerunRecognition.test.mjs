@@ -175,7 +175,12 @@ test("换成新的：问的时候说清换掉几个、其中自己排的和改�
   done[2].find((button) => button.text === "换回原来的").onPress();
   assert.deepEqual(kept(page.h.state), before, "原来的队形（自己排的、改过的）、过渡和上一次的识别结果都回来了");
   assert.equal(page.h.state.analysisPreview, fresh, "新识别的那一份还等在一边，可以再看再定");
-  assert.equal(page.h.state.reviewSource, "preview");
+  // 盲审第八轮 2.11：换回来以后标题还是「新识别的结果」，第一眼以为没换回来。
+  assert.equal(page.h.state.reviewSource, "current", "看到的就是换回来的那一份");
+  assert.equal(page.look().review.props.pendingApplication, false);
+  const back = page.h.alerts.at(-1);
+  assert.equal(back[0], `已换回之前的 ${total} 个队形`);
+  assert.equal(back[1], `新识别的 ${fresh.formations.length} 个还在「新识别的」里，想换随时能换。`);
 
   assert.equal(page.h.state.replacedWork ?? null, null, "撤销回去了就没有换下来的那一份");
 });
@@ -379,3 +384,70 @@ test("项目里没有队形时，识别出的队形直接用上（和页面上�
   assert.equal(h.state.analysisPreview, null);
   assert.equal(h.state.autoAnalysis.applicationStatus, "applied");
 });
+
+// 盲审第十轮 1.18：转完圈直接换了页，没说识别成功了。自动打开的一览带着 done，那一页说一句「识别好了」（formationSyncScreen.test.mjs）；
+// 再识别一次停在检查编号页等着换，不打开一览，也就没有这一句。
+test("第一次识别完自动打开一览，并告诉那一页是刚识别完的；再识别一次不会再打开它", async () => {
+  const page = openProject({ native: fakeDetectionNative() });
+  await recogniseOnce(page, (state) => state.choreography.formations.length > 0);
+  page.look();
+  const opened = [{ pathname: "/formation-sync", params: { tab: "overview", entry: "auto", done: "1" } }];
+  assert.deepEqual(page.h.routes, opened);
+  await recogniseOnce(page, (state) => state.analysisPreview !== null);
+  page.look();
+  assert.deepEqual(page.h.routes, opened);
+});
+
+// 2026-12-24 盲审第三轮 1.8：点名点到一半，点「换一个时刻」，已经点好的人直接没了，不问也回不去。
+test("点名页换一个时刻：这一刻点过人就先问一句，留下则一个都不丢；还没点过直接换", async () => {
+  const changed = [];
+  const naming = (extra) => ({ expectedPeople: 4, anchorIndex: 1, anchorCount: 3, time: 20, imageUri: null, imageSize: { width: 1920, height: 1080 },
+    boxes: [], points: [undefined, undefined, undefined, undefined], activeDancer: 1, problems: [null, null, null, null], hints: [],
+    canChangeAnchor: true, reference: null, ...extra });
+  const analysis = { status: "idle", anchorNaming: naming({ canUndo: false }), changeAnchor: () => changed.push("changed") };
+  const page = openProject({ analysis });
+  const asked = () => page.h.alerts.filter((alert) => alert[0] === "换一个时刻？");
+
+  // 还没点过人：不问，直接换。
+  page.look().video.props.onChangeAnchor();
+  await settle();
+  assert.deepEqual([asked().length, changed.length], [0, 1]);
+
+  // 点了 2 个人以后：先问。答「留在这一刻」就什么都不动。
+  page.h.controllers.anchorNaming = naming({ points: [{ x: 0.2, y: 0.5 }, { x: 0.4, y: 0.5 }, undefined, undefined], canUndo: true });
+  page.look().video.props.onChangeAnchor();
+  await settle();
+  assert.equal(asked().length, 1, "asks before dropping the marks");
+  assert.match(asked()[0][1], /已经点好的人不会带到新的时刻/);
+  assert.equal(changed.length, 1, "nothing happens until the question is answered");
+  asked()[0][2].find((button) => button.text === "留在这一刻").onPress();
+  await settle();
+  assert.equal(changed.length, 1, "staying keeps the moment and the marks");
+
+  // 再点一次，答「换一个时刻」才换。
+  page.look().video.props.onChangeAnchor();
+  await settle();
+  asked().at(-1)[2].find((button) => button.text === "换一个时刻").onPress();
+  await settle();
+  assert.equal(changed.length, 2);
+
+  // 回上一个时刻看到的那一页（盲审第十轮 1.10）：没有能撤销的一步，点过的人一样会没，照样先问；
+  // 是第一次的话，后面照着它点过的几次也要重来，说出来。
+  page.h.controllers.anchorNaming = naming({ points: Array(4).fill({ x: 0.2, y: 0.5 }), canUndo: false });
+  page.look().video.props.onChangeAnchor();
+  await settle();
+  assert.equal(asked().length, 3);
+  asked()[2][2].find((button) => button.text === "留在这一刻").onPress();
+  await settle();
+  page.h.controllers.anchorNaming = naming({ anchorIndex: 0, autoNumbered: true, points: Array(4).fill({ x: 0.2, y: 0.5 }), canUndo: false, leadsLater: true });
+  page.look().video.props.onChangeAnchor();
+  await settle();
+  assert.match(asked()[3][1], /后面点过的几次是照着这一张认人的，也要重新点/);
+  assert.equal(changed.length, 2, "nothing changes until the question is answered");
+
+  // 补点名（检查页上的那一种）没有这个按钮，照旧。
+  page.h.controllers.anchorNaming = naming({ repair: { time: 20 }, canUndo: true });
+  const repair = page.look();
+  assert.equal(find(repair.tree, (node) => node.props?.onChangeAnchor)?.props.onChangeAnchor, undefined);
+});
+

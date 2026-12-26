@@ -86,6 +86,25 @@ test("F09 lost and zero-confidence evidence never produces a normal video positi
   }
 });
 
+// 盲审第十轮 4.2：接手的人看到每个队形都是绿色「已确认」，以为前一个人都核对过，其实一次「正确」都没点过。
+test("only a formation somebody pressed 正确 on says 已确认; confirming just the way in names the transition", () => {
+  const base = project();
+  const [formation] = base.choreography.formations;
+  const second = { ...formation, formationId: "f2", name: "队形 2 · 一排", videoTime: 5, needsReview: false };
+  const way = { transitionId: "t", fromFormationId: formation.formationId, toFormationId: "f2", startTime: 1, endTime: 5, duration: 4, needsReview: true };
+  const h = harness({ ...base, choreography: { ...base.choreography, formations: [{ ...formation, needsReview: false }, second] }, formationTransitions: [way] });
+  const render = review(h);
+  const badge = (text) => find(render(), (node) => node.type === "Text" && node.props.children === text);
+  assert.ok(badge("不用确认"), "nobody was asked about it, and nobody looked");
+  assert.equal(badge("已确认"), null);
+  const { onSelect } = find(render(), (node) => node.type === "FormationReviewSequence").props;
+  onSelect({ type: "formation", id: "f2", time: 5, formation: second });
+  assert.ok(badge("过渡待确认"));
+  press(render(), "过渡正确");
+  assert.ok(badge("不用确认"), "only the transition was confirmed");
+  assert.ok(badge("走到「队形 2 · 一排」的过渡已确认"));
+});
+
 test("F13 needsReview without details exposes a real confirmation and undo", () => {
   const h = harness(project());
   const render = review(h);

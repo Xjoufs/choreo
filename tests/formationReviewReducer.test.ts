@@ -326,3 +326,33 @@ test("去掉人以后，待确认原因里不再提他", () => {
   assert.equal(reasons(moved), formation.reviewReasons);
 });
 
+
+// 盲审第十轮 4.2：没人点过「正确」的队形也写着绿色「已确认」。有没有人点过，只看 confirmed 这一项。
+test("只有点了「正确」才记成有人确认过：能撤销重做，存盘和 .dance 带着走，旧作品分不出来就不写", () => {
+  const state = createState();
+  const confirmed = choreographyReducer(state, { type: "CONFIRM_FORMATION_REVIEW", payload: "f-1" });
+  assert.equal(confirmed.choreography.formations[0].confirmed, true);
+  assert.equal(confirmed.autoAnalysis?.formations[0].confirmed, true, "识别结果那一份也记：还没采用时页面看的是它");
+  const undone = choreographyReducer(confirmed, { type: "UNDO_FORMATION_EDIT" });
+  assert.equal(undone.choreography.formations[0].confirmed, undefined);
+  assert.equal(choreographyReducer(undone, { type: "REDO_FORMATION_EDIT" }).choreography.formations[0].confirmed, true);
+
+  const reopen = (formation: object) => importProjectJSON(JSON.stringify({
+    version: "0.1.0", project: { title: "Seen", bpm: 120, timeSignature: "4/4", dancerCount: 2 }, formations: [formation], formationMarkers: [],
+  }))!.formations[0];
+  assert.equal(reopen(confirmed.choreography.formations[0]).confirmed, true);
+  assert.equal("confirmed" in reopen({ ...pendingFormation, needsReview: false }), false, "旧作品：不待确认，但分不出有没有人点过");
+  assert.equal("confirmed" in reopen({ ...pendingFormation, needsReview: true, confirmed: true }), false, "待确认的不会同时是确认过的");
+  assert.equal("confirmed" in reopen({ ...pendingFormation, needsReview: false, confirmed: "yes" }), false);
+});
+
+test("点过「正确」以后：自己拖一下还算；软件重新排的站位（增减人、换摆法、用此刻替换）不再算，也不标待确认", () => {
+  const confirmed = choreographyReducer(createState(), { type: "CONFIRM_FORMATION_REVIEW", payload: "f-1" });
+  const dancers = confirmed.choreography.formations[0].dancers.map((dancer) => dancer.id === 1 ? { ...dancer, x: 35 } : dancer);
+  const dragged = choreographyReducer(confirmed, { type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f-1", dancers } });
+  assert.equal(dragged.choreography.formations[0].confirmed, true);
+  const refitted = choreographyReducer(confirmed, { type: "REFIT_FORMATIONS", payload: { patches: [{ formationId: "f-1", dancers: [...dancers, { id: 3, name: "3", x: 50, y: 40 }] }] } });
+  assert.equal(refitted.choreography.formations[0].confirmed, undefined);
+  assert.equal(refitted.choreography.formations[0].needsReview, false);
+  assert.equal(choreographyReducer(refitted, { type: "UNDO_FORMATION_EDIT" }).choreography.formations[0].confirmed, true);
+});

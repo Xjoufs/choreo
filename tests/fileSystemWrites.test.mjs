@@ -130,6 +130,25 @@ test("a shared .dance copy holds the whole project when the share sheet opens", 
   assert.deepEqual(h.alerts, []);
 });
 
+// 作品名自动带号以后：分享出去的文件叫界面上看到的那个名字，文件里存的仍是中文默认名（对方的界面照自己的语言显示）。
+test("the shared file is named as the piece reads on screen, and the default name inside stays the stored one", async () => {
+  for (const [locale, fileName] of [["zh", "未命名编舞 2.dance"], ["en", "Untitled piece 2.dance"]]) {
+    const h = harness();
+    const fs = sdk58FileSystem();
+    const shared = [];
+    h.stubs["react-native"].Platform.OS = "ios";
+    Object.assign(h.stubs["expo-file-system"], fs.module);
+    Object.assign(h.stubs["expo-sharing"], { isAvailableAsync: async () => true, shareAsync: async (uri) => { shared.push([uri, JSON.parse(fs.disk.get(uri)).project.title]); } });
+    h.state = projectState("a", "未命名编舞 2");
+    const { setTxLocale } = h.load("src/i18n/tx.ts");
+    setTxLocale(locale);
+    try { await h.render(h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions).exportProject(); } finally { setTxLocale("zh"); }
+    assert.equal(shared.length, 1);
+    assert.ok(decodeURIComponent(shared[0][0]).endsWith(`/${fileName}`), shared[0][0]);
+    assert.equal(shared[0][1], "未命名编舞 2");
+  }
+});
+
 // 盲测第 2 轮 3.28：分享失败只弹「错误 / 导出失败」。现在说清项目没事、为什么失败、接下来怎么办。
 test("a failed share says the project is untouched, why it failed when that is known, and what to do next", async () => {
   const run = async ({ os = "ios", shareAsync = async () => {}, write } = {}) => {

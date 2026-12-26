@@ -49,6 +49,7 @@ test("a matching analyzed box produces one normalized label", () => {
       normalizedX: 0.5,
       normalizedY: 0.2,
       normalizedFootY: 0.8,
+      normalizedHalfWidth: 0.1,
     }],
   );
 });
@@ -115,15 +116,77 @@ test("the number tag sits under the dancer's feet, clear of the whole body", () 
   assert.equal(tag.left + REVIEW_TAG_SIZE / 2, rect.offsetX + 0.5 * rect.renderedW, "centred under the person");
 });
 
-test("with no room under the feet the tag goes above the head, and never leaves the picture", () => {
+test("with no room under the feet the tag stays at the dancer's own feet and never leaves the picture", () => {
   const rect = { renderedW: 400, renderedH: 400, offsetX: 0, offsetY: 0 };
-  // 脚贴着画面底边：改贴头顶上方，仍然不压在人身上。
-  const low = reviewTagPosition({ normalizedX: 0.5, normalizedY: 0.4, normalizedFootY: 0.99 }, rect);
-  assert.ok(low.top + REVIEW_TAG_SIZE <= 0.4 * 400, `tag bottom ${low.top + REVIEW_TAG_SIZE} must be above the head at 160`);
-  // 人占满整个画面高度：只能压在画面底边以内。
-  const full = reviewTagPosition({ normalizedX: 0.999, normalizedY: 0, normalizedFootY: 1 }, rect);
+  // 脚贴着画面底边：压在底边以内，仍在自己脚边；不挪到头顶（头顶是后排的人）。
+  const low = reviewTagPosition({ normalizedX: 0.5, normalizedFootY: 0.99 }, rect);
+  assert.equal(low.top, 400 - REVIEW_TAG_SIZE);
+  assert.ok(low.top > 0.4 * 400, "below the head, on the dancer's own legs");
+  // 人占满整个画面高度：同样压在画面底边以内。
+  const full = reviewTagPosition({ normalizedX: 0.999, normalizedFootY: 1 }, rect);
   assert.equal(full.top, 400 - REVIEW_TAG_SIZE);
   assert.ok(full.left + REVIEW_TAG_SIZE <= 400);
+});
+
+// ---- 2026-12-23：前后站的时候，前排的牌子不能贴到后排的人身上 ----
+import { reviewTagPositions } from "../src/components/workflow/reviewVideoOverlay";
+
+test("a front dancer's tag stays on the front dancer when someone stands right behind", () => {
+  const rect = { renderedW: 390, renderedH: 220, offsetX: 0, offsetY: 0 };
+  // 前排：脚在画面底边；后排：正后方，头在前排头顶上方、脚在前排腰的位置。
+  const front = { normalizedX: 0.5, normalizedY: 0.45, normalizedFootY: 0.99 };
+  const back = { normalizedX: 0.5, normalizedY: 0.2, normalizedFootY: 0.7 };
+  const [frontTag, backTag] = reviewTagPositions([front, back], rect);
+  const backBody = { top: back.normalizedY * rect.renderedH, bottom: back.normalizedFootY * rect.renderedH };
+  assert.ok(frontTag.top >= backBody.bottom, "front tag is below the back dancer's feet, not on their body");
+  assert.ok(frontTag.top + REVIEW_TAG_SIZE <= rect.renderedH);
+  assert.ok(backTag.top >= backBody.bottom, "back tag sits at the back dancer's own feet");
+  assert.ok(backTag.top + REVIEW_TAG_SIZE <= frontTag.top, "the two tags do not overlap");
+});
+
+// 2026-12-23 盲审：后排的人脚被前排挡住时，脚下的牌子正好压在前排的人胸口，看起来像认错了人。
+test("a back dancer hidden behind the front row gets the tag above their own head; the front row keeps theirs at the feet", () => {
+  const rect = { renderedW: 390, renderedH: 220, offsetX: 0, offsetY: 0 };
+  const front = { normalizedX: 0.5, normalizedY: 0.4, normalizedFootY: 0.9, normalizedHalfWidth: 0.06 };
+  const back = { normalizedX: 0.52, normalizedY: 0.2, normalizedFootY: 0.62, normalizedHalfWidth: 0.05 };
+  const [frontTag, backTag] = reviewTagPositions([front, back], rect);
+  assert.ok(frontTag.top >= front.normalizedFootY * rect.renderedH, "front tag under the front dancer's feet");
+  assert.ok(backTag.top + REVIEW_TAG_SIZE <= back.normalizedY * rect.renderedH, "back tag above the back dancer's head");
+  assert.ok(backTag.top >= 0, "and still inside the picture");
+  assert.deepEqual(reviewTagPositions([back, front], rect), [backTag, frontTag], "whatever order they arrive in");
+
+  // 后排的人站在前排两人之间的空当里，脚露在外面：牌子照旧在脚下。
+  const gapBack = { normalizedX: 0.7, normalizedY: 0.2, normalizedFootY: 0.62, normalizedHalfWidth: 0.05 };
+  const [, gapTag] = reviewTagPositions([front, gapBack], rect);
+  assert.ok(gapTag.top >= gapBack.normalizedFootY * rect.renderedH, "feet in the open: tag stays at the feet");
+
+  // 三排：中间的人脚被前排挡住，头顶又是最后一排的人。两头都不干净，留在脚下，不挪到更后面的人身上。
+  const last = { normalizedX: 0.52, normalizedY: 0.02, normalizedFootY: 0.45, normalizedHalfWidth: 0.05 };
+  const [, middleTag] = reviewTagPositions([front, back, last], rect);
+  assert.ok(middleTag.top >= back.normalizedFootY * rect.renderedH, "the middle dancer's tag stays at their own feet");
+});
+
+test("tags that would overlap move aside, keep to their own side, and stay inside the picture", () => {
+  const rect = { renderedW: 300, renderedH: 200, offsetX: 10, offsetY: 5 };
+  const boxes = (positions: Array<{ left: number; top: number }>) => positions.map((p) => ({ ...p, right: p.left + REVIEW_TAG_SIZE, bottom: p.top + REVIEW_TAG_SIZE }));
+  const disjoint = (positions: Array<{ left: number; top: number }>) => boxes(positions).every((a, i, all) =>
+    all.every((b, j) => i === j || a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+  // 两个人肩并肩，脚一样低，中心只差 6 像素。
+  const pair = [{ normalizedX: 0.5, normalizedFootY: 0.8 }, { normalizedX: 0.52, normalizedFootY: 0.8 }];
+  const [left, right] = reviewTagPositions(pair, rect);
+  assert.ok(disjoint([left, right]));
+  assert.ok(left.left < right.left, "each tag stays on its own dancer's side");
+  assert.equal(left.top, right.top, "side by side, not stacked");
+  // 输入顺序反过来，结果一样。
+  assert.deepEqual(reviewTagPositions([pair[1], pair[0]], rect), [right, left]);
+  // 六个人挤在右下角：全部不重叠、不出画面。
+  const crowd = Array.from({ length: 6 }, (_, i) => ({ normalizedX: 0.97 + i * 0.005, normalizedFootY: 0.99 }));
+  const placed = reviewTagPositions(crowd, rect);
+  assert.ok(disjoint(placed), JSON.stringify(placed));
+  for (const tag of boxes(placed)) {
+    assert.ok(tag.left >= rect.offsetX && tag.right <= rect.offsetX + rect.renderedW, JSON.stringify(tag));
+    assert.ok(tag.top >= rect.offsetY && tag.bottom <= rect.offsetY + rect.renderedH, JSON.stringify(tag));
+  }
 });
 
 // ---- 2026-11-22：编辑页视频参考「对准舞者」——全景里人只占中间一小块，手机上看不清 ----
@@ -194,4 +257,98 @@ test("when the dancers already fill the frame, or sizes are unknown, the video s
   const zoom = focusTransform({ width: 440, height: 153 }, video, corner)!;
   const renderedW = 1920 * (153 / 1080);
   assert.ok(Math.abs(zoom.translateX) <= (renderedW * zoom.scale - 440) / 2 + 0.01 || renderedW * zoom.scale <= 440);
+});
+
+// ---- 盲审第八轮 1.16、第九轮 3.15：换位时编号牌在头顶和脚下之间跳 ----
+import { planTagSides } from "../src/components/workflow/reviewVideoOverlay";
+import { loadRealFixture } from "./fixtures/realFixtures";
+
+const stageRect = { renderedW: 390, renderedH: 220, offsetX: 0, offsetY: 0 };
+/** 一段画面：每 0.1 秒一帧，people(t) 给出这时每个人的框（占画面的比例）。 */
+const clip = (seconds: number, people: (t: number) => Record<string, { x: number; top: number; foot: number; half?: number } | null>): NativePoseFrameDetection[] =>
+  Array.from({ length: Math.round(seconds * 10) + 1 }, (_, k) => k / 10).map((t) => ({
+    timestamp: t, imageSize: { width: 1000, height: 1000 }, needsReview: false,
+    persons: Object.entries(people(t)).flatMap(([trackId, at]) => at === null ? [] : [{
+      trackId, trackingState: "tracked" as const, identityConfidence: 1, confidence: 1, keypoints: [], needsReview: false,
+      bbox: { x1: (at.x - (at.half ?? 0.05)) * 1000, x2: (at.x + (at.half ?? 0.05)) * 1000, y1: at.top * 1000, y2: at.foot * 1000 },
+      footPoint: { x: at.x * 1000, y: at.foot * 1000 },
+    }]),
+  }));
+const front = { x: 0.5, top: 0.4, foot: 0.9, half: 0.06 };
+const behindFront = (x: number) => ({ x, top: 0.2, foot: 0.62 });
+
+test("two people brushing past each other: the tag stays where it is", () => {
+  // 后排的人从左走到右，在前排的人身后只有 0.3 秒左右。
+  const sides = planTagSides(clip(4, (t) => ({ front, back: behindFront(Math.min(0.94, 0.1 + t * 0.6)) })), stageRect);
+  const seen = new Set(Array.from({ length: 41 }, (_, k) => sides(k / 10).get("back")));
+  assert.deepEqual([...seen], ["feet"], "no jump up and back down");
+});
+
+test("somebody who stays hidden gets the tag above the head from the moment they are hidden, once, and keeps it after coming out", () => {
+  // 1 秒起走到前排的人身后，3 秒起走出来。
+  const x = (t: number) => (t < 1 ? 0.2 : t < 3 ? 0.51 : 0.8);
+  const sides = planTagSides(clip(5, (t) => ({ front, back: behindFront(x(t)) })), stageRect);
+  const at = (t: number) => sides(t).get("back");
+  assert.equal(at(0.9), "feet");
+  assert.equal(at(1), "head", "at once: while it waits, the tag would sit on the person in front and be read as their number");
+  assert.equal(at(4.5), "head", "nobody is in the way of the head: no reason to go back");
+  assert.equal(sides(2).get("front"), "feet", "the one in front never moves the tag");
+  // 看的是时刻，不是怎么来的：播到这里、从后面拖回来，结果一样。
+  assert.deepEqual([4.5, 2, 0.5, 2, 4.5].map(at), ["head", "head", "feet", "head", "head"]);
+});
+
+test("after changing sides a tag stays at least a second", () => {
+  // 脚下被挡 0.6 秒，接着头顶落到更后面的人身上、脚下空出来。
+  const sides = planTagSides(clip(6, (t) => ({
+    front: { ...front, x: t < 1.6 ? 0.5 : 0.9 }, back: behindFront(0.51), last: { x: t < 1.6 ? 0.1 : 0.51, top: 0, foot: 0.5 },
+  })), stageRect);
+  const when = Array.from({ length: 61 }, (_, k) => k / 10).filter((t, k, all) => k > 0 && sides(t).get("back") !== sides(all[k - 1]).get("back"));
+  assert.ok(when.length >= 1);
+  when.forEach((t, i) => { if (i > 0) assert.ok(t - when[i - 1] >= 1 - 1e-9, `changed at ${when}`); });
+  assert.equal(sides(5).get("back"), "feet", "and then it does come down: above the head it sits on somebody for good");
+});
+
+test("stopped to look: a tag that sits on somebody at this very moment moves to the clear side", () => {
+  const sides = planTagSides(clip(4, (t) => ({ front, back: behindFront(Math.min(0.94, 0.1 + t * 0.6)) })), stageRect);
+  assert.equal(sides(0.7).get("back"), "feet", "playing: stays through the crossing");
+  assert.equal(sides(0.7, true).get("back"), "head", "paused in the middle of it: who is who has to be readable");
+  assert.equal(sides(0.2, true).get("back"), "feet", "nothing in the way: nothing changes");
+});
+
+test("a tag is placed on the side it is given, and says how far the other side is", () => {
+  const back = { trackId: "back", normalizedX: 0.8, normalizedY: 0.2, normalizedFootY: 0.62, normalizedHalfWidth: 0.05 };
+  const [feet] = reviewTagPositions([back], stageRect);
+  const [head] = reviewTagPositions([back], stageRect, new Map([["back", "head" as const]]));
+  assert.deepEqual([feet.side, head.side], ["feet", "head"]);
+  assert.ok(head.top + REVIEW_TAG_SIZE <= 0.2 * stageRect.renderedH);
+  assert.equal(feet.top - head.top, head.travel, "so it can slide along the person instead of jumping");
+});
+
+test("on real footage of five dancers the tags change sides a few times in twenty seconds, not twice a second, and hardly ever sit on somebody", () => {
+  const { frames, sampleFps, expectedPeople } = loadRealFixture("itzy5-140-160.json.gz");
+  const people = Array.from({ length: expectedPeople }, (_, i) => ({ id: i + 1, name: String(i + 1), x: 50, y: 50, trackId: `dancer-${i + 1}` }));
+  const rect = { renderedW: 393, renderedH: 221, offsetX: 0, offsetY: 0 };
+  const sides = planTagSides(frames, rect);
+  const run = (planned: boolean) => {
+    const last = new Map<string, string>();
+    let changes = 0;
+    let onSomebody = 0;
+    let tags = 0;
+    for (const item of frames) {
+      const labels = buildReviewVideoLabels({ frames: [item], dancers: people, currentTime: item.timestamp, sampleFps });
+      reviewTagPositions(labels, rect, planned ? sides(item.timestamp) : undefined).forEach((spot, i) => {
+        const { trackId } = labels[i];
+        if (last.has(trackId) && last.get(trackId) !== spot.side) changes += 1;
+        last.set(trackId, spot.side);
+        tags += 1;
+        const x = spot.left + REVIEW_TAG_SIZE / 2, y = spot.top + REVIEW_TAG_SIZE / 2;
+        if (labels.some((other, j) => j !== i && Math.abs(x - other.normalizedX * rect.renderedW) < (other.normalizedHalfWidth ?? 0) * rect.renderedW &&
+          y > (other.normalizedY ?? 0) * rect.renderedH && y < other.normalizedFootY * rect.renderedH)) onSomebody += 1;
+      });
+    }
+    return { changes, share: onSomebody / tags };
+  };
+  assert.ok(run(false).changes > 40, `fixture: each picture on its own changes sides all the time, got ${run(false).changes}`);
+  assert.ok(run(true).changes <= 6, `got ${run(true).changes}`);
+  assert.ok(run(true).share < 0.05, `on somebody in ${(run(true).share * 100).toFixed(1)}% of the pictures`);
 });

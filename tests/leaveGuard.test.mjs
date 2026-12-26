@@ -18,7 +18,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 // confirmAsync 在确认框关掉后用 setTimeout 隔一拍才交还结果（审查 C-05）：等它走完。
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-function harness({ saveResult = true, busyMessage = null, state = dirtyState(), saveStatus = "idle" } = {}) {
+function harness({ saveResult = true, busyMessage = null, busyKind, state = dirtyState(), saveStatus = "idle" } = {}) {
   const router = { prevented: false, onPrevented: null, left: 0, dispatched: 0, disabled: 0 };
   const alerts = [];
   const saves = [];
@@ -81,7 +81,7 @@ function harness({ saveResult = true, busyMessage = null, state = dirtyState(), 
   }
   const { useLeaveGuard } = load("src/hooks/useLeaveGuard.ts");
   const save = async (options) => { saves.push(options); return saveResult; };
-  const render = () => { cursor = 0; return useLeaveGuard({ save, busyMessage }); };
+  const render = () => { cursor = 0; return useLeaveGuard({ save, busyMessage, busyKind }); };
   return { router, alerts, saves, actions, status, render };
 }
 
@@ -169,6 +169,23 @@ test("leaving during a busy task asks first and only leaves after the person agr
   press(h, "放弃并离开");
   await settle(); await tick();
   assert.equal(h.router.left, 1);
+
+  // 点完的几次点名都存着：标题不说「放弃」（盲审第七轮 1.4）。
+  const kept = harness({ busyMessage: "前面点完的会留着", busyKind: "resumable" });
+  kept.render();
+  kept.router.tryLeave();
+  assert.equal(kept.alerts.at(-1)[0], "现在离开？");
+  press(kept, "离开");
+  await settle(); await tick();
+  assert.equal(kept.router.left, 1);
+
+  const floor = harness({ busyMessage: "地面标了 2 个角", busyKind: "partial" });
+  floor.render();
+  floor.router.tryLeave();
+  assert.equal(floor.alerts.at(-1)[0], "现在离开？");
+  press(floor, "留下");
+  await settle();
+  assert.equal(floor.router.left, 0);
 });
 
 test("the page's own back button turns the guard off so its navigation is not blocked", () => {

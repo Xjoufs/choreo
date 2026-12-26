@@ -53,7 +53,7 @@ test("F01 reopening a saved project first saves the current draft, without askin
   await h.storage.saveProject(original, editorState());
   h.state = dirtyState();
   const tree = await home(h);
-  await find(tree, (node) => node.props?.accessibilityLabel === "打开项目 First project").props.onPress();
+  await find(tree, (node) => node.props?.accessibilityLabel?.startsWith("打开项目 First project，")).props.onPress();
   assert.equal(h.alerts.length, 0, "a successful save needs no confirmation");
   assert.equal(restores(h), 1);
   assert.notEqual(h.disk, null);
@@ -176,7 +176,7 @@ test("F04 missing video metadata survives import save and local reopen with reli
   const file = await h.storage.loadProject(restored.projectId);
   assert.deepEqual(file.video, JSON.parse(h.importJSON).video);
   const next = harness(h.disk);
-  await find(await home(next), (node) => node.props?.accessibilityLabel === "打开项目 First project").props.onPress();
+  await find(await home(next), (node) => node.props?.accessibilityLabel?.startsWith("打开项目 First project，")).props.onPress();
   const reopened = next.actions.find((action) => action.type === "RESTORE_PROJECT_DATA");
   assert.equal(reopened.payload.videoStatus, "error");
   assert.equal(reopened.payload.videoMetadata.duration, 120);
@@ -370,6 +370,14 @@ test("opening a saved work re-checks the request after the video is resolved and
   const body = source.slice(source.indexOf("const loadProjectById"), source.indexOf("const featuredProject"));
   const afterResolve = body.slice(body.indexOf("await resolveProjectVideo("));
   assert.match(afterResolve.slice(0, afterResolve.indexOf("const videoInfo")), /request !== projectRequest\.current/);
-  assert.match(source, /const handleLoadProject = async \(id: string\) => \{\s*if \(opening\) return;/);
-  assert.equal((source.match(/disabled=\{opening\}/g) ?? []).length, 3);
+  assert.match(source, /const handleLoadProject = async \(id: string\) => \{\s*if \(busy\) return;/);
+  // 2026-12-24 走查 A-9：准备视频或正在打开时，别的入口都先不能点（以前还能点，点了刚选的视频被悄悄丢掉）。
+  assert.match(source, /const busy = isLoading \|\| starting \|\| opening !== null;/);
+  assert.match(source, /const importDisabled = !isRealPickerAvailable \|\| busy;/);
+  // 设置、手工创建、.dance、首卡、首卡删除、列表行、列表行删除、示例：八个入口都跟着 busy 停用。
+  assert.equal((source.match(/disabled=\{busy\}/g) ?? []).length, 8);
+  // 「正在打开」写在被点的那一个上，不再出现在「打开 .dance 文件」按钮上（走查 A-2）。
+  assert.match(source, /opening === "file" \? tx\("正在打开…"\) : tx\("打开 \.dance 文件"\)/);
+  assert.match(source, /opening === featuredProject\.id \? tx\("正在打开…"\) : projectStatus\(featuredProject\)/);
+  assert.match(source, /if \(opening === project\.id\) lines\[lines\.length - 1\] = tx\("正在打开…"\);/);
 });

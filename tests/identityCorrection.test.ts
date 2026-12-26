@@ -60,7 +60,8 @@ test("a swap after manual edits changes the per-frame numbers and keeps the edit
   assert.equal(kept.formationId, edited.formationId);
   assert.deepEqual(kept.dancers, edited.dancers);
   assert.equal(kept.needsReview, true);
-  assert.deepEqual(kept.reviewReasons?.[0], { kind: "renumbered", dancerIds: [1, 2], time: 4 });
+  // before：记下改号以前不用确认，换回来能照那时恢复（盲审第十轮 4.6）。
+  assert.deepEqual(kept.reviewReasons?.[0], { kind: "renumbered", dancerIds: [1, 2], time: 4, before: { swaps: 0 } });
   assert.equal(outcome.keptManual, 1);
   assert.equal(describeReviewReason(kept.reviewReasons), "编号改过，这个手动改的队形没有自动更新，请核对 1、2 号。");
   assert.deepEqual(outcome.transitions.map((t) => [t.fromFormationId, t.toFormationId]), [[first.formationId, edited.formationId]]);
@@ -168,6 +169,60 @@ function threeStanding(): AutoFormationAnalysisRun {
   return { ...run, applicationStatus: "applied" };
 }
 
+// 盲审第十轮 4.13：把 1、4 对调以后，视频里红衣是 4 号，正下面的小图里红衣还是 1 号。
+test("小图和视频说同一件事：看哪个队形，几号的小图就是那个队形里视频上标着几号的人", () => {
+  const run = twoHolds();
+  const [first, second] = run.formations;
+  const current = { formations: [first, second], transitions: run.formationTransitions };
+  /** 小图里 n 号的人框中心，和视频上（取图那一刻）标着 n 号的人的横坐标。 */
+  const sameAsVideo = (outcome: ReturnType<typeof swapKeepingEdits>, index: number) => {
+    const formation = outcome!.formations[index];
+    const reference = buildDancerReference(outcome!.analysis, formation)!;
+    return reference.dancerBoxes.map((box, dancer) => [Math.round((box!.x1 + box!.x2) / 2 * WIDTH), reference.dancerTimes[dancer]]);
+  };
+  const untouched = { analysis: run, ...current } as NonNullable<ReturnType<typeof swapKeepingEdits>>;
+  assert.deepEqual([sameAsVideo(untouched, 0), sameAsVideo(untouched, 1)], [[[200, 0], [500, 0]], [[200, 0], [500, 0]]], "没对调过：都取点名那一刻");
+
+  // 整支舞从 4 秒起对调：前一个队形照旧；后一个队形里点名时的编号对不上了，取它自己那一刻。
+  const later = swapKeepingEdits(run, null, current, 4, 1, 2)!;
+  assert.deepEqual(sameAsVideo(later, 0), [[200, 0], [500, 0]]);
+  const at = later.formations[1].videoTime;
+  assert.deepEqual(shownAt(later.analysis, later.formations[1].dancers, at), [[1, 850], [2, 600]]);
+  assert.deepEqual(sameAsVideo(later, 1), [[850, at], [600, at]]);
+
+  // 从头对调整支舞：点名那一刻也换过，两个队形都还用点名的画面。
+  const whole = swapKeepingEdits(run, null, current, 0, 1, 2)!;
+  assert.deepEqual([sameAsVideo(whole, 0), sameAsVideo(whole, 1)], [[[500, 0], [200, 0]], [[500, 0], [200, 0]]]);
+
+  // 只在这个队形里对调：只有它自己的小图换。点名就在这个队形里的，还用点名那一刻。
+  const here = swapKeepingEdits(run, null, current, first.videoTime, 1, 2, { formationId: first.formationId })!;
+  assert.deepEqual([sameAsVideo(here, 0), sameAsVideo(here, 1)], [[[500, 0], [200, 0]], [[200, 0], [500, 0]]]);
+  const there = swapKeepingEdits(run, null, current, second.videoTime, 1, 2, { formationId: second.formationId })!;
+  assert.deepEqual(sameAsVideo(there, 0), [[200, 0], [500, 0]]);
+  assert.deepEqual(sameAsVideo(there, 1), [[850, second.videoTime], [600, second.videoTime]]);
+  // 换回来：和没动过一样。
+  const back = swapKeepingEdits(there.analysis, null, { formations: there.formations, transitions: there.transitions },
+    second.videoTime, 1, 2, { formationId: second.formationId })!;
+  assert.deepEqual(sameAsVideo(back, 1), [[200, 0], [500, 0]]);
+});
+
+test("用户自己加的队形里只换两个人的站位：小图也跟着视频上的牌子换；那一刻看不见的人留着点名时的小图", () => {
+  const run = twoHolds();
+  const [, second] = run.formations;
+  const [one, two] = second.dancers;
+  const added = { videoTime: 4, dancers: [{ ...one, trackId: two.trackId }, { ...two, trackId: one.trackId }] };
+  assert.deepEqual(shownAt(run, added.dancers, 4), [[1, 675], [2, 400]]);
+  const centres = (reference: NonNullable<ReturnType<typeof buildDancerReference>>) =>
+    reference.dancerBoxes.map((box, dancer) => [Math.round((box!.x1 + box!.x2) / 2 * WIDTH), reference.dancerTimes[dancer]]);
+  assert.deepEqual(centres(buildDancerReference(run, added)!), [[675, 4], [400, 4]]);
+
+  const lost = { ...run, frames: run.frames.map((frame) => Math.abs(frame.timestamp - 4) > 0.01 ? frame
+    : { ...frame, persons: frame.persons.filter((person) => person.trackId !== two.trackId) }) };
+  assert.deepEqual(centres(buildDancerReference(lost, added)!), [[200, 0], [400, 4]]);
+  // 视频放完以后手摆的队形没有画面：全用点名时的小图。
+  assert.deepEqual(buildDancerReference(run, { ...added, videoTime: 99 }), buildDancerReference(run));
+});
+
 test("只在一个队形里对调之后，又整支舞对调另一对人：小图只跟整支舞的那次走", () => {
   const run = threeStanding();
   assert.equal(run.formations.length, 1, "fixture: 一个队形");
@@ -196,8 +251,8 @@ test("renumbered review reasons survive save and reopen", () => {
 
 // ── 复核页「此处补点名」（设计稿 R-2） ──
 import { encodeDetection, decodeDetection } from "../src/services/detectionCacheCodec";
-import { mergeRebuiltKeepingEdits, planMomentSave, renumberedNear, withMomentInserted } from "../src/cv/runCorrections";
-import { describeAddNaming } from "../src/components/workflow/addNamingText";
+import { confirmedFormation, formationWithSwap, mergeRebuiltKeepingEdits, planMomentSave, renumberedNear, withMomentInserted } from "../src/cv/runCorrections";
+import { briefAddNaming, describeAddNaming } from "../src/components/workflow/addNamingText";
 
 test("the detection cache round-trips boxes, feet and colour descriptors", () => {
   const hist = new Float32Array([0.1, 0.2, 0.3]);
@@ -245,10 +300,11 @@ test("re-recognising after an extra naming keeps unchanged confirmed formations 
 
 test("what the user is told after tapping everyone here", () => {
   assert.equal(describeAddNaming(64, { kind: "done", time: 65.5, moved: true, keptManual: 2 }),
-    "1:04 有人挡住，已挪到 1:05。已按补点重新认人，前后的编号和队形都更新了。手动改过或已确认的 2 个队形编号有变，已标待确认。");
+    "1:04 有人挡住，已挪到 1:05。已按补点重新认人，前后的编号和队形都更新了。2 个队形的编号有变，已标待确认。");
   assert.equal(describeAddNaming(64, { kind: "done", time: 64, moved: false, keptManual: 0 }), "已按补点重新认人，前后的编号和队形都更新了。");
   assert.match(describeAddNaming(64, { kind: "no-moment" }) ?? "", /前后 3 秒都有人挡住/);
   assert.match(describeAddNaming(64, { kind: "no-cache" }) ?? "", /重新识别视频/);
+  assert.match(describeAddNaming(64, { kind: "video-over" }) ?? "", /视频已放完/);
   assert.equal(describeAddNaming(64, { kind: "cancelled" }), null);
 });
 
@@ -319,6 +375,22 @@ test("review 42-2: earlier swaps become two-person namings so re-recognising kee
 
 test("review 42-1: re-recognising is not applied when the piece changed meanwhile", () => {
   assert.match(describeAddNaming(64, { kind: "stale" }) ?? "", /这次补点没有生效/);
+});
+
+// 盲审第九轮 3.29：手机上队形图上面只有一行，整句放不下就变成「…」，全文又在下面写一遍。
+test("every result of adding a naming has a one-line form; what it leaves out goes in the extra line, not twice", () => {
+  const all: Parameters<typeof describeAddNaming>[1][] = [
+    { kind: "done", time: 65.5, moved: true, keptManual: 2 }, { kind: "done", time: 64, moved: false, keptManual: 0 },
+    { kind: "no-moment" }, { kind: "video-over" }, { kind: "stale" }, { kind: "limit" }, { kind: "no-cache" }, { kind: "unavailable" }, { kind: "busy" }, { kind: "cancelled" }];
+  for (const outcome of all) {
+    const full = describeAddNaming(64, outcome), { brief, extra } = briefAddNaming(64, outcome);
+    assert.equal(brief === undefined, full === null, `${outcome.kind}: said short exactly when it is said at all`);
+    // 393 宽的手机上那一行约 26 个字，旁边还要放得下「撤销」。
+    if (brief) assert.ok(brief.length <= 20 && brief.length < full!.length, `${outcome.kind}: ${brief}`);
+    if (extra) assert.ok(!extra.includes(brief!), `${outcome.kind}: ${extra}`);
+  }
+  assert.equal(briefAddNaming(64, all[0]).extra, "1:04 有人挡住，已挪到 1:05。2 个队形的编号有变，已标待确认。");
+  assert.equal(briefAddNaming(64, all[1]).extra, "", "nothing more to know: no empty second sentence");
 });
 
 // ---- 重建多出或少了队形时，自动队形的编号（auto-form-N）整体错开：手动改过的卡片仍要对着自己那一段 ----
@@ -399,7 +471,7 @@ test("对调换到的队形，原来写着「已确认」的退回待确认，�
   assert.equal(outcome.formations.length, 3);
   assert.deepEqual(outcome.formations.map((formation) => formation.needsReview === true), [false, true, true]);
   for (const formation of outcome.formations.slice(1)) {
-    assert.deepEqual(formation.reviewReasons?.[0], { kind: "renumbered", dancerIds: [1, 2], time: 7, updated: true });
+    assert.deepEqual(formation.reviewReasons?.[0], { kind: "renumbered", dancerIds: [1, 2], time: 7, updated: true, before: { swaps: 0 } });
     assert.equal(describeReviewReason(formation.reviewReasons), "1、2 号的编号改过，队形已经跟着换了，请核对一下。");
   }
   // 「手动改过的 N 个队形没动」只数真没动的。
@@ -410,6 +482,71 @@ test("对调换到的队形，原来写着「已确认」的退回待确认，�
   const partly = swapKeepingEdits(run, null, { formations: confirmed, transitions: run.formationTransitions }, 7, 1, 2,
     undefined, { endTime: run.segments[2].startTime - 0.5 })!;
   assert.deepEqual(partly.formations.map((formation) => formation.needsReview === true), [false, true, false]);
+});
+
+// 盲审第十轮 4.2：没人点过「正确」的队形也写「已确认」。confirmed 只在有人点过、又没有重新变成待确认时留着。
+// 4.6：把 1、2 换错再换回来，第 2、3 个队形仍留在待确认里，要重新核对。
+test("点过「正确」的记号：对调换了号就没了，换回来照原样恢复；没点过的恢复成没点过", () => {
+  const run = threeHolds();
+  const [first, second, third] = run.formations;
+  const seen = [confirmedFormation(first), confirmedFormation(second), { ...third, needsReview: false, reviewReasons: undefined }];
+  assert.equal(seen[1].confirmed, true);
+  const current = { formations: seen, transitions: run.formationTransitions };
+  const swapped = swapKeepingEdits(run, null, current, 7, 1, 2)!;
+  assert.deepEqual(swapped.formations.map((formation) => formation.confirmed), [true, undefined, undefined]);
+  assert.deepEqual(swapped.formations.map((formation) => formation.needsReview === true), [false, true, true]);
+  // 存盘、重开以后再换回来，也一样。
+  const reopened = swapped.formations.map((formation) => ({ ...formation, reviewReasons: normalizeReviewReasons(JSON.parse(JSON.stringify(formation.reviewReasons ?? null))) }));
+  const back = swapKeepingEdits(swapped.analysis, null, { formations: reopened, transitions: swapped.transitions }, 7, 1, 2)!;
+  assert.deepEqual(back.formations.map((formation) => formation.needsReview === true), [false, false, false]);
+  assert.deepEqual(back.formations.map((formation) => formation.confirmed), [true, true, undefined]);
+  assert.ok(back.formations.every((formation) => !formation.reviewReasons));
+  assert.deepEqual(back.formations.map((formation) => formation.dancers.map(({ id, x }) => [id, x])), seen.map((formation) => formation.dancers.map(({ id, x }) => [id, x])));
+});
+
+test("又换了别的人：编号改过的话接着说，全部换回去才恢复；手动改过的队形也一样", () => {
+  const run = threeHolds();
+  const [first, second, third] = run.formations;
+  const byHand = confirmedFormation({ ...third, isManuallyEdited: true, dancers: third.dancers.map((dancer) => ({ ...dancer, y: dancer.y + 1 })) });
+  const start = { formations: [first, confirmedFormation(second), byHand], transitions: run.formationTransitions };
+  const once = swapKeepingEdits(run, null, start, 7, 1, 2)!;
+  const at = (outcome: typeof once) => ({ formations: outcome.formations, transitions: outcome.transitions });
+  // 只有两个人，换一次再换一次就是换回去；中间插一次只换第二个队形的。
+  const again = swapKeepingEdits(once.analysis, null, at(once), 7, 1, 2, undefined, { endTime: run.segments[2].startTime - 0.5 })!;
+  assert.deepEqual(again.formations.map((formation) => formation.needsReview === true), [first.needsReview === true, false, true], "第二个换回去了，第三个还没有");
+  assert.equal(again.formations[1].confirmed, true);
+  const whole = swapKeepingEdits(again.analysis, null, at(again), run.segments[2].startTime - 0.5, 1, 2)!;
+  assert.equal(whole.formations[2].needsReview, false);
+  assert.equal(whole.formations[2].confirmed, true);
+  assert.deepEqual(whole.formations[2].dancers, byHand.dancers);
+});
+
+test("补点名重新认过人以后，「改号以前」不再作数", () => {
+  const run = threeHolds();
+  const seen = run.formations.map(confirmedFormation);
+  const swapped = swapKeepingEdits(run, null, { formations: seen.map((formation) => ({ ...formation, isManuallyEdited: true })), transitions: run.formationTransitions }, 7, 1, 2)!;
+  assert.ok(swapped.formations[2].reviewReasons?.[0].before);
+  const named = mergeRebuiltKeepingEdits(swapped.analysis, swapped.analysis, swapped, 0, { countChangedConfirmed: true });
+  assert.equal(named.formations[2].reviewReasons?.[0].kind, "renumbered");
+  assert.equal(named.formations[2].reviewReasons?.[0].before, undefined);
+});
+
+test("重算以后和原来一样的：点过「正确」的还算，没点过的不会变成点过", () => {
+  const run = threeHolds();
+  const current = { formations: [run.formations[0], confirmedFormation(run.formations[1]), { ...run.formations[2], needsReview: false, reviewReasons: undefined }], transitions: run.formationTransitions };
+  const same = mergeRebuiltKeepingEdits(run, run, current, 0, { countChangedConfirmed: true });
+  assert.deepEqual(same.formations.map((formation) => formation.confirmed), [undefined, true, undefined]);
+  // 换了镜子线，手动的一律重新核对。
+  const manual = { ...current, formations: current.formations.map((formation) => ({ ...formation, isManuallyEdited: true })) };
+  const asked = mergeRebuiltKeepingEdits(run, run, manual, 0, { countChangedConfirmed: true, reviewAllManual: true });
+  assert.deepEqual(asked.formations.map((formation) => [formation.needsReview, formation.confirmed]), [[true, undefined], [true, undefined], [true, undefined]]);
+});
+
+test("编辑页「从此起对调」一下改好几个队形，点过的「正确」不再算；只换这一个队形和拖动一样，还算", () => {
+  const seen = confirmedFormation(threeHolds().formations[1]);
+  assert.equal(formationWithSwap(seen, 1, 2, "from-here", true).confirmed, undefined);
+  assert.notEqual(formationWithSwap(seen, 1, 2, "from-here", true).needsReview, true);
+  assert.equal(formationWithSwap(seen, 1, 2, "this-only", false).confirmed, true);
 });
 
 test("核对用的小图取没被对调过的那次点名：后半段换到结尾，小图和前半段的视频还对得上（1.3）", () => {
@@ -474,7 +611,7 @@ test("从视频里换到结尾，片尾的队形跟着换，不标「没有自�
   const after = outcome.formations.find((formation) => formation.formationId === "tail")!;
   assert.deepEqual(after.dancers.map((dancer) => dancer.x), outcome.formations[2].dancers.map((dancer) => dancer.x), "和前一个队形还是同一种站法");
   assert.notDeepEqual(after.dancers.map((dancer) => dancer.x), tail.dancers.map((dancer) => dancer.x));
-  assert.deepEqual(after.reviewReasons, [{ kind: "renumbered", dancerIds: [1, 2], time: 7, updated: true }]);
+  assert.deepEqual(after.reviewReasons, [{ kind: "renumbered", dancerIds: [1, 2], time: 7, updated: true, before: { swaps: 0 } }]);
   assert.equal(after.needsReview, true);
   assert.equal(outcome.keptManual, 0);
   // 本来就待确认的：原来的原因留着，不再叠一条。

@@ -4,7 +4,7 @@ import test from "node:test";
 
 import { buildFormationTimeline } from "../src/cv/formationTimeline";
 import type { Formation } from "../src/types/formation";
-import { addedFormationEffect, withFormationAdded } from "../src/cv/planFormationRange";
+import { addedFormationEffect, timeGivenBack, withFormationAdded } from "../src/cv/planFormationRange";
 import { addedFormationText, timeEffectText } from "../src/text/formationTimeText";
 import { addedFormationName, FORMATION_MIN_GAP, planAddedFormation } from "../src/utils/addFormation";
 
@@ -292,4 +292,17 @@ test("前一个太短、借不出时间：不加，说清和哪一个挨得太�
   const formations = [own("a", 0, 2), own("b", 3, 8)];
   const plan = planAddedFormation({ formations, ranges: spans(formations), videoUri: "file:///v.mov", videoDuration: 48, videoTime: 0, formationId: "new" });
   assert.deepEqual(plan.kind === "no-room" && [plan.previous.formationId, plan.next.formationId], ["a", "b"]);
+});
+
+// 第九轮合并后复查、第十轮 2.4：加一个队形借走前一个的时间，又把它删掉（或挪走），前一个自己回到原来的结束。
+test("删掉加进来的队形：前一个的时间自己回来，说得出是哪一个；没让过时间的不说", () => {
+  const own = (id: string, start: number, end: number): Formation => ({ ...formation(id, start), startTime: start, endTime: end });
+  const formations = [own("a", 13, 20), own("b", 23, 26)];
+  const added = withFormationAdded(formations, own("new", 18, 20), spans(formations));
+  assert.deepEqual([added[0].startTime, added[0].endTime], [13, 20], "存着的不改");
+  assert.deepEqual([spans(added)[0].end, spans(added)[0].endBeforeWalk], [17, 20]);
+  const left = added.filter((item) => item.formationId !== "new");
+  assert.equal(spans(left)[0].end, 20);
+  assert.deepEqual([timeGivenBack(spans(added), left, undefined, null)?.name, timeGivenBack(spans(added), left, undefined, null)?.index], ["a", 1]);
+  assert.equal(timeGivenBack(spans(formations), [formations[0]], undefined, null), null, "没让过时间");
 });

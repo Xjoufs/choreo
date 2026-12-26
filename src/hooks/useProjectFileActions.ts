@@ -26,6 +26,7 @@ import {
   type ProjectSaveStatus,
 } from "../state/projectSaveService";
 import { tx } from "../i18n/tx";
+import { displayProjectTitle } from "../text/displayNames";
 import { describeSaveError } from "../text/saveErrorText";
 import { describeShareError } from "../text/shareErrorText";
 
@@ -290,7 +291,7 @@ export function useProjectFileActions({
       // 不让它抛出一句看不懂的技术报错（盲测 3.28 的弹窗就是这么来的）。
       if (Platform.OS === "web") throw Object.assign(new Error("Sharing a file is not available on web"), { code: "ERR_UNAVAILABLE" });
       const json = exportProjectJSON(choreography, editorState.current);
-      const file = new File(Paths.cache, `${shareFileName(choreography.choreography.title)}.dance`);
+      const file = new File(Paths.cache, `${shareFileName(displayProjectTitle(choreography.choreography.title))}.dance`);
       file.create({ overwrite: true });
       // SDK 58 起 write() 是异步的：写完再打开分享面板，否则分享出去的是空文件。
       await file.write(json);

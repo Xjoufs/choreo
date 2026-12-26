@@ -9,7 +9,6 @@ import { Feather } from "@expo/vector-icons";
 import { useCallback, useMemo, useState } from "react";
 import {
   PanResponder,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -17,6 +16,7 @@ import {
   type LayoutChangeEvent,
 } from "react-native";
 
+import PressableScale from "../motion/PressableScale";
 import { formatTime } from "../../utils/formatTime";
 import { tx } from "../../i18n/tx";
 import { nextPlaybackSpeed, playbackSpeedLabel, playbackSpeedText } from "../../utils/playbackSpeed";
@@ -53,17 +53,6 @@ export default function PlayerControls({
     setProgressWidth(Math.max(1, e.nativeEvent.layout.width));
   }, []);
 
-  const handleProgressPress = useCallback(
-    (e: { nativeEvent: { locationX: number } }) => {
-      const ratio = Math.max(
-        0,
-        Math.min(1, e.nativeEvent.locationX / progressWidth),
-      );
-      onSeek(ratio * duration);
-    },
-    [duration, onSeek, progressWidth],
-  );
-
   /** Seek to a position calculated from touch locationX. */
   const seekFromLocationX = useCallback(
     (locationX: number) => {
@@ -78,6 +67,8 @@ export default function PlayerControls({
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
+        // 准备页在可滚动的页面里：手指稍微上下一偏，拖动不能被页面滚动抢走。
+        onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (evt: GestureResponderEvent) => {
           seekFromLocationX(evt.nativeEvent.locationX);
         },
@@ -99,13 +90,13 @@ export default function PlayerControls({
       {/* Main controls row */}
       <View style={styles.controlsRow}>
         {/* Play / Pause */}
-        <Pressable accessibilityRole="button" accessibilityLabel={isPlaying ? tx("暂停") : tx("播放")} style={styles.playButton} onPress={onTogglePlay}>
+        <PressableScale accessibilityRole="button" accessibilityLabel={isPlaying ? tx("暂停") : tx("播放")} style={styles.playButton} onPress={onTogglePlay}>
           <Feather
             name={isPlaying ? "pause" : "play"}
             size={22}
             color="#ffffff"
           />
-        </Pressable>
+        </PressableScale>
 
         {/* Time display */}
         <Text style={styles.timeText}>{formatTime(currentTime, { padMinutes: true })}</Text>
@@ -115,22 +106,24 @@ export default function PlayerControls({
         <View style={styles.spacer} />
 
         {/* 播放速度：全 App 同一个循环键（设计稿 M-09）。 */}
-        <Pressable accessibilityRole="button" accessibilityLabel={playbackSpeedLabel(playbackSpeed)}
+        <PressableScale accessibilityRole="button" accessibilityLabel={playbackSpeedLabel(playbackSpeed)}
           style={styles.speedButton} onPress={() => onSpeedChange(nextPlaybackSpeed(playbackSpeed))}>
           <Text style={styles.speedText}>{playbackSpeedText(playbackSpeed)}</Text>
-        </Pressable>
+        </PressableScale>
 
         {/* Mute toggle */}
-        <Pressable accessibilityRole="button" accessibilityLabel={isMuted ? tx("取消静音") : tx("静音")} style={styles.muteButton} onPress={onToggleMute}>
+        <PressableScale accessibilityRole="button" accessibilityLabel={isMuted ? tx("取消静音") : tx("静音")} style={styles.muteButton} onPress={onToggleMute}>
           <Feather
             name={isMuted ? "volume-x" : "volume-2"}
             size={20}
             color="#ffffff"
           />
-        </Pressable>
+        </PressableScale>
       </View>
 
-      {/* Progress bar — PanResponder handles both tap and drag */}
+      {/* Progress bar — PanResponder handles both tap and drag.
+          里面的线和把手都不接触摸：真机上 locationX 是相对「手指最先碰到的最里层视图」算的，
+          按在 14 点宽的把手上会得到 0–14，换算成开头一两秒，一拖视频就跳回开头（2026-12-23 审查 G-3）。 */}
       <View
         accessibilityRole="adjustable"
         accessibilityLabel={tx("视频进度")}
@@ -138,12 +131,13 @@ export default function PlayerControls({
         onLayout={handleProgressLayout}
         {...panResponder.panHandlers}
       >
-        <View style={styles.progressBar}>
+        <View pointerEvents="none" style={styles.progressBar}>
           <View
             style={[styles.progressFill, { width: `${progress * 100}%` }]}
           />
         </View>
         <View
+          pointerEvents="none"
           style={[
             styles.progressThumb,
             { left: `${progress * 100}%` },

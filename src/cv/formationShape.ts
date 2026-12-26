@@ -15,6 +15,7 @@
  */
 
 import type { Formation, FormationDancer, FormationShape } from "../types/formation";
+import { ADDED_FORMATION_NAME } from "../utils/addFormation";
 import {
   describeRowCounts, LEGACY_TWO_ONE_TWO_LABEL, matchTemplate, snapToTemplate, templateInfo, TWO_ONE_TWO_LABEL,
 } from "./formationTemplates";
@@ -771,9 +772,13 @@ export function shapeLabelOf(formation: Pick<Formation, "shape" | "shapeRows" | 
  */
 export function withShapeOfDancers(formation: Formation, dancers: FormationDancer[]): Formation {
   const next = { ...formation, dancers, isManuallyEdited: true };
-  if (formation.shape === undefined) return next;
+  const unshaped = formation.shape === undefined;
+  const added = unshaped ? ADDED_FORMATION_NAME.exec(formation.name) : null;
+  if (unshaped && (!added || added[2])) return next;
   // 手动改过的站位只认形状、改名字，不吸附（位置是用户摆的）。
   const fitted = regularizeFormation(dancers);
+  if (unshaped) return fitted.confident ? { ...next, shape: fitted.shape, shapeRows: fitted.rows, templateId: fitted.templateId,
+    name: formation.name + NAME_SHAPE_SEPARATOR + fitted.label } : next;
   const previousLabel = shapeLabelOf(formation);
   const candidates = new Set([previousLabel, formation.shape === "rows" ? describeRows(formation.shapeRows ?? []) : undefined]);
   if (candidates.has(TWO_ONE_TWO_LABEL)) candidates.add(LEGACY_TWO_ONE_TWO_LABEL);

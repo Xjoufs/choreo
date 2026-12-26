@@ -1,32 +1,17 @@
 import type { Formation, FormationDancer } from "../types/formation";
 import {
-  MAX_ENDPOINT_SHIFT, MIN_OWN_MOVE_SECONDS, anchoredPath, hasUsableTrajectory, ownMoveWindow, pathSpan, samplePath,
+  MIN_OWN_MOVE_SECONDS, anchoredPath, hasUsableTrajectory, ownMoveWindow, pathSpan, samplePath,
   transitionActiveSpans, transitionKey,
   type TrajectoryMap, type TrajectoryPath, type TrajectoryPoint,
 } from "./realTrajectories";
-
-/**
- * 画出来的轨迹（端点分摊到时间线的实际站位）按轨迹缓存：端点不变时播放中每次刷新都复用同一份，
- * 不再每 0.1 秒给每个人重算整条线（审查 2026-11-30 建议 2）。
- */
-const drawnCache = new WeakMap<TrajectoryPath, { key: string; points: TrajectoryPoint[]; travelled: number }>();
-function drawnPath(path: TrajectoryPath, from: { x: number; y: number }, to: { x: number; y: number }): { points: TrajectoryPoint[]; travelled: number } {
-  const key = `${from.x},${from.y},${to.x},${to.y}`;
-  const hit = drawnCache.get(path);
-  if (hit && hit.key === key) return hit;
-  const points = anchoredPath(path, from, to).points;
-  const travelled = travelOf(points);
-  const entry = { key, points, travelled };
-  drawnCache.set(path, entry);
-  return entry;
-}
 
 function travelOf(points: TrajectoryPoint[]): number {
   return points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
 }
 
 /**
- * 默认模式画的路线（activePoints，只覆盖这个人自己走动的那几秒）接到时间线的实际站位上，按轨迹缓存，做法同 drawnPath。
+ * 画出来的路线（activePoints，只覆盖这个人自己走动的那几秒）接到时间线的实际站位上，按轨迹缓存：
+ * 端点不变时播放中每次刷新都复用同一份，不再每 0.1 秒给每个人重算整条线（审查 2026-11-30 建议 2）。
  * 没有 activePoints、退直线、或端点差太多（anchoredPath 退回直线）时是 null：这个人按直线在走动区间里挪。
  */
 const activeCache = new WeakMap<TrajectoryPath, { key: string; route: { points: TrajectoryPoint[]; travelled: number } | null }>();
@@ -45,9 +30,10 @@ function drawnActivePath(path: TrajectoryPath, from: { x: number; y: number }, t
 /**
  * 队形时间线：每个队形在哪一段时间里站定（hold）。两段之间先停在上一个队形（gap：这段没有识别到站定的队形），
  * 到下一段开始前的最后一小段才换位（move）。给同步播放、位移动画和全曲一览共用。
- * 有真实轨迹时（2026-12-14 主人拍板「走位线只画真正走动的那几秒、另给一个看整段的开关」）：
- * - 默认只在真正走动的时段里换位：之前停在上一个队形（pre，「未换位」），之后已经到位（arrived，「已到位」）；
- * - 打开「完整路线」（TimelineViewOptions.fullPaths）：两个队形之间整段都是换位，人按完整路线走（以前的做法）。
+ * 有真实轨迹时（2026-12-14 主人拍板「走位线只画真正走动的那几秒、另给一个看整段的开关」）只在真正走动的时段里换位：
+ * 之前停在上一个队形（pre，「未换位」），之后已经到位（arrived，「已到位」）。
+ * 「看整段的开关」（「完整路线」）不在这里：它只多画线（nextStep.routesFrom）。以前它另有一个时钟，整段都算换位，
+ * 同一刻开和关时人站在两个地方，虚线也变成实线（盲审第十轮 3.10）。
  */
 
 /** 换位最多占用下一个队形站定前的这么多秒；更早的空档停在上一个队形，不做慢速平移。 */
@@ -296,15 +282,6 @@ function transitionPaths(trajectories: TrajectoryMap | undefined, previous: Time
   return paths && hasUsableTrajectory(paths) ? paths : null;
 }
 
-/** 「怎么看」的选项。 */
-export interface TimelineViewOptions {
-  /**
-   * true：「完整路线」——有真实轨迹的过渡，两个队形之间整段都是换位，人按完整路线（points）走（以前的做法）。
-   * 默认 false：只在真正走动的时段里换位（见 transitionPlan）。
-   */
-  fullPaths?: boolean;
-}
-
 /**
  * 某人自己的走动区间不足这么多秒时，以中点为中心扩到这么长，不会 0.4 秒冲 25 格（= realTrajectories.MIN_OWN_MOVE_SECONDS）。
  * 审查第 2 轮 A4：全组走动时段（transitionActiveSpans）已经把扩出来的这一秒包进去，所以扩完一定落在一段走动时段里、
@@ -314,14 +291,12 @@ export const MIN_DANCER_MOVE_SECONDS = MIN_OWN_MOVE_SECONDS;
 
 /**
  * 一段过渡怎么播：
- * - linear：没有可用的真实轨迹，或默认模式下没人有走动段——空档 + 最后 MAX_MOVE_SECONDS 秒直线换位（原来的做法）；
- * - full：「完整路线」——整段都是换位，有轨迹的人按完整路线走；
- * - active（默认）：全组走动区间里换位；spans 是其中真正有人在走的几段（时间条画换位线，段与段之间画「原地」）。
- * 后两种的 clock 把画面上的时刻和量到的时刻对起来（人改过起止时两者不同，见 retime）；spans 是量到的时刻。
+ * - linear：没有可用的真实轨迹，或没人有走动段——空档 + 最后 MAX_MOVE_SECONDS 秒直线换位（原来的做法）；
+ * - active：全组走动区间里换位；spans 是其中真正有人在走的几段（时间条画换位线，段与段之间画「原地」）。
+ *   clock 把画面上的时刻和量到的时刻对起来（人改过起止时两者不同，见 retime）；spans 是量到的时刻。
  */
 type TransitionPlan =
   | { mode: "linear"; moveStart: number }
-  | { mode: "full"; paths: ReadonlyMap<number, TrajectoryPath>; clock: Clock }
   | { mode: "active"; paths: ReadonlyMap<number, TrajectoryPath>; clock: Clock; spans: Span[] };
 
 /** 量到的 measured 这一段在画面上占 shown 这一段；没改过时间的过渡两段相同。 */
@@ -368,13 +343,11 @@ function activeSpans(paths: ReadonlyMap<number, TrajectoryPath>, start: number, 
   return spans;
 }
 
-function transitionPlan(previous: TimelineBlock, current: TimelineBlock, trajectories?: TrajectoryMap, options?: TimelineViewOptions): TransitionPlan {
+function transitionPlan(previous: TimelineBlock, current: TimelineBlock, trajectories?: TrajectoryMap): TransitionPlan {
   const paths = transitionPaths(trajectories, previous, current);
   if (paths) {
-    const between = { start: previous.end, end: current.start };
     // 起止没改过时，量到的就是两个队形之间这一段。
-    const measured = (previous.endMoved || current.startMoved ? measuredRange(paths) : null) ?? between;
-    if (options?.fullPaths) return { mode: "full", paths, clock: { measured, shown: between } };
+    const measured = (previous.endMoved || current.startMoved ? measuredRange(paths) : null) ?? { start: previous.end, end: current.start };
     const spans = activeSpans(paths, measured.start, measured.end);
     // 全组走动区间 = 第一段开始到最后一段结束（同 transitionActiveWindow）。
     if (spans.length > 0) {
@@ -385,30 +358,28 @@ function transitionPlan(previous: TimelineBlock, current: TimelineBlock, traject
 }
 
 /**
- * 换位从哪一刻开始：「完整路线」下有真实轨迹的过渡整段都是换位；默认模式是全组走动区间的开始；
+ * 换位从哪一刻开始：有真实轨迹的过渡是全组走动区间的开始；
  * 没有轨迹（或全部退回直线、没人有走动段）时照旧只占最后 MAX_MOVE_SECONDS 秒。
  */
-export function transitionStartTime(previous: TimelineBlock, current: TimelineBlock, trajectories?: TrajectoryMap, options?: TimelineViewOptions): number {
-  const plan = transitionPlan(previous, current, trajectories, options);
-  return plan.mode === "full" ? previous.end : plan.mode === "active" ? plan.clock.shown.start : plan.moveStart;
+export function transitionStartTime(previous: TimelineBlock, current: TimelineBlock, trajectories?: TrajectoryMap): number {
+  const plan = transitionPlan(previous, current, trajectories);
+  return plan.mode === "active" ? plan.clock.shown.start : plan.moveStart;
 }
 
 /**
- * 按真实轨迹，时刻 t 这个人在哪：轨迹再分摊到时间线上的起点 / 终点（标准队形、原始站位、手动改过的都对得上）。
- * 轨迹退回直线、或端点差太多时返回 null（按直线走）。
+ * 这个人自己从哪一刻起步（画面上的时刻，人改过起止的已经换算好）。和 stageAtTime 走的一致：
+ * 走动段里按自己的走动区间走（太短的扩到 1 秒）；没有路线可走的跟着直线那一套。
  */
-export function positionOnPath(path: TrajectoryPath, from: { x: number; y: number }, to: { x: number; y: number }, t: number): { x: number; y: number } | null {
-  if (path.fallback || path.points.length < 2) return null;
-  const d0 = { x: from.x - path.start.x, y: from.y - path.start.y };
-  const d1 = { x: to.x - path.end.x, y: to.y - path.end.y };
-  if (Math.hypot(d0.x, d0.y) > MAX_ENDPOINT_SHIFT || Math.hypot(d1.x, d1.y) > MAX_ENDPOINT_SHIFT) return null;
-  const { start, end } = pathSpan(path);
-  const u = end > start ? Math.max(0, Math.min(1, (t - start) / (end - start))) : 1;
-  const p = samplePath(path, t);
-  return {
-    x: Math.min(100, Math.max(0, p.x + (1 - u) * d0.x + u * d1.x)),
-    y: Math.min(100, Math.max(0, p.y + (1 - u) * d0.y + u * d1.y)),
-  };
+export function dancerLeaveTime(previous: TimelineBlock, current: TimelineBlock, id: number, trajectories?: TrajectoryMap): number {
+  const plan = transitionPlan(previous, current, trajectories);
+  if (plan.mode === "linear") return plan.moveStart;
+  const { measured, shown } = plan.clock;
+  const origin = previous.dancers.find((dancer) => dancer.id === id);
+  const target = current.dancers.find((dancer) => dancer.id === id);
+  const path = origin && target ? plan.paths.get(id) : undefined;
+  const points = path ? drawnActivePath(path, origin!, target!)?.points : undefined;
+  if (!points) return shown.start;
+  return mapTime(dancerMoveWindow({ start: points[0].t, end: points[points.length - 1].t }, measured).start, measured, shown);
 }
 
 export type TimelineSegmentKind = "before" | "hold" | "gap" | "still" | "move" | "after";
@@ -416,7 +387,7 @@ export type TimelineSegmentKind = "before" | "hold" | "gap" | "still" | "move" |
 export interface TimelineSegment {
   /**
    * before：第一个队形之前；hold：站定；gap：没有识别到站定的队形，停在上一个；move：换位；
-   * still：原地——默认模式下过渡里没人在走的时段（还没换位、几次走动之间的停顿、已经到位）；after：最后一个队形之后。
+   * still：原地——过渡里没人在走的时段（还没换位、几次走动之间的停顿、已经到位）；after：最后一个队形之后。
    */
   kind: TimelineSegmentKind;
   start: number;
@@ -429,9 +400,9 @@ export interface TimelineSegment {
 
 /**
  * 把整段时长切成首尾相接的几种时段（长度为 0 的不列），时间条和统计共用。
- * 给了真实轨迹时：默认只有真正走动的几段是 move，其余是 still；「完整路线」下有轨迹的过渡整段都是 move。
+ * 给了真实轨迹时：只有真正走动的几段是 move，其余是 still。
  */
-export function timelineSegments(timeline: TimelineBlock[], duration: number, trajectories?: TrajectoryMap, options?: TimelineViewOptions): TimelineSegment[] {
+export function timelineSegments(timeline: TimelineBlock[], duration: number, trajectories?: TrajectoryMap): TimelineSegment[] {
   if (timeline.length === 0) return [];
   const segments: TimelineSegment[] = [];
   const push = (kind: TimelineSegmentKind, start: number, end: number, block: TimelineBlock | null, next: TimelineBlock | null) => {
@@ -441,7 +412,7 @@ export function timelineSegments(timeline: TimelineBlock[], duration: number, tr
   timeline.forEach((block, i) => {
     if (i > 0) {
       const previous = timeline[i - 1];
-      const plan = transitionPlan(previous, block, trajectories, options);
+      const plan = transitionPlan(previous, block, trajectories);
       if (plan.mode === "active") {
         let cursor = previous.end;
         plan.spans.forEach((span) => {
@@ -453,9 +424,8 @@ export function timelineSegments(timeline: TimelineBlock[], duration: number, tr
         });
         push("still", cursor, block.start, block, null);
       } else {
-        const moveStart = plan.mode === "full" ? previous.end : plan.moveStart;
-        push("gap", previous.end, moveStart, previous, block);
-        push("move", moveStart, block.start, previous, block);
+        push("gap", previous.end, plan.moveStart, previous, block);
+        push("move", plan.moveStart, block.start, previous, block);
       }
     }
     push("hold", block.start, block.end, block, null);
@@ -466,24 +436,23 @@ export function timelineSegments(timeline: TimelineBlock[], duration: number, tr
 }
 
 /**
- * 图例里和时间条有关的两项要不要列（审查第 2 轮 A6）：按时间条同一套时段（timelineSegments，同样的 fullPaths）看实际有没有。
- * 「完整路线」开着时，没有轨迹（或全退直线）的过渡照样是「空档 + 最后 3 秒换位」，空档也要列。
+ * 图例里和时间条有关的两项要不要列（审查第 2 轮 A6）：按时间条同一套时段（timelineSegments）看实际有没有。
  * 不用真实轨迹（直线走位、手工项目）时不列「原地」；「空档」也看时间条上实际有没有
  *（盲审第六轮 2.4：手工项目的时间条上没有空档，图例却列着「空档：没有识别到站定的队形」）。
  */
 export function legendTrackKinds(
   timeline: TimelineBlock[],
-  options: { realPaths: boolean; fullPaths?: boolean; trajectories?: TrajectoryMap },
+  options: { realPaths: boolean; trajectories?: TrajectoryMap },
 ): { still: boolean; gap: boolean } {
-  const kinds = new Set(timelineSegments(timeline, 0, options.realPaths ? options.trajectories : undefined, { fullPaths: options.fullPaths })
+  const kinds = new Set(timelineSegments(timeline, 0, options.realPaths ? options.trajectories : undefined)
     .map((segment) => segment.kind));
   return { still: options.realPaths && kinds.has("still"), gap: kinds.has("gap") };
 }
 
 /** 每种时段一共多少秒。 */
-export function phaseTotals(timeline: TimelineBlock[], duration: number, trajectories?: TrajectoryMap, options?: TimelineViewOptions): Record<TimelineSegmentKind, number> {
+export function phaseTotals(timeline: TimelineBlock[], duration: number, trajectories?: TrajectoryMap): Record<TimelineSegmentKind, number> {
   const totals: Record<TimelineSegmentKind, number> = { hold: 0, move: 0, gap: 0, still: 0, before: 0, after: 0 };
-  timelineSegments(timeline, duration, trajectories, options).forEach((segment) => { totals[segment.kind] += segment.end - segment.start; });
+  timelineSegments(timeline, duration, trajectories).forEach((segment) => { totals[segment.kind] += segment.end - segment.start; });
   return totals;
 }
 
@@ -525,10 +494,9 @@ export const TIME_EPSILON = 1e-3;
 /**
  * 时刻 t 舞台上每个人在哪。不给真实轨迹时与原来完全一样（空档 + 最后 3 秒直线换位）。
  * 给了真实轨迹（realTrajectories.buildTrajectories；镜像时先 mirrorTrajectories）时：
- * - 默认：只在全组走动区间里换位（activeMoment）；没人有走动段的过渡照旧。
- * - options.fullPaths（「完整路线」）：有轨迹的过渡整段都是换位、人按完整路线走；某人退回直线时他按「最后 3 秒直线换位」走。
+ * 只在全组走动区间里换位（activeMoment）；没人有走动段的过渡照旧。
  */
-export function stageAtTime(timeline: TimelineBlock[], time: number, trajectories?: TrajectoryMap, options?: TimelineViewOptions): StageMoment {
+export function stageAtTime(timeline: TimelineBlock[], time: number, trajectories?: TrajectoryMap): StageMoment {
   if (timeline.length === 0) {
     return { phase: "empty", dancers: [], block: null, next: null, progress: 0, moves: [] };
   }
@@ -551,34 +519,20 @@ export function stageAtTime(timeline: TimelineBlock[], time: number, trajectorie
       if (t <= current.end) return still("hold", current, current, null);
       continue;
     }
-    const plan = transitionPlan(previous, current, trajectories, options);
+    const plan = transitionPlan(previous, current, trajectories);
     if (plan.mode === "active") {
       return activeMoment(previous, current, plan.paths, plan.clock.measured, plan.spans, mapTime(t, plan.clock.shown, plan.clock.measured));
     }
-    const paths = plan.mode === "full" ? plan.paths : null;
-    const measuredTime = plan.mode === "full" ? mapTime(t, plan.clock.shown, plan.clock.measured) : null;
-    const linearStart = moveStartTime(previous, current);
-    const moveStart = paths ? previous.end : linearStart;
+    const { moveStart } = plan;
     if (t < moveStart) return still("gap", previous, previous, current);
     const span = current.start - moveStart;
     const progress = span > 0 ? (t - moveStart) / span : 1;
-    const linearSpan = current.start - linearStart;
-    const linearProgress = t < linearStart ? 0 : linearSpan > 0 ? (t - linearStart) / linearSpan : 1;
-    const eased = easeInOut(linearProgress);
+    const eased = easeInOut(progress);
     const before = new Map(previous.dancers.map((dancer) => [dancer.id, dancer]));
     const moves: DancerMove[] = [];
     const dancers = current.dancers.map((dancer) => {
       const origin = before.get(dancer.id);
       if (!origin || dancer.unidentified || origin.unidentified) return dancer;
-      const path = paths?.get(dancer.id);
-      const onPath = path && measuredTime !== null ? positionOnPath(path, origin, dancer, measuredTime) : null;
-      if (onPath && path) {
-        const { points: drawn, travelled } = drawnPath(path, origin, dancer);
-        if (Math.hypot(dancer.x - origin.x, dancer.y - origin.y) > MOVE_EPSILON || travelled > 1.5 * MOVE_EPSILON) {
-          moves.push({ id: dancer.id, from: { x: origin.x, y: origin.y }, to: { x: dancer.x, y: dancer.y }, path: drawn });
-        }
-        return { ...dancer, x: onPath.x, y: onPath.y };
-      }
       if (Math.hypot(dancer.x - origin.x, dancer.y - origin.y) > MOVE_EPSILON) {
         moves.push({ id: dancer.id, from: { x: origin.x, y: origin.y }, to: { x: dancer.x, y: dancer.y } });
       }
@@ -604,7 +558,7 @@ function sampleRoute(points: TrajectoryPoint[], t: number): { x: number; y: numb
 }
 
 /**
- * 默认模式下两个队形之间的时刻 t（有真实轨迹、有人有走动段）：
+ * 两个队形之间的时刻 t（有真实轨迹、有人有走动段）：
  * - t 在全组走动区间 window 之前：pre，舞台停在上一个队形；之后：arrived，已经是下一个队形的站位；
  * - 时刻都是量到的时刻：人改过起止的过渡，调用的地方先用 clock 换算过来；
  * - window 里：每人按自己的走动区间（dancerMoveWindow：不足 1 秒的扩到 1 秒，扩出的这一秒在走动时段里）沿 activePoints 按时间走，
@@ -789,23 +743,25 @@ export function spreadDancers<T extends { x: number; y: number }>(dancers: T[], 
   return moved ? dancers.map((dancer, index) => ({ ...dancer, x: points[index].x, y: points[index].y })) : dancers;
 }
 
-/** 一览卡片的间距，以及小图下面那行字占的高度（含内边距），算列数和画卡片共用。 */
+/** 一览卡片的间距，以及小图下面那几行字占的高度（含内边距；换位说明按一句算，多一句加一行），算列数和画卡片共用。 */
 export const OVERVIEW_CARD_GAP = 6;
 export const OVERVIEW_CARD_EXTRA = 46;
+const OVERVIEW_NOTE_LINE = 15;
 
 /** 一览用几列：在 3–6 列里取能让全部卡片一屏放下的最少列数（卡片尽量大）；怎么都放不下就用 6 列，列表可滚动。 */
 /** 一览小图卡片最窄多宽：再窄编号和小图就挤成一团（设计稿 M-08）。 */
 export const OVERVIEW_CARD_MIN_WIDTH = 96;
 
-export function overviewColumns(count: number, width: number, height: number): number {
+export function overviewColumns(count: number, width: number, height: number, noteLines = 1): number {
   if (!(count > 0) || !(width > 0) || !(height > 0)) return 3;
   // 列数上限按宽度算：每张卡片不窄于 OVERVIEW_CARD_MIN_WIDTH（手机上通常 3 列），放不下一屏就上下滚动。
   const widest = Math.max(1, Math.min(6, Math.floor((width + OVERVIEW_CARD_GAP) / (OVERVIEW_CARD_MIN_WIDTH + OVERVIEW_CARD_GAP))));
   const fewest = Math.min(3, widest);
+  const extra = OVERVIEW_CARD_EXTRA + (Math.max(1, noteLines) - 1) * OVERVIEW_NOTE_LINE;
   for (let columns = fewest; columns <= widest; columns += 1) {
     const cardWidth = (width - OVERVIEW_CARD_GAP * (columns - 1)) / columns;
     const rows = Math.ceil(count / columns);
-    if (rows * (cardWidth + OVERVIEW_CARD_EXTRA) + (rows - 1) * OVERVIEW_CARD_GAP <= height) return columns;
+    if (rows * (cardWidth + extra) + (rows - 1) * OVERVIEW_CARD_GAP <= height) return columns;
   }
   return widest;
 }

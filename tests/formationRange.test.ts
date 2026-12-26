@@ -124,16 +124,6 @@ test("手工队形（没有站定段）：起止是推算的，定了一个以�
   assert.equal(after.choreography.formations[1].videoTime, 10, "代表时刻本来就在里面，不动");
 });
 
-test("只改代表时刻（老的改法）挪出了人定的起止时间：那一段不再算数，回到识别出来的站定段", () => {
-  const ranged = setRange(recognisedState(), "f2", 9, 12.7);
-  const moved = choreographyReducer(ranged, { type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 7.5 } });
-  const changed = moved.choreography.formations.find((item) => item.formationId === "f2")!;
-  assert.equal(ownRangeOf(changed), null);
-  assert.deepEqual(rangesOf(moved)[1], ["f2", 6.8, 12.2]);
-  const inside = choreographyReducer(ranged, { type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 11 } });
-  assert.deepEqual(rangesOf(inside)[1], ["f2", 9, 12.7], "代表时刻还在里面：起止不动");
-});
-
 test("存下来再打开，起止时间还在；读不成一段的（只有一头、结束不晚于开始）一起去掉", () => {
   const file = (formations: unknown[]) => JSON.stringify({
     version: "2.0", project: { title: "t", bpm: 120, timeSignature: "4/4", dancerCount: 2 }, formations, formationMarkers: [],
@@ -196,7 +186,7 @@ test("人定了结束时间的队形：从那一刻起就是换位，一直走�
   assert.deepEqual(timeline.map((block) => [block.start, block.end]), [[0, 2], [4, 8], [20, 30]]);
   const at = (time: number) => stageAtTime(timeline, time);
   assert.deepEqual([at(11).phase, at(11).block?.formationId, at(11).next?.formationId], ["move", "b", "c"]);
-  assert.equal(describeMoment(at(11)), "换位中：队形 2 → 队形 3");
+  assert.equal(describeMoment(at(11)), "换位中：队形 b → 队形 c");
   assert.equal(at(8.5).phase, "move", "0:08 一过就在走");
   // 匀着走完这 12 秒：到一半（0:14）时正好走到一半。
   assert.ok(Math.abs(at(14).dancers[0].x - (40 + 20) / 2) < 1e-6);
@@ -215,7 +205,7 @@ test("人定了结束时间的队形：从那一刻起就是换位，一直走�
   // 识别出来的站定段后面照旧：没识别到站定的那一段是空档，最后 3 秒换位，图例列「空档」。
   const recognised = buildFormationTimeline([F1, F3], holds);
   assert.deepEqual(between(recognised), [["gap", 5.2, 10.8], ["move", 10.8, 13.8]]);
-  assert.equal(describeMoment(stageAtTime(recognised, 8)), "空档：队形 1 之后，这段没有识别到站定的队形");
+  assert.equal(describeMoment(stageAtTime(recognised, 8)), "空档：队形 f1 之后，这段没有识别到站定的队形");
   assert.deepEqual(legendTrackKinds(recognised, { realPaths: false }), { still: false, gap: true });
   // 识别的项目里人把队形 1 的结束定在 0:04：从 0:04 起就是换位。
   const set = buildFormationTimeline([{ ...F1, videoTime: 3, startTime: 0, endTime: 4 }, F3], holds);
@@ -245,6 +235,15 @@ test("点时间条：第一个队形之前、最后一个队形之后的空白�
   assert.equal(snapTimeToBlock(timeline, 13.5, tolerance), 14.8);
 });
 
+
+test("two neighbouring formations that read the same are told apart by their numbers", () => {
+  const named = (id: string, name: string, startTime: number, endTime: number) => formation(id, startTime, { name, startTime, endTime });
+  const line = (first: string, second: string) => describeMoment(stageAtTime(buildFormationTimeline([named("a", first, 0, 2), named("b", second, 5, 8)], undefined), 3.5));
+  assert.equal(line("副歌", "副歌"), "换位中：队形 1 → 队形 2");
+  assert.equal(line("Second verse left", "Second verse right"), "换位中：队形 1 → 队形 2", "the same once shortened");
+  assert.equal(line("主歌", "副歌"), "换位中：主歌 → 副歌");
+});
+
 test("盲审第七轮：改了时间，自动名「新队形 0:49」里的时刻跟着改；形状、副本照留，人起的名字不动", () => {
   const names = ["新队形 0:10", "新队形 0:20 · 一排", "副歌 0:30", "新队形 0:40 (副本)"];
   const formations = names.map((name, index) => ({ ...formation(`m${index}`, (index + 1) * 10), name }));
@@ -256,12 +255,6 @@ test("盲审第七轮：改了时间，自动名「新队形 0:49」里的时刻
   assert.equal(nameOf("m1"), "新队形 0:15 · 一排");
   state = setRange(state, "m2", 28, 33);
   assert.equal(nameOf("m2"), "副歌 0:30");
-  const move = (formationId: string, videoTime: number) =>
-    choreographyReducer(state, { type: "SET_FORMATION_TIME", payload: { formationId, videoTime } });
-  state = move("m3", 65);
-  assert.equal(nameOf("m3"), "新队形 1:05 (副本)");
-  state = move("m0", 6);
-  assert.equal(nameOf("m0"), "新队形 0:04", "起止没变，名字也不变");
 });
 
 // 盲审第八轮 4.1：A 0:00–0:10、B 0:20–0:30、C 1:00–1:10，再加一个，填 0:40–0:50 被拦：

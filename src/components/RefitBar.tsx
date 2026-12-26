@@ -1,15 +1,17 @@
 import React from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { STUDIO_COLORS } from "../constants/theme";
+import { STUDIO_COLORS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE, STUDIO_WEIGHT } from "../constants/theme";
 import type { RefitScope } from "../cv/formationRefit";
 import type { RefitSession } from "../hooks/useFormationRefit";
 import { displayShapeLabel } from "../text/displayNames";
 import { tx } from "../i18n/tx";
+import Button from "./ui/Button";
+import Chip from "./ui/Chip";
 
 /**
  * 增减人 / 换摆法后的「换摆法」条（设计稿 .workflow/dec-delivery/20-design.md 3.1–3.4）。
- * 第一行候选摆法，第二行范围（只有增减人时有）和「完成」。不自动消失。
+ * 第一行写这是在弄什么（去掉了谁）和「完成」，下面是候选摆法、范围（只有增减人时有）。不自动消失。
  */
 
 /**
@@ -48,75 +50,61 @@ function scopeLabel(kind: RefitSession["kind"], scope: RefitScope): string {
 
 const SCOPES: RefitScope[] = ["this", "from-here", "all"];
 
-export default function RefitBar({ session, onChoose, onScope, onDone }: {
+export default function RefitBar({ session, title, onChoose, onScope, onDone, onAddAnother, onRestore }: {
   session: RefitSession;
+  /** 这一条在弄什么：「去掉 2 号、7 号」。提示过几秒就收起，条还在，条上也要看得出去掉的是谁（盲审第十轮图 25）。 */
+  title: string;
   onChoose: (key: string) => void;
   onScope: (scope: RefitScope) => void;
   onDone: () => void;
+  /** 换摆法时给：候选前面多一个「原来的」，点了回到换之前的摆法（撤销这一步）并收起这一条。 */
+  onRestore?: () => void;
+  /**
+   * 刚自动加了一个人、还能再加时给：title 换成「再加一人」，连着加人不用先点完成再回工具里找。
+   * 放在第一行左边：手机上这一条盖住「舞者」面板，那里正是「自动加一人」，手指不挪地方接着点就是再加一个。
+   */
+  onAddAnother?: () => void;
 }) {
-  const scoped = session.kind !== "rearrange";
   const labels = refitOptionLabels(session.options);
   return (
     <View testID="formation-refit-bar" style={styles.bar}>
+      <View style={styles.header}>
+        {onAddAnother
+          ? <Button testID="formation-refit-add-another" variant="outline" size="sm" icon="user-plus" label={tx("再加一人")} onPress={onAddAnother} />
+          : <Text testID="formation-refit-title" numberOfLines={2} style={styles.title}>{title}</Text>}
+        <Button testID="formation-refit-done" variant="primary" size="sm" label={tx("完成")} onPress={onDone} />
+      </View>
       {/* 增减人只有一种摆法时没什么可换的，只留下面范围那一行；换摆法没有范围行，一种也照画，免得条上只剩「完成」。 */}
       {session.options.length > 1 || session.kind === "rearrange" ? (
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.row} accessibilityRole="radiogroup" accessibilityLabel={tx("换摆法")}>
-        {session.options.map((option, index) => {
-          const chosen = option.key === session.chosenKey;
-          const label = labels[index];
-          return (
-            <Pressable key={option.key} testID={`formation-refit-option-${option.key}`} accessibilityRole="radio"
-              accessibilityLabel={tx("摆法：{0}", label)} accessibilityState={{ selected: chosen, checked: chosen }}
-              onPress={() => onChoose(option.key)}
-              style={({ pressed }) => [styles.chip, chosen && styles.chipChosen, pressed && styles.pressed]}>
-              <Text style={[styles.chipText, chosen && styles.chipTextChosen]} numberOfLines={1}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.scroller}
+          contentContainerStyle={styles.row} accessibilityRole="radiogroup" accessibilityLabel={tx("换摆法")}>
+          {onRestore ? <Chip testID="formation-refit-restore" accessibilityRole="button" accessibilityLabel={tx("换回原来的摆法")} label={tx("原来的")} onPress={onRestore} /> : null}
+          {session.options.map((option, index) => (
+            <Chip key={option.key} testID={`formation-refit-option-${option.key}`} accessibilityRole="radio" accessibilityLabel={tx("摆法：{0}", labels[index])}
+              label={labels[index]} selected={option.key === session.chosenKey} onPress={() => onChoose(option.key)} />
+          ))}
+        </ScrollView>
       ) : null}
-      <View style={styles.row}>
-        {scoped ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-            style={styles.scopes} contentContainerStyle={styles.scopeRow} accessibilityRole="radiogroup" accessibilityLabel={tx("改哪些队形")}>
-            {SCOPES.map((scope) => {
-              const chosen = scope === session.scope;
-              const label = scopeLabel(session.kind, scope);
-              return (
-                <Pressable key={scope} testID={`formation-refit-scope-${scope}`} accessibilityRole="radio" accessibilityLabel={label}
-                  accessibilityState={{ selected: chosen, checked: chosen }} onPress={() => onScope(scope)}
-                  style={({ pressed }) => [styles.scope, chosen && styles.scopeChosen, pressed && styles.pressed]}>
-                  <Text style={[styles.scopeText, chosen && styles.scopeTextChosen]} numberOfLines={1}>{label}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        ) : <View style={styles.scopes} />}
-        <Pressable testID="formation-refit-done" accessibilityRole="button" accessibilityLabel={tx("完成")} onPress={onDone}
-          style={({ pressed }) => [styles.done, pressed && styles.pressed]}>
-          <Text style={styles.doneText}>{tx("完成")}</Text>
-        </Pressable>
-      </View>
+      {session.kind !== "rearrange" ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.scroller}
+          contentContainerStyle={styles.row} accessibilityRole="radiogroup" accessibilityLabel={tx("改哪些队形")}>
+          {SCOPES.map((scope) => (
+            <Chip key={scope} testID={`formation-refit-scope-${scope}`} accessibilityRole="radio" label={scopeLabel(session.kind, scope)}
+              selected={scope === session.scope} onPress={() => onScope(scope)} />
+          ))}
+        </ScrollView>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // 高度由两行内容撑开（各 36 + 间距），不依赖父容器给高度。
-  bar: { flexShrink: 0, gap: 6, paddingHorizontal: 12, paddingVertical: 6 },
-  row: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 },
-  chip: { height: 36, justifyContent: "center", paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, backgroundColor: STUDIO_COLORS.raised },
-  chipChosen: { backgroundColor: STUDIO_COLORS.accentFill, borderColor: STUDIO_COLORS.accentFill },
-  chipText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "600" },
-  chipTextChosen: { color: STUDIO_COLORS.onAccent },
-  scopes: { flex: 1, minWidth: 0 },
-  scopeRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  scope: { height: 32, justifyContent: "center", paddingHorizontal: 10, borderRadius: 16 },
-  scopeChosen: { backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
-  scopeText: { color: STUDIO_COLORS.muted, fontSize: 12 },
-  scopeTextChosen: { color: STUDIO_COLORS.text, fontWeight: "600" },
-  done: { height: 36, justifyContent: "center", paddingHorizontal: 16, borderRadius: 18, backgroundColor: STUDIO_COLORS.accentFill },
-  doneText: { color: STUDIO_COLORS.onAccent, fontSize: 14, fontWeight: "700" },
-  pressed: { opacity: 0.65 },
+  // 高度由两三行内容撑开，不依赖父容器给高度。手机上它盖在队形条和工具栏那一块（136 高）上：三行各 44，正好放下。
+  bar: { flexShrink: 0, paddingVertical: 2 },
+  header: { height: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },
+  title: { flexShrink: 1, color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.body, fontWeight: STUDIO_WEIGHT.strong },
+  // 不设的话横着滚的这一行会往高里撑。
+  scroller: { flexGrow: 0 },
+  // 小块看着 36 高，上下各留 4 给触区：横着滚的这一行会裁掉伸到外面的部分。
+  row: { height: STUDIO_TOUCH.min, alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },
 });

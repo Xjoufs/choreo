@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { animatedStub, uiStubs } from "./support/uiStubs.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -73,7 +74,7 @@ function harness(t, platform = "web") {
     "react-native": {
       ...Object.fromEntries(["ActivityIndicator", "Modal", "Pressable", "SafeAreaView", "ScrollView", "Text", "View"].map((name) => [name, name])),
       Alert: { alert: (...args) => alerts.push(args) },
-      StyleSheet: { create: (styles) => styles }, Platform: { OS: platform },
+      StyleSheet: { create: (styles) => styles }, Platform: { OS: platform }, ...animatedStub(),
     },
     "@react-native-async-storage/async-storage": {
       async getItem(key) { return store.has(key) ? store.get(key) : null; },
@@ -97,9 +98,8 @@ function harness(t, platform = "web") {
       useFocusEffect: (callback) => { focus = callback; } },
     ...Object.fromEntries(["StageArtwork", "FormationViewerStage", "AnalysisStep", "ProjectOverflowMenu", "ReviewStep", "VideoStep", "WorkflowProgress", "PoseDebugBar"]
       .map((name) => [name, { __esModule: true, default: name }])),
-    // Motion wrappers are presentation only: a scaling Pressable and a plain entry container.
-    PressableScale: { __esModule: true, default: "Pressable" },
-    FadeInView: { __esModule: true, default: "FadeInView" },
+    // 公共组件的动效是呈现，替身见 support/uiStubs.mjs。
+    ...uiStubs(element),
     useLeaveGuard: { useLeaveGuard: () => () => {} },
     useVideoPicker: { useVideoPicker: () => ({ pickVideo: async () => ({ status: "cancelled" }), isRealPickerAvailable: false, isLoading: false }) },
     useAutoFormationAnalysis: { useAutoFormationAnalysis: () => ({ status: "idle", cancel: () => {} }) },

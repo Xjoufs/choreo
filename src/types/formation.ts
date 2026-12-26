@@ -28,6 +28,11 @@ export interface FormationReviewReason {
   time?: number;
   /** 仅 renumbered：这个原来已确认的队形，站位已经按新编号换过了（识别出来的重算过，视频放完以后的直接换了两人）。 */
   updated?: boolean;
+  /**
+   * 仅 renumbered：改号之前这个队形不用确认。swaps 是那时已经有过几次对调，confirmed 是有没有人点过「正确」。
+   * 之后把人换回来、编号和那时一样了，就照这个恢复，不用再确认一遍（盲审第十轮 4.6）。补点名重新认过人以后作废。
+   */
+  before?: { swaps: number; confirmed?: boolean };
 }
 
 /**
@@ -74,6 +79,11 @@ export interface Formation {
   needsReview?: boolean;
   /** 待确认的具体原因（遮挡 / 蹲伏弯腰等），用户确认后清空。 */
   reviewReasons?: FormationReviewReason[];
+  /**
+   * 有人对着视频点过「正确」，之后也没有又变成待确认。只有 confirmedFormation（cv/runCorrections）写它。
+   * 没有这一项又不待确认，是识别有把握、没列进待确认的（或者旧作品，分不出来）：界面上不能写「已确认」（盲审第十轮 4.2）。
+   */
+  confirmed?: boolean;
   /** 上一次去掉人时记下的站位：之后加人，新来的人顶上空位用（见 cv/vacatedSpots）。旧作品没有。 */
   vacated?: VacatedSpots;
 }

@@ -2,9 +2,6 @@
   "src/components/BottomSheet.tsx": [
     "BottomSheetProps"
   ],
-  "src/components/DancerMarker.tsx": [
-    "UNCERTAIN_RING_RATIO"
-  ],
   "src/components/ExternalProjectOpener.tsx": [
     "isDanceFileUrl"
   ],
@@ -12,9 +9,6 @@
     "FormationTrackProps",
     "MiniMoveMark",
     "miniMoveMarks"
-  ],
-  "src/components/FormationViewerStage.tsx": [
-    "STAGE_INSET"
   ],
   "src/components/RefitBar.tsx": [
     "refitOptionLabels"
@@ -83,10 +77,6 @@
     "MAX_AUTO_ZOOM",
     "clampView"
   ],
-  "src/constants/theme.ts": [
-    "INK",
-    "LINE"
-  ],
   "src/cv/anchorChoice.ts": [
     "CLICKABLE_MAX_OVERLAP",
     "CROWDING_MIN_PEOPLE",
@@ -150,16 +140,11 @@
     "rowGap"
   ],
   "src/cv/formationTimeline.ts": [
-    "DancerMove",
     "MANUAL_MOVE_FRACTION",
     "OVERVIEW_CARD_EXTRA",
     "OVERVIEW_CARD_MIN_WIDTH",
-    "TIME_EPSILON",
     "TimelineSegment",
-    "TimelineSegmentKind",
-    "TimelineViewOptions",
-    "positionOnPath",
-    "transitionStartTime"
+    "TimelineSegmentKind"
   ],
   "src/cv/groundPlane.ts": [
     "ASSUMED_FOCAL_RATIO",

@@ -1,7 +1,7 @@
 /** 换过号以后又补点名：点名、对调怎么合到一起重新认人（src/cv/namingAfterSwaps.ts）。认人用假的：点名说什么，人没动过就一直是什么。 */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { describeAddNaming } from "../src/components/workflow/addNamingText";
+import { briefAddNaming, describeAddNaming } from "../src/components/workflow/addNamingText";
 import type { IdentityLabel, IdentityResult } from "../src/cv/identity/index";
 import { namingsAsShown, recogniseAgain, type NamingClicks } from "../src/cv/namingAfterSwaps";
 import { swapDancersFrom, withCorrection } from "../src/cv/runCorrections";
@@ -98,6 +98,11 @@ test("对调开始以后这两人又和别人挤到一起过：只撤回挤过�
   const said = { kind: "done", time: 25, moved: false, keptManual: 0 } as const;
   assert.match(describeAddNaming(25, { ...said, withdrawnSwaps: done.withdrawn })!, /对调（2 ↔ 3）.*0:18 以后的已撤回，前面的没动/);
   assert.match(describeAddNaming(25, { ...said, withdrawnSwaps: [{ a: 2, b: 3 }] })!, /对调（2 ↔ 3）.*已撤回。$/);
+  // 手机上队形图上面只写短句：撤回了他自己做的对调，就在那一句里说；为什么撤回写在下面。
+  assert.equal(briefAddNaming(25, { ...said, withdrawnSwaps: [{ a: 2, b: 3 }] }).brief, "已重新认人，撤回了 2 ↔ 3 的对调");
+  assert.equal(briefAddNaming(25, { ...said, withdrawnSwaps: done.withdrawn }).brief, "已重新认人，0:18 后撤回 2 ↔ 3 的对调");
+  assert.equal(briefAddNaming(25, { ...said, withdrawnSwaps: [{ a: 2, b: 3 }, { a: 1, b: 4 }] }).brief, "已重新认人，撤回了 2 次对调");
+  assert.match(briefAddNaming(25, { ...said, withdrawnSwaps: [{ a: 2, b: 3 }] }).extra!, /对调（2 ↔ 3）.*已撤回。$/);
   assert.doesNotMatch(describeAddNaming(25, said)!, /撤回/);
 });
 
