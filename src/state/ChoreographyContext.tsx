@@ -19,8 +19,8 @@ import { withShapeOfDancers } from "../cv/formationShape";
 import { confirmedFormation, formationWithSwap, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, transitionsFromNeighbours, withoutFormation } from "../cv/runCorrections";
 import { FORMATION_MIN_GAP, nameAfterRetiming } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
-import { ownRangeOf } from "../cv/formationTimeline";
-import { planFormationRange, withFormationAdded } from "../cv/planFormationRange";
+import { buildFormationTimeline, ownRangeOf } from "../cv/formationTimeline";
+import { planFormationRange, planOrderSwap, withFormationAdded } from "../cv/planFormationRange";
 
 export interface AnalysisTicket {
   sourceRevision: number;
@@ -130,8 +130,7 @@ type ChoreographyAction =
   | { type: "APPLY_EDIT_PATCH"; payload: EditablePatch }
   | { type: "ADD_FORMATION"; payload: Formation }
   /** 按时间插入一个队形；离已有队形不到 FORMATION_MIN_GAP 秒时不插入。 */
-  /** shorten：前面那个队形同时改成从 start 到 end，给新来的让出时间（planAddedFormation 定的）。 */
-  | { type: "INSERT_FORMATION"; payload: Formation; shorten?: { formationId: string; start: number; end: number } }
+  | { type: "INSERT_FORMATION"; payload: Formation }
   | { type: "RENAME_FORMATION"; payload: { formationId: string; name: string } }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
   /**
@@ -149,7 +148,8 @@ type ChoreographyAction =
   | { type: "APPLY_IDENTITY_CORRECTION"; payload: { analysis: AutoFormationAnalysisRun; formations: Formation[]; transitions: FormationTransition[] } }
   | { type: "SET_FORMATION_TIME"; payload: { formationId: string; videoTime: number } }
   /** 改一个队形从几秒到几秒（能不能改先用 formationRangeProblem 查，查不过的这里不收）。 */
-  | { type: "SET_FORMATION_RANGE"; payload: { formationId: string; startTime: number; endTime: number } }
+  /** swapOrder：那一段正被紧挨着的手工队形占着，两个对调先后（页面先问过人，见 planOrderSwap）。 */
+  | { type: "SET_FORMATION_RANGE"; payload: { formationId: string; startTime: number; endTime: number }; swapOrder?: boolean }
   | { type: "RENAME_DANCER"; payload: { dancerId: number; name: string } }
   | { type: "SET_DANCER_COLOR"; payload: { dancerId: number; color: string } }
   | { type: "SET_DANCER_COLORS"; payload: { dancerIds: number[]; color: string } }
@@ -370,8 +370,8 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       if (!Number.isFinite(videoTime) || videoTime < 0 ||
         existing.some((formation) => formation.formationId === formationId ||
           Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP)) return state;
-      // 前一个队形让出一点时间，和加队形是同一步：撤销一次，两件一起回去。
-      const formations = withFormationAdded(existing, action.payload, action.shorten);
+      const formations = withFormationAdded(existing, action.payload,
+        buildFormationTimeline(existing, state.autoAnalysis?.segments, state.videoInfo?.duration ?? state.videoMetadata?.duration));
       return withFormationEditHistory(state, {
         choreography: { ...state.choreography, formations },
         formationTransitions: transitionsFromNeighbours(state.formationTransitions, formations),
@@ -408,7 +408,7 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       return withRetimedFormation(state, formations, formationId);
     }
     case "SET_FORMATION_RANGE": {
-      const plan = planFormationRange(state.choreography.formations, state.autoAnalysis?.segments,
+      const plan = (action.swapOrder ? planOrderSwap : planFormationRange)(state.choreography.formations, state.autoAnalysis?.segments,
         state.videoInfo?.duration ?? state.videoMetadata?.duration, action.payload);
       if (!plan) return state;
       const { formationId } = action.payload;

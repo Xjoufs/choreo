@@ -115,7 +115,7 @@ test("后面那个挨得近：从正开着的这个的结尾借时间，说清�
   press(h, "添加队形");
   assert.deepEqual(times(h), [0, 8, 10]);
   const ranges = () => h.state.choreography.formations.map(f => [f.startTime, f.endTime]);
-  assert.deepEqual(ranges()[0], [0, 7]);
+  assert.deepEqual(ranges()[0], [0, 8], "存着的还是人填的：新的挪走、删掉，它自己就回来");
   assert.ok(texts(h).some(text => /^已加在“Manual”后面（0:08），Manual 跟着改到 0:07 结束。这里只够站 1 秒/.test(text)), `实际：${texts(h).join(" | ")}`);
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   assert.deepEqual(times(h), [0, 10]);

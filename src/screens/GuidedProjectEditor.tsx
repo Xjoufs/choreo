@@ -502,12 +502,12 @@ export default function GuidedProjectEditor() {
       Alert.alert(tx("这里加不了队形"), tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
       return;
     }
-    if (plan.placement === "insert") choreoDispatch({ type: "INSERT_FORMATION", payload: plan.formation, shorten: plan.shorten });
+    if (plan.placement === "insert") choreoDispatch({ type: "INSERT_FORMATION", payload: plan.formation });
     else choreoDispatch({ type: "ADD_FORMATION", payload: plan.formation });
     // 没加在视频停的那一刻，或者前一个队形定好的结束时间提前了：当场说清加到了哪、动了谁。
-    if (plan.after || plan.shorten) {
+    const effect = addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, ranges), holds, duration, plan.formation.formationId);
+    if (plan.after || effect.neighbours.length > 0) {
       const source = nearestInTime(formations, plan.formation.videoTime)!;
-      const effect = addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, plan.shorten), holds, duration, plan.formation.formationId);
       Alert.alert(tx("已添加队形"), addedFormationText(plan, effect, displayFormationName, displayFormationNameIn(source, formations)));
     }
     openFormation(plan.formation.formationId);

@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   buildFormationTimeline, formationRangeProblem, legendTrackKinds, ownRangeOf, snapTimeToBlock, stageAtTime, timelineDuration, timelineSegments,
 } from "../src/cv/formationTimeline";
-import { planFormationRange } from "../src/cv/planFormationRange";
+import { planFormationRange, planOrderSwap } from "../src/cv/planFormationRange";
 import { timeEffectText } from "../src/text/formationTimeText";
 import { describeMoment } from "../src/text/stageMomentText";
 import { importProjectJSON } from "../src/services/projectStorage";
@@ -63,10 +63,10 @@ test("没改过的队形：起止时间就是识别出来的站定段", () => {
 });
 
 test("人定了起止时间，一览、跟视频看用的时间线就跟着变；前后两个队形不动", () => {
-  const state = setRange(recognisedState(), "f2", 7.5, 13);
-  assert.deepEqual(rangesOf(state), [["f1", 0, 5.2], ["f2", 7.5, 13], ["f3", 13.8, 19.1]]);
+  const state = setRange(recognisedState(), "f2", 7.5, 12.7);
+  assert.deepEqual(rangesOf(state), [["f1", 0, 5.2], ["f2", 7.5, 12.7], ["f3", 13.8, 19.1]]);
   const changed = state.choreography.formations.find((item) => item.formationId === "f2")!;
-  assert.deepEqual([changed.startTime, changed.endTime, changed.videoTime, changed.isManuallyEdited], [7.5, 13, 8.7, true]);
+  assert.deepEqual([changed.startTime, changed.endTime, changed.videoTime, changed.isManuallyEdited], [7.5, 12.7, 8.7, true]);
   assert.equal(buildFormationTimeline(state.choreography.formations, holds)[1].estimated, false);
 });
 
@@ -125,13 +125,13 @@ test("手工队形（没有站定段）：起止是推算的，定了一个以�
 });
 
 test("只改代表时刻（老的改法）挪出了人定的起止时间：那一段不再算数，回到识别出来的站定段", () => {
-  const ranged = setRange(recognisedState(), "f2", 9, 13);
+  const ranged = setRange(recognisedState(), "f2", 9, 12.7);
   const moved = choreographyReducer(ranged, { type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 7.5 } });
   const changed = moved.choreography.formations.find((item) => item.formationId === "f2")!;
   assert.equal(ownRangeOf(changed), null);
   assert.deepEqual(rangesOf(moved)[1], ["f2", 6.8, 12.2]);
   const inside = choreographyReducer(ranged, { type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 11 } });
-  assert.deepEqual(rangesOf(inside)[1], ["f2", 9, 13], "代表时刻还在里面：起止不动");
+  assert.deepEqual(rangesOf(inside)[1], ["f2", 9, 12.7], "代表时刻还在里面：起止不动");
 });
 
 test("存下来再打开，起止时间还在；读不成一段的（只有一头、结束不晚于开始）一起去掉", () => {
@@ -334,12 +334,15 @@ test("队形的结束填到下一个的开始：最后 1 秒让出来走位，�
   assert.deepEqual(rangesOf(early).slice(1), [["f2", 6.8, 11.2], ["f3", 12.2, 19.1]]);
 });
 
-test("一个八拍一个队形、首尾相接地填：每一段最后 1 秒走位；很短的那段让一半；不用走的、没改过的不让", () => {
+test("一个八拍一个队形、首尾相接地填：每一段最后 1 秒走位；很短的那段让一半；识别出来、没改过的不让", () => {
   const own = (id: string, startTime: number, endTime: number, xs: [number, number]) => spread(id, startTime, xs, { startTime, endTime });
   const counted = [own("a", 0, 8, [40, 60]), own("b", 8, 16, [20, 80]), own("c", 16, 16.8, [45, 55]), own("d", 16.8, 24, [10, 90])];
   assert.deepEqual(ranges(counted, []), [["a", 0, 7], ["b", 8, 15], ["c", 16, 16.4], ["d", 16.8, 24]]);
+  // 盲审第十轮 2.1：以前站位一样就不让，后来拖一下 b 里的人，a 填好的结束就悄悄从 0:08 变成 0:07。让不让只看时间。
   const still = [own("a", 0, 8, [40, 60]), own("b", 8, 16, [40, 60])];
-  assert.deepEqual(ranges(still, []), [["a", 0, 8], ["b", 8, 16]]);
+  const moved = [still[0], { ...still[1], dancers: still[1].dancers.map((dancer) => ({ ...dancer, y: dancer.y - 20 })) }];
+  assert.deepEqual(ranges(still, []), [["a", 0, 7], ["b", 8, 16]]);
+  assert.deepEqual(ranges(moved, []), ranges(still, []));
   const tight = [{ linkedFormationId: "f1", startTime: 0, endTime: 5.2 }, { linkedFormationId: "f2", startTime: 5.5, endTime: 12 }];
   assert.deepEqual(ranges([spread("f1", 4, [40, 60]), spread("f2", 8, [20, 80])], tight), [["f1", 0, 5.2], ["f2", 5.5, 12]], "视频里就是走得这么快");
 });
@@ -367,9 +370,79 @@ test("改时间动到了别的队形，说得出是哪一个、改到几秒；�
   assert.equal(timeEffectText({ ...brief, cramped: true }, nameOf), "。这里只够站 0.6 秒，想久一点就把旁边的队形让开些");
 
   const state = recognisedState();
-  const added = choreographyReducer(state, { type: "INSERT_FORMATION", payload: formation("new", 12.2), shorten: { formationId: "f2", start: 6.8, end: 11.2 } });
-  assert.deepEqual(rangesOf(added).slice(1, 3), [["f2", 6.8, 11.2], ["new", 12.2, 13]]);
+  const added = choreographyReducer(state, { type: "INSERT_FORMATION", payload: formation("new", 12) });
+  assert.deepEqual(rangesOf(added).slice(1, 3), [["f2", 6.8, 11], ["new", 12, 12.9]]);
   assert.deepEqual(rangesOf(choreographyReducer(added, { type: "UNDO_FORMATION_EDIT" })), rangesOf(state));
+});
+
+// 盲审第十轮 2.4：在 0:24–0:40 的副歌后面加一个（占了它最后 3 秒），再把新的挪到 1:00，副歌一直停在 0:37。
+test("加队形时占了前一个的结尾：新的挪走或删掉，前一个自己回到原来的结束，提示里也说", () => {
+  const nameOf = (_name: string, position: number) => `队形 ${position}`;
+  const own = (id: string, startTime: number, endTime: number) => formation(id, startTime, { startTime, endTime });
+  const base = { ...recognisedState(), autoAnalysis: null, formationTransitions: [] } as unknown as ChoreographyState;
+  const typed = { ...base, choreography: { ...base.choreography, formations: [own("verse", 8, 24), own("chorus", 24, 40), own("bridge", 40, 52)] } };
+  const spansOf = (state: ChoreographyState) => ranges(state.choreography.formations, []);
+  const added = choreographyReducer(typed, { type: "INSERT_FORMATION", payload: formation("copy", 38) });
+  assert.deepEqual(spansOf(added), [["verse", 8, 23], ["chorus", 24, 37], ["copy", 38, 39], ["bridge", 40, 52]]);
+  // 新的那个自己的起止照样能改：前后都按现在的样子算。
+  assert.deepEqual(spansOf(setRange(added, "copy", 37.5, 39)).slice(1, 3), [["chorus", 24, 36.5], ["copy", 37.5, 39]]);
+  assert.deepEqual(formationRangeProblem(buildFormationTimeline(added.choreography.formations, []), "copy", 30, 39), { kind: "before-previous", limit: 37 });
+  // 只改副歌的开始：结束框里写着 0:37，没动过，原来的 0:40 不丢。
+  const later = setRange(added, "chorus", 25, 37);
+  assert.deepEqual(spansOf(later)[1], ["chorus", 25, 37]);
+
+  const away = planFormationRange(added.choreography.formations, [], null, { formationId: "copy", startTime: 60, endTime: 70 })!;
+  assert.equal(timeEffectText(away, nameOf), "，队形 2 跟着改到 0:39 结束");
+  assert.deepEqual(spansOf(setRange(added, "copy", 60, 70)), [["verse", 8, 23], ["chorus", 24, 39], ["bridge", 40, 52], ["copy", 60, 70]]);
+  assert.deepEqual(spansOf(setRange(later, "copy", 60, 70))[1], ["chorus", 25, 39]);
+  assert.deepEqual(spansOf(choreographyReducer(added, { type: "DELETE_FORMATION", payload: "copy" })), spansOf(typed));
+});
+
+test("加在识别出来的队形站着的那段里：代表时刻留在它前面，先后不反；挪走以后回到识别出来的起止", () => {
+  const state = recognisedState();
+  const late = { ...state, choreography: { ...state.choreography, formations: state.choreography.formations.map((item) =>
+    item.formationId === "f2" ? { ...item, videoTime: 12.1 } : item) } };
+  const added = choreographyReducer(late, { type: "INSERT_FORMATION", payload: formation("new", 11.5) });
+  assert.deepEqual(rangesOf(added).slice(1, 3), [["f2", 6.8, 10.5], ["new", 11.5, 12.6]]);
+  const f2 = added.choreography.formations.find((item) => item.formationId === "f2")!;
+  assert.deepEqual([f2.videoTime, f2.startTime, f2.endTime], [10.5, undefined, undefined]);
+  assert.deepEqual(rangesOf(setRange(added, "new", 30, 35))[1], ["f2", 6.8, 12.2]);
+});
+
+// 盲审第十轮 2.2：桥段要排到副歌前面，先改哪一个都被另一个挡住，提示教的办法也走不通。
+test("和紧挨着的手工队形对调先后：填的那个照填，另一个长短不变、挪到空出来的地方；一步撤销", () => {
+  const own = (id: string, startTime: number, endTime: number) => formation(id, startTime, { startTime, endTime });
+  const list = [own("verse", 8, 24), own("chorus", 24, 40), own("bridge", 40, 52), own("last", 52, 70)];
+  const plan = (id: string, startTime: number, endTime: number, formations = list) =>
+    planOrderSwap(formations, undefined, null, { formationId: id, startTime, endTime });
+  const spansAfter = (found: ReturnType<typeof plan>) => found && ranges([...found.formations].sort((a, b) => a.videoTime - b.videoTime), []);
+  const earlier = plan("bridge", 24, 36);
+  assert.deepEqual(spansAfter(earlier), [["verse", 8, 23], ["bridge", 24, 35], ["chorus", 36, 51], ["last", 52, 70]]);
+  assert.deepEqual([earlier!.own.index, earlier!.swapped.index, earlier!.swapped.start], [2, 3, 36]);
+  // 从另一头填也行：副歌往后挪，桥段补到前面。
+  assert.deepEqual(spansAfter(plan("chorus", 36, 52)), [["verse", 8, 23], ["bridge", 24, 35], ["chorus", 36, 51], ["last", 52, 70]]);
+  // 填得短一点：另一个顶到原来那一段的末尾，不留在半中间。
+  assert.deepEqual(spansAfter(plan("bridge", 24, 34))!.slice(1, 3), [["bridge", 24, 34], ["chorus", 36, 51]]);
+  // 放不下、越过不止一个、只是把一头伸长、本来就空着：都不是对调。
+  assert.equal(plan("bridge", 24, 38), null, "副歌放不回去");
+  assert.equal(plan("bridge", 8, 20), null, "越过了两个");
+  assert.equal(plan("bridge", 30, 52), null);
+  assert.equal(plan("chorus", 24, 45), null);
+  assert.equal(plan("last", 80, 90), null);
+  // 起止没定过的（一个接一个加出来的）：换到对方原来开始的时刻。
+  const loose = [formation("1", 0), formation("2", 4), formation("3", 8), formation("4", 12)];
+  assert.deepEqual(spansAfter(plan("3", 4, 6, loose)), [["1", 0, 2], ["3", 4, 6], ["2", 8, 10], ["4", 12, 13]]);
+  // 识别出来的先后是视频里的，不换。
+  assert.equal(planOrderSwap([F1, F2, F3], holds, 48, { formationId: "f3", startTime: 6.8, endTime: 12 }), null);
+
+  const base = { ...recognisedState(), autoAnalysis: null, formationTransitions: [] } as unknown as ChoreographyState;
+  const state = { ...base, choreography: { ...base.choreography, formations: list } };
+  const swap = { formationId: "bridge", startTime: 24, endTime: 36 };
+  assert.equal(choreographyReducer(state, { type: "SET_FORMATION_RANGE", payload: swap }), state, "没问过人就不换");
+  const swapped = choreographyReducer(state, { type: "SET_FORMATION_RANGE", payload: swap, swapOrder: true });
+  assert.deepEqual(swapped.choreography.formations.map((item) => [item.formationId, item.startTime, item.endTime]),
+    [["verse", 8, 24], ["bridge", 24, 36], ["chorus", 36, 52], ["last", 52, 70]]);
+  assert.deepEqual(choreographyReducer(swapped, { type: "UNDO_FORMATION_EDIT" }).choreography.formations, list);
 });
 
 // 盲审第九轮 3.14：在队形 3 和 4 之间加了一个，检查页还说「只差从「队形 3」走到这里的这段过渡」。

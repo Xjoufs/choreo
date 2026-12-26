@@ -215,9 +215,9 @@ export default function FormationEditorScreen() {
       return;
     }
     if (plan.placement === "insert") {
-      dispatch({ type: "INSERT_FORMATION", payload: plan.formation, shorten: plan.shorten });
+      dispatch({ type: "INSERT_FORMATION", payload: plan.formation });
       setTimeError("");
-      const effect = addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, plan.shorten), holds, videoDuration, plan.formation.formationId);
+      const effect = addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, ranges), holds, videoDuration, plan.formation.formationId);
       showNotice(addedFormationText(plan, effect, displayFormationName, displayFormationName(currentFormation.name, currentIndex + 1)));
     } else dispatch({ type: "ADD_FORMATION", payload: plan.formation });
     navigateToFormation(plan.formation);
