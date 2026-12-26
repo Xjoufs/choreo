@@ -13,7 +13,7 @@ import { useMirrorView } from "../hooks/useMirrorView";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
-import { addedFormationEffect, planFormationRange, withFormationAdded, withFormationRemoved } from "../cv/planFormationRange";
+import { addedFormationEffect, planFormationRange, planOrderSwap, timeGivenBack, withFormationAdded } from "../cv/planFormationRange";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
 import { buildFormationTimeline, formationRangeProblem, timelineDuration } from "../cv/formationTimeline";
@@ -439,10 +439,10 @@ export default function FormationEditorScreen() {
       return;
     }
     if (plan.placement === "insert") {
-      dispatch({ type: "INSERT_FORMATION", payload: plan.formation, shorten: plan.shorten });
+      dispatch({ type: "INSERT_FORMATION", payload: plan.formation });
       setTimeError("");
       // 加在哪、别的队形的时间跟着变了、这里只够站一小会儿，都当场说。
-      const after = withFormationAdded(formations, plan.formation, plan.shorten);
+      const after = withFormationAdded(formations, plan.formation, timeline);
       const effect = addedFormationEffect(timeline, after, choreo.autoAnalysis?.segments, videoDuration, plan.formation.formationId);
       // 「站位复制自“队形 6”」：几个队形都按加完以后的顺序数，和下面的队形条对得上（新的排在它前面时，它往后挪了一个）。
       showNotice(addedFormationText(plan, effect, formationShortName, formationShortName(currentFormation.name, 1 + after.findIndex(item => item.formationId === currentFormation.formationId))));
@@ -461,6 +461,9 @@ export default function FormationEditorScreen() {
     if (found.kind === "too-short") return { field: "end", text: tx("结束（{0}）要比开始（{1}）晚。", clockLabel(end), clockLabel(start)) };
     // 拦住的是填过、又让出一段给大家走位的结束：页面上写的都是让出以后的（0:19.9），照说「站到 0:20.9」哪里也找不到这个数。
     const walked = found.kind === "before-previous" ? timeline.find(item => item.formationId !== currentFormation.formationId && item.endBeforeWalk !== undefined && item.endBeforeWalk === found.limit) : undefined;
+    // 想排到它前面，它却整段占着：改早它的结束没有用，得先把它挪开（盲审第十轮 2.2：照提示做反而走不通）。
+    if (walked && start <= walked.start + 1e-6) return { field: "start", text: tx("“{0}”站在这里（{1}）。想排到它前面，先把它挪到一段空着的时间。",
+      formationShortName(walked.name, walked.index), `${clockLabel(walked.start)}–${clockLabel(walked.end)}`) };
     if (walked) return { field: "start", text: tx("“{0}”的结束填的是 {1}（最后 {2} 秒留给走位）。想更早开始，先把它的结束改早。", formationShortName(walked.name, walked.index), clockLabel(walked.endBeforeWalk!), String(Math.round((walked.endBeforeWalk! - walked.end) * 10) / 10)) };
     // 手工队形可以排到别的队形前面或后面，「最早只能」「最晚只能」都不对：说撞上了哪一个，换一段空着的就行。
     if (timeline[currentIndex]?.byHand && (found.kind === "before-previous" || (found.kind === "after-next" && start >= found.limit - 1e-6))) {
@@ -486,6 +489,37 @@ export default function FormationEditorScreen() {
     if (found.kind === "after-next" && start >= found.limit - 1e-6) return { field: "start", text: tx("开始（{0}）太晚了：下一个队形 {1} 就开始了。", clockLabel(start), clockLabel(found.limit)) };
     if (found.kind === "after-next") return { field: "end", text: tx("最晚只能到 {0}：下一个队形从那时开始。", clockLabel(found.limit)) };
     return { field: "start", text: tx("没看懂这个时间。可以填 2:14（分:秒），也可以填 134.5（秒）。") };
+  };
+  /**
+   * 填的那一段正被紧挨着的那个手工队形占着：问要不要两个对调先后，答应了一步改两个（盲审第十轮 2.2：两边互相挡着，先改哪一个都不行）。
+   * 不是这种情形返回 false。为什么改不成照旧写在框下面，不答应时看得到。endTouched：结束框里的数是人填的；没填过就照这个队形现在的长短挪。
+   */
+  const offerOrderSwap = (start: number, end: number, endTouched: boolean): boolean => {
+    const own = timeline[currentIndex];
+    const ends = endTouched ? [end] : [start + (own.endBeforeWalk ?? own.end) - own.start, end];
+    for (const endTime of ends) {
+      const change = { formationId: currentFormation.formationId, startTime: start, endTime };
+      const plan = planOrderSwap(formations, choreo.autoAnalysis?.segments, videoDuration, change);
+      if (!plan) continue;
+      const span = (item: { start: number; end: number }) => `${clockLabel(item.start)}–${clockLabel(item.end)}`;
+      const other = timeline[plan.own.index < own.index ? currentIndex - 1 : currentIndex + 1];
+      const title = tx("两个队形对调先后？");
+      const message = tx("“{0}”改到 {1}，“{2}”就要挪到 {3}。", formationShortName(own.name, own.index), span(plan.own), formationShortName(other.name, other.index), span(plan.swapped));
+      const swap = () => {
+        setTimeError("");
+        setTimeDraft(null);
+        setTimeOpenFor(null);
+        dispatch({ type: "SET_FORMATION_RANGE", payload: change, swapOrder: true });
+        editorDispatch({ type: "SET_PLAYING", payload: false });
+        rememberVideo(start);
+        editorDispatch({ type: "SET_CURRENT_TIME", payload: start });
+        showNotice(tx("时间已改为 {0}，现在是第 {1} 个队形", span(plan.own), plan.own.index) + timeEffectText(plan, formationShortName));
+      };
+      if (Platform.OS === "web") { if (window.confirm(`${title}\n${message}`)) swap(); }
+      else Alert.alert(title, message, [{ text: tx("不改了"), style: "cancel" }, { text: tx("对调"), onPress: swap }]);
+      return true;
+    }
+    return false;
   };
   /**
    * 把这个队形改成框里写的起止。take：「此刻」只改一头，另一头用框里写的（看不懂就用存着的）。
@@ -530,6 +564,7 @@ export default function FormationEditorScreen() {
           text: tx("{0} 的时间没改成 {1}：{2}", formationShortName(currentFormation.name, currentIndex + 1), `${startInput}–${endInput}`, found?.text ?? "") };
       } else {
         setTimeError(found?.text ?? "", false, undefined, found?.why);
+        if (start !== null && end !== null && offerOrderSwap(start, end, endTouched)) return false;
         // 光标回到要改的那个框里，接着改。
         (found?.field === "end" ? endTimeRef : startTimeRef).current?.focus?.();
       }
@@ -609,10 +644,9 @@ export default function FormationEditorScreen() {
       editorDispatch({ type: "SET_PLAYING", payload: false });
       dispatch({ type: "DELETE_FORMATION", payload: target.formationId });
       // 加它时让出过时间的那个队形，结束跟着改回来：说一声，不然时间条上它自己变长了。
-      const left = withFormationRemoved(formations, target.formationId);
-      const returned = left.findIndex(item => !formations.includes(item));
+      const returned = timeGivenBack(timeline, formations.filter(item => item !== target), choreo.autoAnalysis?.segments, videoDuration);
       showNotice(tx("已删除“{0}”", displayFormationName(target.name, currentIndex + 1)) +
-        (returned < 0 ? "" : tx("，{0} 的时间改回来了", formationShortName(left[returned].name, returned + 1))), historyDepth + 1);
+        (returned ? tx("，{0} 的时间改回来了", formationShortName(returned.name, returned.index)) : ""), historyDepth + 1);
       refusedTime.current = null;
       rememberVideo(neighbour.videoTime);
       navigateToFormation(neighbour, true);
