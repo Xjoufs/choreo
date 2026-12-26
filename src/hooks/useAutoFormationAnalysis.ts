@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 import {
@@ -36,6 +36,7 @@ import {
   loadVideoDetectionModule,
   normalizeVideoDetectionResponse,
   normalizeVideoFrameImage,
+  preferCpuForScan,
   readDetectionProgress,
   supportsVideoDetection,
   type VideoDetectionNativeModule,
@@ -495,6 +496,14 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const colourCuesRef = useRef(DEFAULT_COLOUR_CUES);
   const trackingRef = useRef<TrackingMode>(DEFAULT_TRACKING_MODE);
   const detectionModuleRef = useRef<VideoDetectionNativeModule | null>(null);
+  const lockProgress = useRef<number>(-1);
+  const lockActive = useRef(false);
+  const report = useCallback((phase: AnalysisStage | "paused" | "waiting" | "interrupted" | "failed" | "cancelled" | "finished", percent = -1) => {
+    if (phase === "cancelled" && !lockActive.current) return;
+    lockActive.current = !["finished", "cancelled", "failed", "interrupted"].includes(phase);
+    try { detectionModuleRef.current?.reportRecognition?.(phase, percent); }
+    catch { /* 系统活动不可用时，识别和取消都照常工作。 */ }
+  }, []);
   const runTokenRef = useRef(0);
   const currentRequestRef = useRef<string | null>(null);
   const latestState = useRef(choreo);
@@ -524,8 +533,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         // 只有逐帧找人 / 准备点名画面 / 推断编号进行中才标记可能被打断；点名等用户时不动。
         if (stageRef.current !== null) {
           wentBackgroundRef.current = true;
+          report("paused");
         }
       } else if (next === "active") {
+        if (lockActive.current && stageRef.current !== null) {
+          report(stageRef.current, stageRef.current === "detecting" ? lockProgress.current : -1);
+        }
         const pending = pendingInterruptionRef.current;
         if (pending) {
           pendingInterruptionRef.current = null;
@@ -534,7 +547,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       }
     });
     return () => { sub?.remove?.(); };
-  }, []);
+  }, [report]);
 
   const keepScreenOn = shouldKeepScreenOn({
     appState,
@@ -558,6 +571,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   }, [keepScreenOn]);
 
   const cancel = useCallback(() => {
+    report("cancelled");
     setDraftMirror(null);
     finishEarlyRef.current = false;
     peopleRequestRef.current?.(null);
@@ -583,7 +597,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     }
     setLocalStatus(reset.status);
     setError(reset.error);
-  }, [dispatch, updateStage]);
+  }, [dispatch, report, updateStage]);
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
@@ -594,6 +608,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   }, [cancel]));
 
   useEffect(() => {
+    report("cancelled");
     detectionCacheRef.current = null;
     // 换了视频 / 重新打开：上一份结果上的撤销不再适用（审查 41-4）。
     swapUndoRef.current = [];
@@ -617,6 +632,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         const now = latestState.current;
         if (now.sourceRevision !== revision || now.videoInfo?.uri !== video.uri || detectionCacheRef.current) return;
         if (!detection) { setScanLost(true); return; }
+        // 旧 iPad 上只找到一个人的失败扫描不能挡住新版本的同帧对照。保留已完成的点名和原始缓存。
+        if (Platform.OS === "ios" && Platform.isPad && !unfinishedNaming && !detection.checkedOnPad &&
+            detection.engine === "coreml" && detection.model === "pose-960-coreml" &&
+            detection.frames.every(frame => frame.detections.length <= 1)) {
+          return;
+        }
         detectionCacheRef.current = { uri: video.uri, sourceRevision: revision, detection };
         setCachedMeta({ uri: video.uri, sourceRevision: revision, typicalDetectedCount: computeTypicalDetectedCount(detection) });
       })
@@ -689,8 +710,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     resume: UnfinishedNaming | null = null,
   ) => {
     let activeStage: AnalysisStage = "detecting";
-    const enterStage = (next: AnalysisStage | null) => {
+    const enterStage = (next: AnalysisStage | null, end: "waiting" | "finished" | "interrupted" | "failed" = "waiting") => {
       if (next !== null) activeStage = next;
+      if (next === "detecting") lockProgress.current = -1;
+      if (isCurrent() || (next === null && end !== "waiting")) {
+        report(next && appStateRef.current === "background" ? "paused" : next ?? end);
+      }
       updateStage(next);
     };
     const fail = (caught: unknown) => {
@@ -698,7 +723,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       dispatch({ type: "CANCEL_AUTO_FORMATION_ANALYSIS", payload: ticket.requestId });
       currentRequestRef.current = null;
       const message = describeAnalysisError(caught);
-      enterStage(null);
+      enterStage(null, "failed");
       setProgress(null);
       // 不再另弹系统框：页面上的红卡会显示这段话和下一步，弹框只是多点一次（界面那条线 2026-12-23 约定）。
       setLocalStatus("failed");
@@ -724,40 +749,50 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         // 同一段视频已经检测过（检测与人数无关）：取消、改人数、失败后重来都不用再等一遍。
         detection = cached.detection;
       } else if (detectionModule && supportsVideoDetection(detectionModule)) {
+        const compare = Platform.OS === "ios" && Platform.isPad && engine === "coreml" &&
+          typeof detectionModule.comparePoseBackends === "function";
+        const cpuOnly = compare && await preferCpuForScan(detectionModule, videoInfo.uri);
+        if (!isCurrent()) return;
+        if (appStateRef.current === "background") throw new Error("Detection interrupted in background");
         const poll = setInterval(() => {
-          if (isCurrent()) setProgress(readDetectionProgress(detectionModule));
+          if (!isCurrent()) return;
+          const fraction = readDetectionProgress(detectionModule);
+          setProgress(fraction);
+          if (fraction === null) return;
+          const percent = Math.floor(fraction * 100);
+          if (percent <= lockProgress.current) return;
+          lockProgress.current = percent;
+          if (appStateRef.current === "active") report("detecting", percent);
         }, 500);
         try {
           detection = normalizeVideoDetectionResponse(
             await detectionModule.detectVideo!({
               uri: videoInfo.uri, engine,
+              ...(cpuOnly ? { cpuOnly: true } : {}),
               ...(process.env.EXPO_PUBLIC_CHOREO_DEBUG === "1" ? { debug: true } : {}),
             }), engine,
           );
         } finally {
           clearInterval(poll);
         }
-        detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: ticket.sourceRevision, detection };
-        // 也存一份到缓存目录：重开项目后「此处补点名」还能用（设计稿 R-2）。
-        void saveDetectionCache(detectionCacheKey(videoInfo), detection);
-        setCachedMeta({
-          uri: videoInfo.uri,
-          sourceRevision: ticket.sourceRevision,
-          typicalDetectedCount: computeTypicalDetectedCount(detection),
-        });
+        if (compare) detection = { ...detection, checkedOnPad: true };
       } else {
         detection = createMockVideoDetection(engine, requestedPeople ?? DEFAULT_MOCK_PEOPLE, videoInfo.duration);
-        detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: ticket.sourceRevision, detection };
-        setCachedMeta({
-          uri: videoInfo.uri,
-          sourceRevision: ticket.sourceRevision,
-          typicalDetectedCount: computeTypicalDetectedCount(detection),
-        });
       }
       if (!isCurrent()) return;
       wentBackgroundRef.current = false;
       if (detection.frames.length === 0 || !detection.frames.some((frame) => frame.detections.length > 0)) {
         throw new Error(tx("整段视频里没有检测到人，无法识别队形。请换一段视频，或自己摆队形。"));
+      }
+      // 取消后迟到的结果、失败的空扫描都不能覆盖上次可用的缓存。
+      if (detection !== cached?.detection) {
+        detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: ticket.sourceRevision, detection };
+        if (detection.source === "native") void saveDetectionCache(detectionCacheKey(videoInfo), detection);
+        setCachedMeta({
+          uri: videoInfo.uri,
+          sourceRevision: ticket.sourceRevision,
+          typicalDetectedCount: computeTypicalDetectedCount(detection),
+        });
       }
 
       // 找完人了：在作品上留个记号，这个作品从此会存下来，退出再回来接着做（主人 2026-12-25）。
@@ -1241,7 +1276,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 作品里已经有队形时保持预览，由用户决定要不要替换（reducer 里没有 replaceExisting 就不会替换）。
       dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: analysis, sourceRevision: ticket.sourceRevision, expectedPreview: analysis });
       currentRequestRef.current = null;
-      enterStage(null);
+      enterStage(null, "finished");
       wentBackgroundRef.current = false;
       setLocalStatus("success");
       setDraftMirror(null);
@@ -1264,7 +1299,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         dispatch({ type: "CANCEL_AUTO_FORMATION_ANALYSIS", payload: ticket.requestId });
         currentRequestRef.current = null;
         wentBackgroundRef.current = false;
-        enterStage(null);
+        enterStage(null, "interrupted");
         setProgress(null);
         setError(null);
         const cacheNow = detectionCacheRef.current;
@@ -1282,7 +1317,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       }
       fail(caught);
     }
-  }, [askNotice, cancel, dispatch, updateStage]);
+  }, [askNotice, cancel, dispatch, report, updateStage]);
 
   const runInternal = useCallback(async (
     videoInfo: VideoInfo,

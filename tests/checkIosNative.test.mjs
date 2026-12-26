@@ -27,7 +27,7 @@ async function createProject(options = {}) {
   await writeJson(join(root, "app.json"), {
     expo: {
       platforms: ["ios", "web"],
-      orientation: "portrait",
+      orientation: "default",
       ios: {
         supportsTablet: options.iphoneOnly ? false : true,
         requireFullScreen: false,

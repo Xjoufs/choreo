@@ -3,7 +3,7 @@
     "name": "ChoreoStage",
     "slug": "choreo-stage",
     "version": "0.1.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "userInterfaceStyle": "dark",
     "scheme": "dance-choreography",
     "platforms": [
@@ -24,6 +24,7 @@
       "requireFullScreen": false,
       "bundleIdentifier": "com.choreostage.app",
       "infoPlist": {
+        "NSSupportsLiveActivities": true,
         "NSPhotoLibraryUsageDescription": "ChoreoStage needs access to your photo library to select dance videos",
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleDocumentTypes": [
@@ -57,11 +58,24 @@
       "expo-asset",
       "expo-image-picker",
       "expo-video",
-      "./plugins/withIntegritySnapshot"
+      "./plugins/withIntegritySnapshot",
+      "./plugins/withRecognitionActivity"
     ],
     "extra": {
       "eas": {
-        "projectId": "4bcaf17e-00c7-46b9-9418-84c6b6c2df59"
+        "projectId": "4bcaf17e-00c7-46b9-9418-84c6b6c2df59",
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ChoreoRecognition",
+                  "bundleIdentifier": "com.choreostage.app.activity"
+                }
+              ]
+            }
+          }
+        }
       }
     }
   }

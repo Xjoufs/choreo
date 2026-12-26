@@ -1,5 +1,13 @@
 # iOS Native Auto-Formation
 
+## Live Activities and iPad scanning
+
+The iOS app reports a phase and a measured scan percentage to ActivityKit. The lock screen and Dynamic Island receive no project name, video URI, frame, or dancer identity. Waiting for labels, scanning, returning from the background, cancellation, interruption and completion are separate states. A stale activity asks the user to reopen the app. It does not claim the scan is still advancing. Playback continues to pause on backgrounding.
+
+`plugins/withRecognitionActivity.js` adds the `ChoreoRecognition` WidgetKit target and its dependency to the generated Xcode project. Keep the extension identifier under the host bundle identifier in `app.json` and sign both targets with matching distribution certificates and separate profiles. Verify the embedded extension and build number on the uploaded build. The Expo project-template test exercises the target graph. Xcode compilation and on-device behavior require separate checks.
+
+On iPad only, a new Core ML scan can compare a few decoded frames with the same model on CPU. The first multi-person result on the default backend rules out fallback. The CPU path requires repeated, confident, spatially distinct detections on the same images. A failed comparison leaves the normal path available. See [the detection rules](algorithms/1-detection.md).
+
 The one home for the native side: what the module does, its engines, how it is built, and how the engine is judged. The delivery gate itself (T-104) is in [product-status.md](product-status.md). Model origin and licence are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## What is native and what is not

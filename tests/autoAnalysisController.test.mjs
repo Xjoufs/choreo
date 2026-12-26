@@ -89,6 +89,7 @@ function makeHook(native, options = {}) {
   };
   const h = harness(state, {
     platform: options.platform ?? "ios",
+    isPad: options.isPad ?? false,
     stubs: {
       "expo-modules-core": { requireNativeModule: () => native },
       ...(options.stubs ?? {}),
@@ -599,6 +600,103 @@ test("有人一次都没点到：问要不要再点一个时刻，点到了就�
 });
 
 // ── A2: keep screen on (I-5) ────────────────────────────────────────────────
+
+test("iPad 真单人的新缓存可重开，旧单框缓存复扫失败也不丢", async () => {
+  let disk;
+  const open = (native, state) => {
+    native.comparePoseBackends = async () => [[1, 1], [1, 1], [1, 1]];
+    const h = harness(state, { platform: "ios", isPad: true, stubs: {
+      "expo-modules-core": { requireNativeModule: () => native },
+      detectionCache: { detectionCacheKey: v => v.uri, loadDetectionCache: async () => disk,
+        saveDetectionCache: (_, data) => { disk = data; } },
+    } });
+    const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
+    const run = async () => {
+      const started = h.render(hook).run(state.videoInfo);
+      const api = await until(() => {
+        const a = h.render(hook);
+        return (a.peopleRequest || a.status === "failed") && a;
+      }, "单人扫描或失败");
+      api.peopleRequest?.cancel();
+      await started;
+      return h.render(hook);
+    };
+    return { h, run };
+  };
+  const first = open(fakeDetectionNative({ duration: 12, lanes: [300] }), {
+    ...harness().state, videoStatus: "loaded", videoInfo: { uri: "file:///solo.mov", duration: 12 } });
+  await first.run();
+  assert.equal(disk.frames.length, 120);
+  const next = fakeDetectionNative({ duration: 12, lanes: [300] });
+  const after = await open(next, first.h.state).run();
+  assert.equal(next.detectCalls, 0);
+  assert.equal(after.scanLost, false);
+  disk = { ...disk, checkedOnPad: undefined };
+  const saved = disk;
+  const failed = await open(fakeDetectionNative({ duration: 12, lanes: [] }), first.h.state).run();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.scanLost, false);
+  assert.equal(failed.hasDetectionCache, false);
+  assert.equal(disk, saved);
+});
+
+test("iPad 只在同一画面多次复现单框且 CPU 能找到多人时才切换计算路径", async () => {
+  for (const [isPad, samples, expected] of [
+    [true, [[1, 7], [1, 6], [1, 7], [0, 0], [1, 6]], true],
+    [true, [[1, 6], [1, 7], [1, 0]], false],
+    [true, [[1, 6], [1, 7], [2, 5], [1, 4]], false],
+    [true, [[1, 1], [1, 1], [1, 1]], false],
+    [false, [[1, 7], [1, 7], [1, 7]], false],
+    [true, null, false],
+  ]) {
+    const native = fakeDetectionNative({ duration: 12 });
+    const detect = native.detectVideo;
+    let calls = 0, request;
+    native.comparePoseBackends = async () => { calls++; if (!samples) throw Error("probe unavailable"); return samples; };
+    native.detectVideo = input => { request = input; return detect(); };
+    const { h, hook, videoInfo } = makeHook(native, { isPad, duration: 12 });
+    const pending = h.render(hook).run(videoInfo);
+    const people = await until(() => h.render(hook).peopleRequest, "等待人数");
+    people.cancel();
+    await pending;
+    assert.equal(calls, Number(isPad));
+    assert.equal(request.cpuOnly === true, expected);
+    assert.equal(native.detectCalls, 1);
+  }
+});
+
+test("锁屏活动只汇报检测进度，后台挂起、取消或中断后旧回调不能重新启动", async () => {
+  for (const interrupt of [false, true]) {
+    const native = fakeDetectionNative({ duration: 45, hold: true });
+    const events = [];
+    native.reportRecognition = (...args) => events.push(args);
+    const { h, hook, videoInfo } = makeHook(native);
+    const pending = h.render(hook).run(videoInfo, 4);
+    await until(() => native.release, "detecting");
+    try {
+      assert.deepEqual(events.at(-1), ["detecting", -1]);
+      await until(() => events.at(-1)[1] === 50, "50 percent");
+      h.setAppState("background");
+      assert.deepEqual(events.at(-1), ["paused", -1]);
+      if (interrupt) {
+        native.fail(new Error("interrupted"));
+      } else {
+        h.setAppState("active");
+        assert.deepEqual(events.at(-1), ["detecting", 50]);
+        h.render(hook).cancel();
+        native.release();
+      }
+      await pending;
+      h.setAppState("active");
+      h.render(hook);
+      assert.deepEqual(events.at(-1), [interrupt ? "interrupted" : "cancelled", -1]);
+    } finally {
+      h.render(hook).cancel();
+      native.release();
+      await pending;
+    }
+  }
+});
 
 test("A2: keep-screen-on tracks active foreground analysis stages and always turns off on background, precheck, cancel, and unmount", async () => {
   const native = fakeDetectionNative({ duration: 45, hold: true });

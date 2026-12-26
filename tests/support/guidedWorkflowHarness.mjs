@@ -101,7 +101,7 @@ export function harness(initialState, overrides = {}) {
       useWindowDimensions: () => overrides.window ?? { width: 390, height: 844 },
       Alert: { alert: (...args) => alerts.push(args), prompt: (...args) => prompts.push(args) },
       AppState: appState,
-      Platform: { OS: overrides.platform ?? "web" },
+      Platform: { OS: overrides.platform ?? "web", isPad: overrides.isPad ?? false },
       // 点名画面的缩放 / 拖动：回调直接交出来，由测试按触摸顺序调用。
       PanResponder: { create: (config) => ({ panHandlers: config }) },
     },

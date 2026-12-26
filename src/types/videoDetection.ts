@@ -31,6 +31,8 @@ export interface VideoDetectionResult {
   engine: NativePoseEngine;
   platform: string;
   model: string;
+  /** 这份 iPad 扫描已经过支持同帧对照的新流程，单人结果可直接复用。 */
+  checkedOnPad?: true;
   detectionFps: number;
   durationSeconds: number;
   imageSize: { width: number; height: number };
