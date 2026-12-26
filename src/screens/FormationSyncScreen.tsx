@@ -31,7 +31,7 @@ import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle
 import { describePrecheckReason } from "../text/identityText";
 import { describeMoment } from "../text/stageMomentText";
 import { leaveWizardToLibrary, setPendingEditTarget, setPendingWizardAction, setReviewAtPlayhead, setReviewOrigin, takePendingPlayFrom } from "../state/pendingFormationOpen";
-import { dancerDisplayColor, dancerMarkerLabel } from "../utils/dancerAppearance";
+import { dancerDisplayColor, dancerInkColor, dancerMarkerLabel } from "../utils/dancerAppearance";
 import { dancerMoveText, transitionLine } from "../text/transitionText";
 import { buildTrajectories, mirrorTrajectories } from "../cv/realTrajectories";
 import { editedAt, handPlacedFormations } from "../cv/viewOptions";
@@ -729,7 +729,7 @@ export default function FormationSyncScreen() {
                     style={styles.castItem}
                     onPress={() => setFocusId(focusId === dancer.id ? null : dancer.id)}>
                     <View style={[styles.castDot, { backgroundColor: dancerDisplayColor(dancer) }, quiet && styles.castDotFaded, focusId === dancer.id && styles.castDotOn]}>
-                      <Text style={styles.castDotText}>{mark}</Text>
+                      <Text style={[styles.castDotText, { color: dancerInkColor(dancerDisplayColor(dancer)) }]}>{mark}</Text>
                     </View>
                     {below ? <Text numberOfLines={1} style={[styles.castName, quiet && styles.castNameQuiet]}>{below}</Text> : null}
                   </Pressable>

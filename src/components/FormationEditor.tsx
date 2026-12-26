@@ -6,7 +6,6 @@ import {
   Keyboard,
   PanResponder,
   Platform,
-  Pressable,
   ScrollView,
   type ScrollViewInstance,
   StyleSheet,
@@ -19,19 +18,22 @@ import {
   type ViewInstance,
 } from "react-native";
 import { getFormationStageSize, WORKSPACE_GRID_DIVISIONS, WORKSPACE_STAGE_ASPECT, nearestDancerGap, workspaceMarkerScale } from "./formationStageSizing";
-import Svg, { Circle, G, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, G, Line, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
 import { STAGE_COLORS, STUDIO_COLORS, STUDIO_TYPE } from "../constants/theme";
 import DancerMarker from "./DancerMarker";
+import { workspaceMarkAt } from "./stageMarks";
 import FormationStageBackdrop from "./FormationStageBackdrop";
 import { useMirroredFormationEditor } from "../hooks/useMirroredFormationEditor";
 import { useFormationRefit, type RefitSession } from "../hooks/useFormationRefit";
+import { ALL_PROJECTS, useProjectViewFlag } from "../hooks/useProjectViewFlag";
 import RefitBar, { refitOptionLabel } from "./RefitBar";
 import type { RefitScope } from "../cv/formationRefit";
 import FadeInView from "./motion/FadeInView";
+import PressableScale from "./motion/PressableScale";
 import { useTweenedDancers } from "./motion/useTweenedDancers";
-import { dancerDisplayColor } from "../utils/dancerAppearance";
+import { DANCER_COLOR_PALETTE, dancerDisplayColor, dancerInkColor } from "../utils/dancerAppearance";
 import { screenLayout } from "../utils/screenLayout";
 import { subscribePencilGestures } from "../native/pencil";
 import {
@@ -45,11 +47,12 @@ import {
   type PointerKind,
   type PointerPhase,
 } from "./stagePen";
-import { tx, txList } from "../i18n/tx";
+import { tx, txList, txMark } from "../i18n/tx";
 import { displayShapeLabel } from "../text/displayNames";
 import { describeRefit } from "../text/refitNoticeText";
 import { presetPlacement, type FormationPreset } from "../cv/formationPresets";
 import { tidiedAtOwnSize } from "../cv/recognisedSize";
+import { MOVE_EPSILON } from "../cv/formationTimeline";
 import { MAX_TEMPLATE_PEOPLE, mirroredVariantLabel } from "../cv/formationTemplates";
 import BottomSheet, { SheetActions, sheetStyles } from "./BottomSheet";
 import { clampStagePan, zoomOutPan } from "./stagePan";
@@ -90,15 +93,6 @@ interface StagePointerEvent {
   };
 }
 
-const DANCER_COLOR_PALETTE = [
-  "#2F80ED",
-  "#00A6A6",
-  "#7B61FF",
-  "#F2994A",
-  "#EB5757",
-  "#F2C94C",
-] as const;
-
 /* ─── 组件 ──────────────────────────────────────────────── */
 
 interface FormationEditorProps {
@@ -116,6 +110,8 @@ interface FormationEditorProps {
   onNextFormation?: () => void;
   /** Dancers animate from the last stage shown in the same scope (project), even across remounts. */
   transitionScope?: string;
+  /** 「对齐网格」「显示上一队形」这几个开关按作品记在本机，离开再进来照旧。 */
+  projectId: string;
   /**
    * 整队操作的结果提示（编辑页的提示条）；undoable 时提示条带「撤销」。
    * "same-step"：这次改动换掉了上一步的结果（增减人 / 换摆法之后再换一种、改范围），撤销仍是那一步。
@@ -158,6 +154,35 @@ function snapDrag(held: FormationDancer, group: boolean, dx: number, dy: number)
   const still = (delta: number, other: number) => group && Math.abs(delta) < GRID_CELL / 2 && Math.abs(delta) < Math.abs(other);
   return [still(dx, dy) ? 0 : toLine(held.x, dx), still(dy, dx) ? 0 : toLine(held.y, dy)];
 }
+/**
+ * 「位置」面板上微调一下挪半格，按着不放就半格半格地一直走（盲审第十轮 1.15、2.23）。
+ * 以前一下是 0.5 个舞台单位，只有一格的二十分之一，按住也不接着走。
+ * 按住 NUDGE_HOLD_MS 才开始连着走，普通点一下不会多走；每 NUDGE_REPEAT_MS 走半格，看着格子数得过来、想停就停得住
+ *（一秒走十几下的话，不到两秒就从台这边冲到那边）。
+ */
+const NUDGE_STEP = GRID_CELL / 2;
+const NUDGE_HOLD_MS = 300;
+const NUDGE_REPEAT_MS = 200;
+/** 这几个人一起往这边挪半格；到了台边就停在边上，一点都挪不动（或者人已经在台外、还要往外）时是 null。 */
+function nudged(people: FormationDancer[], toX: number, toY: number): FormationDancer[] | null {
+  const [dx, dy] = keepGroupOnStage(people, toX * NUDGE_STEP, toY * NUDGE_STEP);
+  const outside = (value: number) => Math.max(0, -value, value - 100);
+  if (Math.abs(dx) + Math.abs(dy) < 0.01 || people.some(d => outside(d.x + dx) + outside(d.y + dy) > outside(d.x) + outside(d.y) + 0.01)) return null;
+  return people.map(d => ({ ...d, x: d.x + dx, y: d.y + dy }));
+}
+/**
+ * 一个人站在哪，按台上画的格子说。以前写「X 29.95 · Y 29.95」，没有单位，也和台上的格子对不上（盲审第十轮 2.23）。
+ * spot 是眼前的位置：开着镜像时左右跟着看到的走。
+ */
+function stageSpotText(spot: { x: number; y: number }): { across: string; depth: string } {
+  const cells = (distance: number) => Math.round(Math.abs(distance) / GRID_CELL * 10) / 10;
+  const side = cells(spot.x - 50);
+  const front = cells(100 - spot.y);
+  return {
+    across: side === 0 ? tx("在中线上") : spot.x < 50 ? tx("中线左边 {0} 格", side) : tx("中线右边 {0} 格", side),
+    depth: front === 0 ? tx("在前沿上") : tx("离前沿 {0} 格", front),
+  };
+}
 /** 提示里怎么称呼一个人。"?"位的 id 只是占位，不能露出来（cards-snap 设计稿第六节）。 */
 function dancerLabel(d: Pick<FormationDancer, "id" | "name" | "unidentified">): string {
   return d.unidentified ? tx("\"?\"") : d.name === String(d.id) ? tx("{0} 号", d.id) : tx("{0} 号 {1}", d.id, d.name);
@@ -183,6 +208,7 @@ export default function FormationEditor({
   onPreviousFormation,
   onNextFormation,
   transitionScope,
+  projectId,
   onNotice,
   onStageRowBusy,
   mirrored = false,
@@ -273,13 +299,14 @@ export default function FormationEditor({
   useEffect(() => () => { if (flashTimer.current) clearTimeout(flashTimer.current); }, []);
   const showFlashRef = useRef(showFlash);
   showFlashRef.current = showFlash;
-  // 默认不吸附：识别出来的站位一拖就跳到 14×8 的粗网格上，前后排关系会变。
-  const [snap, setSnap] = useState(false);
-  const [grid, setGrid] = useState(true);
-  const [ghosts, setGhosts] = useState(false);
+  // 默认不吸附：识别出来的站位一拖就跳到网格交点上，前后排关系会变。
+  const [snap, setSnap] = useProjectViewFlag("snapToGrid", projectId);
+  const [gridHidden, setGridHidden] = useProjectViewFlag("gridHidden", projectId);
+  const [ghosts, setGhosts] = useProjectViewFlag("ghostPrevious", projectId);
   // 淡色底图显示识别到的原始站位；和「上一队形」二选一（设计稿第四节）。
-  const [rawGhost, setRawGhost] = useState(false);
-  const [hapticsEnabled, setHapticsEnabled] = useState(true);
+  const [rawGhost, setRawGhost] = useProjectViewFlag("ghostRaw", projectId);
+  const [hapticsOff, setHapticsOff] = useProjectViewFlag("hapticsOff", ALL_PROJECTS);
+  const hapticsEnabled = !hapticsOff;
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [viewport, setViewport] = useState({ width: windowWidth, height: Math.max(160, windowHeight - 310) });
@@ -313,6 +340,14 @@ export default function FormationEditor({
     { animate: workspace && groupPreview === null, scope: transitionScope && `${transitionScope}${mirrored ? ":mirrored" : ""}` },
   );
   const selectedDancer = dancers.find((d) => d.id === selectedDancerId) ?? null;
+  /**
+   * 颜色面板打开时，选中的人用着、现在的色板里没有的颜色（老作品里的橙、红、黄）：也放一个，不然看不出他现在是什么颜色。
+   * 只在开面板、换选人时算：改了颜色它还留在原处，别的色块不跟着挪位置。
+   */
+  const formerColors = useMemo(
+    () => tool === "colors" ? [...new Set(dancers.filter(d => selectedIds.includes(d.id)).map(dancerDisplayColor))].filter(color => !DANCER_COLOR_PALETTE.some(choice => choice.color === color)) : [],
+    [tool, selectedIds],
+  );
 
   /* ── 查找附近舞者 ────────────────────────────────────── */
 
@@ -445,6 +480,18 @@ export default function FormationEditor({
     clearLongPress();
     dragRef.current = null;
   }, [clearLongPress]);
+
+  /** 「位置」面板上正按着的那个方向：moved 是按住以后已经挪到的地方（还没存），没开始连着走时是 null；held 是这一下已经连着走过。 */
+  const nudgeRef = useRef<{ timer: ReturnType<typeof setTimeout> | null; moved: FormationDancer[] | null; held: boolean }>({ timer: null, moved: null, held: false });
+  const stopNudge = useCallback(() => {
+    if (nudgeRef.current.timer !== null) clearTimeout(nudgeRef.current.timer);
+    nudgeRef.current = { timer: null, moved: null, held: false };
+  }, []);
+  // 按着的时候面板收了、队形换了：松手那一下不会再送到，这里停下来，没存的不算。
+  useEffect(() => () => {
+    if (nudgeRef.current.moved) setGroupPreview(null);
+    stopNudge();
+  }, [tool, selectedFormationId, stopNudge]);
 
   // Apple Pencil 双击 / 捏一下（只在编辑页的工作区）：双击切换「放舞者」，捏一下开关工具面板。
   useEffect(() => {
@@ -599,7 +646,7 @@ export default function FormationEditor({
         if (nearest) {
           if (current.workspace) {
             // 添加途中点到了已有的舞者：照旧结束添加（这一下是去选他、拖他），但要说一声，不然用户以为还在添加。
-            if (current.adding) showFlashRef.current(tx("已结束添加：点到了已有的舞者。要继续放人，再点「舞者 → 点舞台加人」"));
+            if (current.adding) showFlashRef.current(tx("已结束添加：点到了已有的舞者。要继续放人，再点「{0} → {1}」", tx("舞者"), tx("点舞台加人")));
             setAdding(false);
           }
           if (Platform.OS === "ios" && current.hapticsEnabled) {
@@ -969,14 +1016,51 @@ export default function FormationEditor({
     ] as const;
     const activeTool = tool;
     const action = (label: string, icon: string, onPress: () => void, disabled = false, active = false, a11yLabel = label) => (
-      <Pressable key={label} accessibilityRole="button" accessibilityLabel={a11yLabel} accessibilityState={{ disabled, selected: active }} disabled={disabled} onPress={onPress}
-        style={({ pressed }) => [workspaceStyles.action, disabled && { opacity: 0.3 }, pressed && { opacity: 0.65 }]}>
+      <PressableScale key={label} accessibilityRole="button" accessibilityLabel={a11yLabel} accessibilityState={{ disabled, selected: active }} disabled={disabled} onPress={onPress}
+        style={[workspaceStyles.action, disabled && workspaceStyles.selectionActionOff]}>
         <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}>
           {icon.startsWith("mci:") ? <MaterialCommunityIcons name={icon.slice(4) as any} size={20} color="#FFFFFF" /> : <Feather name={icon as any} size={18} color="#FFFFFF" />}
         </View>
         <Text style={workspaceStyles.actionText}>{label}</Text>
-      </Pressable>
+      </PressableScale>
     );
+    // 「位置」面板的四个方向：点一下挪半格；按住先等一下，再半格半格地走，松手才存成一步撤销。
+    // 松手（onPressOut）和点到（onPress）谁先送到两边不一样：held 记着「这一下是按住走的」，onPress 看到就不再多挪一次。
+    const startNudge = (toX: number, toY: number) => {
+      const step = () => {
+        const hold = nudgeRef.current;
+        const next = nudged(hold.moved ?? selection, toX, toY);
+        hold.timer = next ? setTimeout(step, NUDGE_REPEAT_MS) : null;
+        if (!next) return;
+        hold.moved = next;
+        hold.held = true;
+        setGroupPreview(next);
+      };
+      stopNudge();
+      nudgeRef.current.timer = setTimeout(step, NUDGE_HOLD_MS);
+    };
+    const endNudge = () => {
+      const { moved, held } = nudgeRef.current;
+      stopNudge();
+      nudgeRef.current.held = held;
+      if (!moved) return;
+      updateDancers(moved);
+      setGroupPreview(null);
+    };
+    const nudgeOnce = (toX: number, toY: number) => {
+      if (nudgeRef.current.held) return;
+      const next = nudged(selection, toX, toY);
+      if (next) updateDancers(next);
+    };
+    const nudgeButton = (label: string, icon: "arrow-left" | "arrow-right" | "arrow-up" | "arrow-down", toX: number, toY: number) => {
+      const atEdge = !nudged(selection, toX, toY);
+      return <PressableScale key={icon} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={tx("按住会一直挪")} accessibilityState={{ disabled: atEdge }} disabled={atEdge}
+        onPressIn={() => startNudge(toX, toY)} onPressOut={endNudge} onPress={() => nudgeOnce(toX, toY)}
+        style={[workspaceStyles.action, workspaceStyles.nudge, atEdge && workspaceStyles.selectionActionOff]}>
+        <View style={workspaceStyles.actionIcon}><Feather name={icon} size={18} color="#FFFFFF" /></View>
+        <Text numberOfLines={1} style={workspaceStyles.actionText}>{label}</Text>
+      </PressableScale>;
+    };
     const changeSelection = (transform: (d: FormationDancer, index: number) => FormationDancer) => {
       const result = selection.map(transform);
       if (result.every(d => Number.isFinite(d.x) && Number.isFinite(d.y) && d.x >= 0 && d.x <= 100 && d.y >= 0 && d.y <= 100)) updateDancers(result);
@@ -1086,20 +1170,32 @@ export default function FormationEditor({
       // 捏一下（Pencil Pro）：开关工具面板。
       squeeze: () => setTool(current => current ? null : "dancers"),
     };
-    const hoverLabel = hoverDancer && !adding && !selection.length && !selectionBox
-      ? `${hoverDancer.unidentified ? "?" : hoverDancer.name === String(hoverDancer.id) ? tx("{0} 号", hoverDancer.id) : tx("{0} 号 {1}", hoverDancer.id, hoverDancer.name)} · X ${hoverDancer.x.toFixed(1)} · Y ${hoverDancer.y.toFixed(1)}`
+    const hoverSpot = hoverDancer && !adding && !selection.length && !selectionBox ? stageSpotText(hoverDancer) : null;
+    const hoverLabel = hoverDancer && hoverSpot
+      ? `${hoverDancer.unidentified ? "?" : hoverDancer.name === String(hoverDancer.id) ? tx("{0} 号", hoverDancer.id) : tx("{0} 号 {1}", hoverDancer.id, hoverDancer.name)} · ${hoverSpot.across} · ${hoverSpot.depth}`
       : null;
+    // 「位置」面板上写的是眼前的位置：拖着、按着方向键的时候跟着变。
+    const spotDancer = selection.length === 1 ? stageDancers.find(d => d.id === selection[0].id) ?? selection[0] : null;
+    const spot = spotDancer && stageSpotText(spotDancer);
+    // 选中的人现在用着哪几种颜色：面板上打勾（盲审第十轮 2.22）。
+    const colorsInUse = new Set(selection.map(dancerDisplayColor));
+    const swatches = [...formerColors.map(color => ({ color, name: txMark("原来的颜色") })), ...DANCER_COLOR_PALETTE];
+    // 手机上颜色分两排、盖住队形条和工具栏那一整块，一眼看全；够宽就排一排。
+    const colorRows = !toolRail && viewport.width < PANEL_CLOSE_WIDTH + swatches.length * SWATCH_CELL ? 2 : 1;
+    const colorPanelTall = tool === "colors" && colorRows === 2;
+    const swatchColumns = Math.ceil(swatches.length / colorRows);
+    const swatchWidth = Math.max(SWATCH_CELL, Math.min(64, Math.floor((viewport.width - PANEL_CLOSE_WIDTH - 5) / swatchColumns)));
     const next = editor.nextDancer;
     const nextLabel = next.name === String(next.id) ? tx("{0} 号", next.id) : tx("{0} 号 {1}", next.id, next.name);
     // off：这个位置留着、按钮变暗、点了没反应。位置不让给别的按钮，手指记住的地方不会换成另一件事。
     // text：光看图标会认错的，图标旁边再写两个字。
     const selectionAction = (label: string, icon: string, onPress: () => void, { off, text }: { off?: string; text?: string } = {}) => (
-      <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={off} accessibilityState={off ? { disabled: true } : undefined}
+      <PressableScale key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={off} accessibilityState={off ? { disabled: true } : undefined}
         disabled={!!off} onPress={off ? undefined : onPress}
-        style={({ pressed }) => [workspaceStyles.selectionAction, off ? workspaceStyles.selectionActionOff : pressed && { opacity: 0.65 }]}>
+        style={[workspaceStyles.selectionAction, off && workspaceStyles.selectionActionOff]}>
         <Feather name={icon as any} size={20} color="white" />
         {text ? <Text numberOfLines={1} style={workspaceStyles.selectionActionText}>{text}</Text> : null}
-      </Pressable>
+      </PressableScale>
     );
     // 左右是翻过来的：和「跟视频看」舞台角上那块牌子一个样。小手机上舞台只有一百多点宽、两边空着，
     // 牌子挂在左上角外面，不和「后」、虚线圈那句挤在一起（英文的会叠上）。
@@ -1108,16 +1204,16 @@ export default function FormationEditor({
     const toolbar = <ScrollView testID="formation-main-toolbar" horizontal={!toolRail} style={toolRail ? workspaceStyles.toolsRail : workspaceStyles.tools} contentContainerStyle={toolRail ? workspaceStyles.toolsRailContent : [workspaceStyles.toolbarContent, regular && workspaceStyles.toolsCentered]} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
         {tools.map(item => {
           const active = activeTool === item.id;
-          return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label}
+          return <PressableScale key={item.id} accessibilityRole="button" accessibilityLabel={item.label}
             accessibilityHint={tx("打开工具面板")}
             accessibilityState={{ selected: active }}
             onPress={() => setTool(active ? null : item.id)}
-            style={({ pressed }) => [workspaceStyles.mainAction, toolRail ? workspaceStyles.mainActionRail : regular ? workspaceStyles.mainActionFixed : workspaceStyles.mainActionShare, pressed && { opacity: 0.65 }]}>
+            style={[workspaceStyles.mainAction, toolRail ? workspaceStyles.mainActionRail : regular ? workspaceStyles.mainActionFixed : workspaceStyles.mainActionShare]}>
             <View style={[workspaceStyles.actionIcon, workspaceStyles.mainIcon, active && workspaceStyles.actionIconActive]}>
               <MaterialCommunityIcons name={item.icon} size={22} color="white" />
             </View>
             <Text style={[workspaceStyles.actionText, active && workspaceStyles.actionTextActive]}>{item.label}</Text>
-          </Pressable>;
+          </PressableScale>;
         })}
       </ScrollView>;
     return <View style={[workspaceStyles.root, toolRail && workspaceStyles.rootRail]}>
@@ -1128,7 +1224,7 @@ export default function FormationEditor({
       <View testID="formation-selection-row" style={workspaceStyles.selectionRow}>
         {stageRowCovered ? null : !adding && flash ? <Text accessibilityLiveRegion="polite" numberOfLines={2} style={[workspaceStyles.hint, workspaceStyles.hintFlash]}>{flash}</Text>
           : !adding && !selection.length && !selectionBox && !hoverLabel ? <Text numberOfLines={2} style={[workspaceStyles.hint, windowWidth >= 700 && workspaceStyles.hintWide]}>
-            {dancers.length ? tx("点选 · 拖动 · 长按空白框选 · 双指缩放和平移") : tx("点「点舞台加人」，再点舞台上要站的位置")}</Text>
+            {dancers.length ? tx("点选 · 拖动 · 长按空白框选 · 双指缩放和平移") : tx("点「{0}」，再点舞台上要站的位置", tx("点舞台加人"))}</Text>
           : selection.length && !adding ? <View style={workspaceStyles.selectionBar}>
             {/* 左边是选了几个人，右边是能做的事。右边三个按钮的位置不随人数变：选了两个人时「交换位置」加在它们左边，
                 不占铅笔的位置（盲审第四轮 2.5：手指回到铅笔原来的地方，点到的是「交换位置」）。 */}
@@ -1137,10 +1233,10 @@ export default function FormationEditor({
             </Text>
             <View style={workspaceStyles.selectionRight}>
               {/* 正好选了两个人：交换位置就在手边，不用开「位置」面板再往右滑着找。 */}
-              {selection.length === 2 && <Pressable testID="formation-selection-swap" accessibilityRole="button" accessibilityLabel={tx("交换这两人的位置")} accessibilityHint={tx("只换这个队形里的站位")} onPress={() => swapSelected("formation")}
-                style={({ pressed }) => [workspaceStyles.selectionSwap, pressed && { opacity: 0.65 }]}>
+              {selection.length === 2 && <PressableScale testID="formation-selection-swap" accessibilityRole="button" accessibilityLabel={tx("交换这两人的位置")} accessibilityHint={tx("只换这个队形里的站位")} onPress={() => swapSelected("formation")}
+                style={workspaceStyles.selectionSwap}>
                 <Feather name="shuffle" size={18} color="white" /><Text numberOfLines={1} style={workspaceStyles.selectionSwapText}>{tx("交换位置")}</Text>
-              </Pressable>}
+              </PressableScale>}
               <View testID="formation-selection-actions" style={workspaceStyles.selectionActions}>
                 {/* "?"位不能改名、改色：改色按编号改全曲，会改到同号的真舞者（cards-snap 设计稿第六节）。 */}
                 {!selectionHasUnknown && selectionAction(tx("编辑名称"), "edit-3", () => { setEditingDancerId(selection[0].id); setEditName(selection[0].name); setTool(null); },
@@ -1156,7 +1252,7 @@ export default function FormationEditor({
           {adding ? tx("点舞台放下 {0}", nextLabel) : selectionBox ? tx("拖动框选舞者") : hoverLabel}
         </Text>
         {/* 「结束添加」放在舞台上方这一行（高度固定）：以前加在舞台下面，一进添加模式舞台就被挤着上移。 */}
-        {adding && <Pressable accessibilityRole="button" accessibilityLabel={tx("结束添加")} onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>{tx("结束添加")}</Text></Pressable>}
+        {adding && <PressableScale accessibilityRole="button" accessibilityLabel={tx("结束添加")} onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>{tx("结束添加")}</Text></PressableScale>}
         </>}
       </View>
       <View testID="formation-workspace-viewport" style={workspaceStyles.viewport} onLayout={e => setViewport(e.nativeEvent.layout)}>
@@ -1172,12 +1268,19 @@ export default function FormationEditor({
               {workspaceWidth * zoom < (mirrored ? 320 : 240) ? tx("虚线圈＝没把握") : tx("橙色虚线圈＝位置没把握")}</Text> : null}
           <View style={workspaceStyles.stage}>
             <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
-              <FormationStageBackdrop workspace grid={grid} />
+              <FormationStageBackdrop workspace grid={!gridHidden} />
               {rawGhost && rawDancers && <G testID="formation-raw-ghost-layer" opacity={0.45} pointerEvents="none">
-                {rawDancers.map(d => <DancerMarker key={`raw-${d.id}`} dancer={d} isSelected={false} workspace scale={markerScale} />)}
+                {rawDancers.map(d => <DancerMarker key={`raw-${d.id}`} dancer={d} isSelected={false} workspace reference scale={markerScale} />)}
               </G>}
               {ghosts && previousFormation && <G testID="formation-ghost-layer" opacity={0.45} pointerEvents="none">
-                {previousFormation.dancers.map(d => <DancerMarker key={`ghost-${d.id}`} dancer={d} isSelected={false} workspace scale={markerScale} />)}
+                {/* 从上一队形的位置连一条细线到现在的位置：谁从哪来，不用两边对编号（盲审第十轮 3.19）。拖着人的时候跟着走。 */}
+                {previousFormation.dancers.map(was => {
+                  const now = was.unidentified ? undefined : stageDancers.find(d => d.id === was.id && !d.unidentified);
+                  return now && Math.hypot(now.x - was.x, now.y - was.y) >= MOVE_EPSILON ? <Line key={`from-${was.id}`}
+                    x1={workspaceMarkAt(was.x, markerScale)} y1={workspaceMarkAt(was.y, markerScale)} x2={workspaceMarkAt(now.x, markerScale)} y2={workspaceMarkAt(now.y, markerScale)}
+                    stroke={dancerDisplayColor(now)} strokeWidth={0.35 * markerScale} strokeDasharray={`${1.2 * markerScale} ${0.9 * markerScale}`} /> : null;
+                })}
+                {previousFormation.dancers.map(d => <DancerMarker key={`ghost-${d.id}`} dancer={d} isSelected={false} workspace reference scale={markerScale} />)}
               </G>}
               {stageDancers.map(d => <DancerMarker key={d.id} dancer={d} isSelected={selectedIds.includes(d.id)} workspace scale={markerScale} />)}
               {hoverDancer && !adding && <G testID="formation-hover-ring" pointerEvents="none"
@@ -1197,17 +1300,17 @@ export default function FormationEditor({
         </View>
         {!dancers.length && !adding && <View testID="formation-empty-stage" pointerEvents="box-none" style={workspaceStyles.emptyStage}>
           <Text style={workspaceStyles.emptyTitle}>{tx("这个队形还没有舞者")}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={tx("点舞台加人")} onPress={startAdding}
-            style={({ pressed }) => [workspaceStyles.emptyAction, workspaceStyles.emptyActionPrimary, pressed && { opacity: 0.7 }]}>
+          <PressableScale accessibilityRole="button" accessibilityLabel={tx("点舞台加人")} onPress={startAdding}
+            style={[workspaceStyles.emptyAction, workspaceStyles.emptyActionPrimary]}>
             <Feather name="user-plus" size={16} color={STUDIO_COLORS.onAccent} /><Text style={workspaceStyles.emptyActionPrimaryText}>{tx("点舞台加人")}</Text>
-          </Pressable>
-          {editor.adjacentSource && <Pressable accessibilityRole="button"
+          </PressableScale>
+          {editor.adjacentSource && <PressableScale accessibilityRole="button"
             accessibilityLabel={editor.adjacentSource.relation === "previous" ? tx("带入上一个队形的全部舞者") : tx("带入下一个队形的全部舞者")}
             onPress={editor.addDancersFromAdjacent}
-            style={({ pressed }) => [workspaceStyles.emptyAction, pressed && { opacity: 0.7 }]}>
+            style={workspaceStyles.emptyAction}>
             <Feather name="copy" size={16} color={STUDIO_COLORS.accent} />
             <Text style={workspaceStyles.emptyActionText}>{editor.adjacentSource.relation === "previous" ? tx("带入上一个队形的全部舞者（{0} 人）", editor.adjacentSource.formation.dancers.length) : tx("带入下一个队形的全部舞者（{0} 人）", editor.adjacentSource.formation.dancers.length)}</Text>
-          </Pressable>}
+          </PressableScale>}
         </View>}
       </View>
       {/* 外层给的提示和报错：浮着，不占排版位置，盖在舞台上方那一行上（那一行只是一句操作提示时），刚改完的结果紧挨着舞台。
@@ -1217,19 +1320,19 @@ export default function FormationEditor({
         style={workspaceStyles.stageNotices}>{stageNotices}</View> : null}
       <View style={workspaceStyles.transport}>
         <View style={workspaceStyles.undoGroup}>
-          {[[tx("撤销"), "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], [tx("重做"), "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <Pressable key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} onPress={() => { if (enabled) (callback as () => void)(); }} style={workspaceStyles.iconButton}><Feather name={icon as any} size={22} color={enabled ? "white" : "rgba(247,245,240,0.28)"} /></Pressable>)}
+          {[[tx("撤销"), "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], [tx("重做"), "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <PressableScale key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} onPress={() => { if (enabled) (callback as () => void)(); }} pressedScale={0.92} style={workspaceStyles.iconButton}><Feather name={icon as any} size={22} color={enabled ? "white" : "rgba(247,245,240,0.28)"} /></PressableScale>)}
         </View>
         {/* 左边两个、右边三个按钮和缩放的数字宽度都是定的，中间剩多少就写多长：放不下全名写短的，再窄只留图标（开着是蓝底）。
             以前照写全名，SE 上最右边的「适合屏幕」被屏幕边切掉，英文的整个在屏幕外面（盲审第九轮 1.25）。 */}
-        <Pressable accessibilityRole="switch" accessibilityLabel={snap ? tx("关闭对齐网格") : tx("开启对齐网格")} accessibilityState={{ checked: snap }}
-          onPress={() => setSnap(!snap)} style={({ pressed }) => [workspaceStyles.snapToggle, snap && workspaceStyles.snapToggleOn, pressed && { opacity: 0.7 }]}>
+        <PressableScale accessibilityRole="switch" accessibilityLabel={snap ? tx("关闭对齐网格") : tx("开启对齐网格")} accessibilityState={{ checked: snap }}
+          onPress={() => setSnap(!snap)} style={[workspaceStyles.snapToggle, snap && workspaceStyles.snapToggleOn]}>
           <Feather name="crosshair" size={16} color="white" />{viewport.width >= SNAP_LABEL_MIN_WIDTH ? <Text numberOfLines={1} style={workspaceStyles.snapText}>{viewport.width >= SNAP_FULL_LABEL_MIN_WIDTH ? tx("对齐网格") : tx("对齐")} {snap ? tx("开") : tx("关")}</Text> : null}
-        </Pressable>
+        </PressableScale>
         <View style={workspaceStyles.zoomGroup}>
-          <Pressable accessibilityRole="button" accessibilityLabel={tx("缩小舞台")} onPress={() => { const next = Math.max(1, zoom - 0.25); setZoom(next); setPan(zoomOutPan(pan, zoom, next)); }} style={workspaceStyles.iconButton}><Feather name="minus" size={18} color="white" /></Pressable>
+          <PressableScale accessibilityRole="button" accessibilityLabel={tx("缩小舞台")} onPress={() => { const next = Math.max(1, zoom - 0.25); setZoom(next); setPan(zoomOutPan(pan, zoom, next)); }} pressedScale={0.92} style={workspaceStyles.iconButton}><Feather name="minus" size={18} color="white" /></PressableScale>
           <Text accessibilityLabel={tx("缩放 {0}%", Math.round(zoom * 100))} style={workspaceStyles.zoomText}>{Math.round(zoom * 100)}%</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={tx("放大舞台")} onPress={() => setZoom(Math.min(3, zoom + 0.25))} style={workspaceStyles.iconButton}><Feather name="plus" size={18} color="white" /></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={tx("适合屏幕")} onPress={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} style={workspaceStyles.iconButton}><Feather name="maximize" size={22} color="white" /></Pressable>
+          <PressableScale accessibilityRole="button" accessibilityLabel={tx("放大舞台")} onPress={() => setZoom(Math.min(3, zoom + 0.25))} pressedScale={0.92} style={workspaceStyles.iconButton}><Feather name="plus" size={18} color="white" /></PressableScale>
+          <PressableScale accessibilityRole="button" accessibilityLabel={tx("适合屏幕")} onPress={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} pressedScale={0.92} style={workspaceStyles.iconButton}><Feather name="maximize" size={22} color="white" /></PressableScale>
         </View>
       </View>
       {/* 工具面板锚在这个容器的顶部、和队形条一样高：只盖住队形条，盖不到上面的撤销 / 重做，也盖不到下面的工具栏。 */}
@@ -1239,9 +1342,9 @@ export default function FormationEditor({
       {formationStrip}
       {toolRail ? null : toolbar}
       {/* 换工具时不重新挂这一块：以前旧面板先没了、新的半透明地升上来，下面的队形标签和它的字叠在一起闪一下（盲审第九轮 3.24）。 */}
-      {tool && <FadeInView offset={-10} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
+      {tool && <FadeInView offset={-10} testID="formation-tool-panel" style={colorPanelTall ? [workspaceStyles.toolPanel, workspaceStyles.toolPanelTall] : workspaceStyles.toolPanel}>
         {/* 「×」不跟着滚：以前翻到后面它也滚走了，原来的地方变成「恢复原始站位」「向右微调」，照习惯去点关闭就把队形改了（第七轮复查 a）。 */}
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("关闭工具面板")} onPress={() => setTool(null)} style={[workspaceStyles.panelClose, workspaceStyles.panelCloseFixed]}><Feather name="x" size={20} color="white" /></Pressable>
+        <PressableScale accessibilityRole="button" accessibilityLabel={tx("关闭工具面板")} onPress={() => setTool(null)} pressedScale={0.92} style={[workspaceStyles.panelClose, workspaceStyles.panelCloseFixed]}><Feather name="x" size={20} color="white" /></PressableScale>
         <PanelContent key={panelSwaps} swapped={panelSwaps > 0}>
         <ScrollView ref={panelScrollRef} horizontal contentContainerStyle={workspaceStyles.toolsContent} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}
           onLayout={e => { const view = e.nativeEvent.layout.width; setPanelScroll(current => current.view === view ? current : { ...current, view }); }}
@@ -1256,14 +1359,21 @@ export default function FormationEditor({
         </>}
         {tool === "positions" && <>
           {!selection.length && <Text style={workspaceStyles.panelNote}>{tx("先在舞台上点选舞者\n选 1 人可以微调，选 2 人可以交换")}</Text>}
+          {/* 四个方向排在最前面、一页放得下：以前「上」「下」在小手机上要翻页才看得见（盲审第十轮 1.15）。
+              说法照台上的「后」「前（观众）」，不说上、下。 */}
+          {!!selection.length && <>
+            {nudgeButton(tx("往左半格"), "arrow-left", -1, 0)}
+            {nudgeButton(tx("往右半格"), "arrow-right", 1, 0)}
+            {nudgeButton(tx("往后半格"), "arrow-up", 0, -1)}
+            {nudgeButton(tx("往前半格"), "arrow-down", 0, 1)}
+          </>}
+          {spot && <Text testID="formation-spot" style={[workspaceStyles.spot, regular && workspaceStyles.spotWide]}>{tx("{0}\n{1}", spot.across, spot.depth)}</Text>}
           {selection.length === 2 && <>
+            <View style={workspaceStyles.panelDivider} />
             {action(tx("交换位置（仅此队形）"), "shuffle", () => swapSelected("formation"))}
             {action(tx("从此起对调编号"), "repeat", () => swapSelected("fromHere"))}
-            <View style={workspaceStyles.panelDivider} />
           </>}
-          {selection.length === 1 && <Text style={workspaceStyles.coordinates}>X {selection[0].x.toFixed(2)} · Y {selection[0].y.toFixed(2)}</Text>}
-          {!!selection.length && ([ [tx("左"), -0.5, 0, "arrow-left"], [tx("右"), 0.5, 0, "arrow-right"], [tx("上"), 0, -0.5, "arrow-up"], [tx("下"), 0, 0.5, "arrow-down"] ] as const).map(([label, dx, dy, icon]) => action(tx("向{0}微调 0.5", label), icon, () => changeSelection(d => ({ ...d, x: d.x + dx, y: d.y + dy }))))}
-          {!!selection.length && selection.length !== 2 && <Text style={workspaceStyles.panelNote}>{tx("交换位置 / 对调编号\n要正好选 2 位舞者")}</Text>}
+          {(selection.length > 2 || (selection.length === 1 && regular)) && <Text style={workspaceStyles.panelNote}>{tx("交换位置 / 对调编号\n要正好选 2 位舞者")}</Text>}
         </>}
         {tool === "presets" && <>
           {/* 两组：整队整理（不用选人）｜把选中的人排成横排 / 竖排 / 圆形。 */}
@@ -1285,26 +1395,36 @@ export default function FormationEditor({
           {action(ghosts ? tx("隐藏上一队形") : tx("显示上一队形"), "copy", () => { setGhosts(!ghosts); setRawGhost(false); }, !previousFormation, ghosts)}
           {rawDancers && action(rawGhost ? tx("隐藏原始站位") : tx("显示原始站位"), "layers", () => { setRawGhost(!rawGhost); setGhosts(false); }, false, rawGhost)}
           <Text style={workspaceStyles.panelNote}>{rawGhost && rawDancers ? tx("淡色显示识别到的原始站位\n不会修改舞者位置")
-            : previousFormation ? tx("淡色参考上一队形\n不会修改舞者位置") : tx("当前是第一套队形\n还没有上一队形")}</Text>
+            : previousFormation ? tx("淡色是上一队形，不会改动\n细线连到每个人现在的位置") : tx("当前是第一套队形\n还没有上一队形")}</Text>
         </>}
         {tool === "settings" && <>
-          {action(grid ? tx("隐藏网格") : tx("显示网格"), "grid", () => setGrid(!grid), false, grid)}
-          {action(hapticsEnabled ? tx("关闭选中震动") : tx("开启选中震动"), "smartphone", () => setHapticsEnabled(!hapticsEnabled), false, hapticsEnabled)}
+          {action(gridHidden ? tx("显示网格") : tx("隐藏网格"), "grid", () => setGridHidden(!gridHidden), false, !gridHidden)}
+          {action(hapticsOff ? tx("开启选中震动") : tx("关闭选中震动"), "smartphone", () => setHapticsOff(!hapticsOff), false, !hapticsOff)}
           <Text style={workspaceStyles.panelNote}>{tx("对齐网格的开关在舞台下方\n打开后松手落到网格交点")}</Text>
         </>}
-        {tool === "colors" && DANCER_COLOR_PALETTE.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={tx("设置选中颜色 {0}", color)} onPress={() => { setDancerColors(selection.map(d => d.id), color); usedSelectionRef.current = selection.map(d => d.id); }} style={workspaceStyles.panelClose}><View style={[styles.colorSwatch, { backgroundColor: color }]} /></Pressable>)}
+        {tool === "colors" && <View style={[workspaceStyles.swatches, { width: swatchColumns * swatchWidth }]}>
+          {swatches.map(({ color, name }) => {
+            const used = colorsInUse.has(color);
+            return <PressableScale key={color} accessibilityRole="button" accessibilityLabel={tx("设置选中颜色 {0}", tx(name))} accessibilityState={{ selected: used }}
+              onPress={() => { setDancerColors(selection.map(d => d.id), color); usedSelectionRef.current = selection.map(d => d.id); }} pressedScale={0.92} style={[workspaceStyles.swatchCell, { width: swatchWidth }]}>
+              <View style={[workspaceStyles.swatch, { backgroundColor: color }, used && workspaceStyles.swatchUsed]}>
+                {used ? <Feather name="check" size={18} color={dancerInkColor(color)} /> : null}
+              </View>
+            </PressableScale>;
+          })}
+        </View>}
         </ScrollView>
         {/* 右边还有内容没露出来：盖一条带箭头的边，不让最后一个按钮半截停在面板边上像是坏了（盲审第四轮 1.15 / 3.13）。
             箭头本身就能点，点了往后翻。以前它只是画上去的，点它点到的是压在下面的「向上微调」，人一次往后挪 0.5（盲审第七轮 3.7）。
             翻过去以后左边也有一个，点了翻回来。 */}
-        {panelScroll.x > 12 && <Pressable testID="formation-tool-panel-back" accessibilityRole="button" accessibilityLabel={tx("看前面的工具")}
+        {panelScroll.x > 12 && <PressableScale testID="formation-tool-panel-back" accessibilityRole="button" accessibilityLabel={tx("看前面的工具")}
           onPress={() => panelScrollRef.current?.scrollTo?.({ x: Math.max(0, panelScroll.x - panelScroll.view * 0.7), animated: true })} style={[workspaceStyles.panelMore, workspaceStyles.panelBack]}>
           <Feather name="chevron-left" size={18} color={STUDIO_COLORS.text} />
-        </Pressable>}
-        {panelScroll.content - panelScroll.view - panelScroll.x > 12 && <Pressable testID="formation-tool-panel-more" accessibilityRole="button" accessibilityLabel={tx("看后面的工具")}
+        </PressableScale>}
+        {panelScroll.content - panelScroll.view - panelScroll.x > 12 && <PressableScale testID="formation-tool-panel-more" accessibilityRole="button" accessibilityLabel={tx("看后面的工具")}
           onPress={() => panelScrollRef.current?.scrollTo?.({ x: Math.min(panelScroll.x + panelScroll.view * 0.7, panelScroll.content - panelScroll.view), animated: true })} style={workspaceStyles.panelMore}>
           <Feather name="chevron-right" size={18} color={STUDIO_COLORS.text} />
-        </Pressable>}
+        </PressableScale>}
         </PanelContent>
       </FadeInView>}
       {/* 换摆法条顶替队形条和工具栏那一块，不再插进排版里：以前它一出现，舞台当场缩小三分之一、所有圆点换位置，
@@ -1394,7 +1514,7 @@ export default function FormationEditor({
 
       {selectedDancer && (
         <View style={styles.depthControls}>
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             style={styles.nameButton}
             disabled={selectedDancer.unidentified === true}
@@ -1404,14 +1524,14 @@ export default function FormationEditor({
               {selectedDancer.unidentified ? tx("还没编号，要补号请回到检查编号那一步。") : selectedDancer.name || selectedDancer.id}
               {selectedDancer.depthUncertain ? tx(" · 深度待定") : ""}
             </Text>
-          </Pressable>
+          </PressableScale>
           <Text style={styles.depthLabel}>
             X {selectedDancer.x.toFixed(2)} · Y {selectedDancer.y.toFixed(2)}
           </Text>
           {([
             [tx("左"), -0.5, 0], [tx("右"), 0.5, 0], [tx("上"), 0, -0.5], [tx("下"), 0, 0.5],
           ] as const).map(([direction, dx, dy]) => (
-            <Pressable
+            <PressableScale
               key={direction}
               accessibilityRole="button"
               accessibilityLabel={tx("向{0}微调 0.5", direction)}
@@ -1421,24 +1541,24 @@ export default function FormationEditor({
                 Math.max(0, Math.min(100, selectedDancer.y + dy)) / 100)}
             >
               <Text style={styles.depthBtnText}>{direction} 0.5</Text>
-            </Pressable>
+            </PressableScale>
           ))}
           {selectedDancer.unidentified ? null : <View style={styles.colorChoices}>
-            {DANCER_COLOR_PALETTE.map((color) => (
-              <Pressable
+            {DANCER_COLOR_PALETTE.map(({ color, name }) => (
+              <PressableScale
                 key={color}
                 accessibilityRole="button"
-                accessibilityLabel={tx("设置舞者颜色 {0}", color)}
+                accessibilityLabel={tx("设置舞者颜色 {0}", tx(name))}
                 accessibilityState={{ selected: dancerDisplayColor(selectedDancer) === color }}
                 style={styles.colorButton}
                 onPress={() => setDancerColor(selectedDancer.id, color)}
               >
                 <View style={[styles.colorSwatch, { backgroundColor: color }]} />
-              </Pressable>
+              </PressableScale>
             ))}
           </View>}
           {(["back", "middle", "front"] as const).map((layer) => (
-            <Pressable
+            <PressableScale
               key={layer}
               style={[
                 styles.depthBtn,
@@ -1454,7 +1574,7 @@ export default function FormationEditor({
               >
                 {layer === "back" ? tx("后") : layer === "middle" ? tx("中") : tx("前")}
               </Text>
-            </Pressable>
+            </PressableScale>
           ))}
         </View>
       )}
@@ -1486,12 +1606,8 @@ interface ToolButtonProps {
 
 function ToolButton({ icon, label, disabled, onPress }: ToolButtonProps) {
   return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.toolBtn,
-        disabled && styles.toolBtnDisabled,
-        pressed && !disabled && styles.toolBtnPressed,
-      ]}
+    <PressableScale
+      style={[styles.toolBtn, disabled && styles.toolBtnDisabled]}
       onPress={onPress}
       disabled={disabled}
     >
@@ -1505,7 +1621,7 @@ function ToolButton({ icon, label, disabled, onPress }: ToolButtonProps) {
       >
         {label}
       </Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -1525,10 +1641,10 @@ function EmptyState({ message, onAction, actionLabel }: EmptyStateProps) {
     <View style={styles.emptyState}>
       <Feather name="users" size={40} color={STUDIO_COLORS.muted} />
       <Text style={styles.emptyText}>{message}</Text>
-      <Pressable style={styles.createBtn} onPress={() => onAction()}>
+      <PressableScale style={styles.createBtn} onPress={() => onAction()}>
         <Feather name="plus" size={18} color="#fff" />
         <Text style={styles.createBtnText}>{actionLabel}</Text>
-      </Pressable>
+      </PressableScale>
     </View>
   );
 }
@@ -1579,10 +1695,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: STUDIO_COLORS.hairline,
     backgroundColor: STUDIO_COLORS.raised,
-  },
-  toolBtnPressed: {
-    backgroundColor: STUDIO_COLORS.accentSoft,
-    borderColor: STUDIO_COLORS.accentLine,
   },
   toolBtnDisabled: {
     opacity: 0.5,
@@ -1758,6 +1870,11 @@ const SNAP_FULL_LABEL_MIN_WIDTH = 430;
 /** 窄到连短的也写不下（放大显示的小手机，320 点宽）：只留图标。 */
 const SNAP_LABEL_MIN_WIDTH = 350;
 
+/** 颜色面板里每个颜色至少占多大（触区）；地方够就排开一些。 */
+const SWATCH_CELL = 44;
+/** 工具面板左边的「×」连着边线有多宽。 */
+const PANEL_CLOSE_WIDTH = 51;
+
 const workspaceStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: STUDIO_COLORS.background, minHeight: 0 },
   rootRail: { flexDirection: "row" },
@@ -1813,14 +1930,16 @@ const workspaceStyles = StyleSheet.create({
   toolbarContent: { flexGrow: 1, width: "100%", paddingHorizontal: 4, paddingTop: 6, paddingBottom: 6 },
   toolsCentered: { flexGrow: 1, justifyContent: "center", gap: 2 },
   toolsRail: { flexGrow: 0, flexShrink: 0, width: 80, backgroundColor: STUDIO_COLORS.surface, borderLeftWidth: 1, borderLeftColor: STUDIO_COLORS.hairline },
-  toolsRailContent: { flexGrow: 1, justifyContent: "center", alignItems: "center", paddingVertical: 8, gap: 2 },
-  // 8 个工具竖排约 510 高：Duo 横拿时大致放得下，再矮就在侧栏里上下滑。
-  mainActionRail: { width: 68, height: 60, gap: 4 },
-  mainAction: { height: 64, alignItems: "center", justifyContent: "center", gap: 4 },
-  mainActionFixed: { width: 68 },
-  // 手机：6 个工具平分宽度，不用左右滑着找。
-  mainActionShare: { flex: 1, minWidth: 52 },
+  toolsRailContent: { flexGrow: 1, justifyContent: "center", alignItems: "center", paddingVertical: 8, gap: 4 },
+  // 高度跟着内容走，间隔处处一样。以前写死 60：英文的名字折成两行就伸出去，盖住下一个的字（盲审第十轮 4.22）。
+  // 6 个竖排约 450 高：横着的 iPad 都放得下，再矮就在侧栏里上下滑。
+  mainActionRail: { width: 72, paddingVertical: 5 },
+  mainAction: { alignItems: "center", justifyContent: "center", gap: 4 },
+  mainActionFixed: { width: 72, height: 64 },
+  // 手机：6 个工具按字的长短分宽度，不用左右滑着找，英文的长名字也不折行。
+  mainActionShare: { flexGrow: 1, flexShrink: 1, flexBasis: "auto", minWidth: 52, height: 64, paddingHorizontal: 1 },
   toolPanel: { position: "absolute", top: 0, left: 0, right: 0, height: 60, zIndex: 10, flexDirection: "row", backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
+  toolPanelTall: { height: "100%" },
   panelClose: { minWidth: 44, minHeight: 44, alignSelf: "center", alignItems: "center", justifyContent: "center" },
   panelCloseFixed: { marginLeft: 5 },
   /** 「×」右边会滚的那一段；两头的箭头盖在它的边上。 */
@@ -1834,9 +1953,18 @@ const workspaceStyles = StyleSheet.create({
   actionIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: WORKSPACE_CONTROL, alignItems: "center", justifyContent: "center" },
   mainIcon: { width: 38, height: 38, borderRadius: 19 },
   actionIconActive: { backgroundColor: STUDIO_COLORS.accentFill },
-  actionText: { color: STUDIO_COLORS.muted, fontSize: 12, textAlign: "center" },
-  actionTextActive: { color: STUDIO_COLORS.text, fontWeight: "700" },
-  coordinates: { width: 105, alignSelf: "center", textAlign: "center", color: STUDIO_COLORS.text, fontSize: 12 },
+  actionText: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16, textAlign: "center" },
+  // 只换颜色，不加粗：加粗会变宽，开一个工具别的跟着挪。
+  actionTextActive: { color: STUDIO_COLORS.text },
+  // 375 点宽的手机上四个方向和「他站在哪」正好一页：4 × 52 ＋ 112，加上左边的「×」。
+  nudge: { minWidth: 52, paddingHorizontal: 0 },
+  spot: { width: 112, alignSelf: "center", textAlign: "center", color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 14, fontVariant: ["tabular-nums"] },
+  spotWide: { width: 170, lineHeight: 18 },
+  swatches: { flexDirection: "row", flexWrap: "wrap", alignSelf: "center" },
+  swatchCell: { height: SWATCH_CELL, alignItems: "center", justifyContent: "center" },
+  swatch: { width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  // 正在用的：大一圈、白边、打勾。
+  swatchUsed: { width: 36, height: 36, borderRadius: 18, borderWidth: 3, borderColor: STUDIO_COLORS.text },
   done: { height: 36, justifyContent: "center", borderRadius: 18, paddingHorizontal: 18, backgroundColor: STUDIO_COLORS.accentFill },
   hintWide: { fontSize: 14, lineHeight: 20 },
   hintFlash: { color: STUDIO_COLORS.warning, fontWeight: "700" },

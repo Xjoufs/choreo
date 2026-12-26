@@ -30,16 +30,16 @@ test("one multi-dancer color gesture is one undoable edit across formations", ()
   const before = structuredClone(h.state.choreography.formations);
   const beforeAnalysis = structuredClone(h.state.autoAnalysis);
   const pastCount = h.state.formationEditHistoryPast.length;
-  press(h, "设置选中颜色 #EB5757");
+  press(h, "设置选中颜色 粉色");
   assert.deepEqual(h.state.choreography.formations.map(f => f.dancers.map(d => d.color)), [
-    ["#EB5757", "#EB5757"], ["#EB5757", "#EB5757"],
+    ["#FF6FB1", "#FF6FB1"], ["#FF6FB1", "#FF6FB1"],
   ]);
   assert.deepEqual(h.state.autoAnalysis.formations.map(f => f.dancers.map(d => d.color)), [
-    ["#EB5757", "#EB5757"], ["#EB5757", "#EB5757"],
+    ["#FF6FB1", "#FF6FB1"], ["#FF6FB1", "#FF6FB1"],
   ]);
-  assert.deepEqual(h.state.autoAnalysis.segments[0].dancers.map(d => d.color), ["#EB5757", "#EB5757"]);
+  assert.deepEqual(h.state.autoAnalysis.segments[0].dancers.map(d => d.color), ["#FF6FB1", "#FF6FB1"]);
   const coloredState = h.state;
-  press(h, "设置选中颜色 #EB5757");
+  press(h, "设置选中颜色 粉色");
   assert.equal(h.state, coloredState, "selecting an already applied color does not add undo history");
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   h.render();
@@ -50,7 +50,7 @@ test("one multi-dancer color gesture is one undoable edit across formations", ()
   assert.deepEqual(h.state.autoAnalysis, beforeAnalysis);
   h.dispatch({ type: "REDO_FORMATION_EDIT" });
   assert.deepEqual(h.state.choreography.formations.map(f => f.dancers.map(d => d.color)), [
-    ["#EB5757", "#EB5757"], ["#EB5757", "#EB5757"],
+    ["#FF6FB1", "#FF6FB1"], ["#FF6FB1", "#FF6FB1"],
   ]);
 });
 
@@ -58,7 +58,7 @@ for (const modifier of ["ctrlKey", "metaKey"]) test(`browser ${modifier}+Shift+Z
   const h = harness({ workspace: true, platform: "web" });
   tap(h, 50, 50);
   press(h, "位置");
-  press(h, "向右微调 0.5");
+  press(h, "往右半格");
   h.listeners.get("keydown")({ key: "z", [modifier]: true, target: { tagName: "DIV" }, preventDefault() {} });
   h.render();
   assert.equal(h.dancer().x, 50);
@@ -66,7 +66,7 @@ for (const modifier of ["ctrlKey", "metaKey"]) test(`browser ${modifier}+Shift+Z
   h.listeners.get("keydown")({ key: "Z", [modifier]: true, shiftKey: true, target: { tagName: "DIV" }, preventDefault() { prevented = true; } });
   h.render();
   console.log("UPPERCASE_REDO", JSON.stringify({ x: h.dancer().x, prevented }));
-  assert.equal(h.dancer().x, 50.5);
+  assert.equal(h.dancer().x, 55);
   assert.equal(prevented, true);
 });
 
@@ -74,7 +74,7 @@ test("uppercase redo remains owned by a focused text input", () => {
   const h = harness({ workspace: true, platform: "web" });
   tap(h, 50, 50);
   press(h, "位置");
-  press(h, "向右微调 0.5");
+  press(h, "往右半格");
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   h.render();
   let prevented = false;

@@ -12,7 +12,7 @@ import {
   MOVE_EPSILON,
 } from "../cv/formationTimeline";
 import type { FormationDancer } from "../types/formation";
-import { dancerDisplayColor, dancerMarkerLabel, routeColorKey, routeColorPicker } from "../utils/dancerAppearance";
+import { dancerDisplayColor, dancerInkColor, dancerMarkerLabel, routeColorKey, routeColorPicker } from "../utils/dancerAppearance";
 import { formatTime } from "../utils/formatTime";
 import { nextStepText } from "../text/nextStepText";
 import type { NextStep } from "../cv/nextStep";
@@ -86,7 +86,7 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim, rin
       ) : null}
       {/* 和编辑页一样：圆点里是编号（或一两个字符的名字），起的名字写在圆点下面。 */}
       <Text numberOfLines={1} allowFontScaling={false}
-        style={[styles.dancerText, { fontSize: Math.max(9, radius), width: radius * 8, marginHorizontal: -radius * 3 }]}>
+        style={[styles.dancerText, { color: dancerInkColor(dancerDisplayColor(dancer)), fontSize: Math.max(9, radius), width: radius * 8, marginHorizontal: -radius * 3 }]}>
         {label.inside}
       </Text>
       {label.below ? (
@@ -373,7 +373,7 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers, pr
             opacity={(dancer.trackingState === "lost" ? LOST_OPACITY : 1) * fade(dancer.id)} />
         ))}
         {shown.map((dancer) => (
-          <SvgText key={`n-${dancer.id}`} x={dancer.x} y={dancer.y + 2.8} fontSize="8" fill="#FFFFFF"
+          <SvgText key={`n-${dancer.id}`} x={dancer.x} y={dancer.y + 2.8} fontSize="8" fill={dancerInkColor(dancerDisplayColor(dancer))}
             textAnchor="middle" fontWeight="700" opacity={fade(dancer.id)}>{dancerMarkerLabel(dancer).inside}</SvgText>
         ))}
       </Svg>

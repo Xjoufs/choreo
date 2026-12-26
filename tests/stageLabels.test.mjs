@@ -48,6 +48,18 @@ test("the apron line breaks where 舞台前方 is written, and the words sit on 
   assert.equal(s.row().props.pointerEvents, "none");
 });
 
+// 盲审第十轮 3.19 / 2.21：淡色的上一队形和现在的人挨着，两份名字叠成一条；浅色圆点上的白字看不清。
+test("a faded reference dot carries the number and no name; the number is dark on a light dot", () => {
+  const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG } });
+  const Marker = h.load("src/components/DancerMarker.tsx").default;
+  const words = (props) => all(Marker.type({ isSelected: false, workspace: true, ...props }), (n) => n.type === "SvgText");
+  const dancer = { id: 3, name: "欧阳佳佳", x: 50, y: 50, color: "#C9E265" };
+  assert.deepEqual(words({ dancer }).map(text), ["3", "欧阳佳佳", "欧阳佳佳"], "outline and fill of the name under the dot");
+  assert.deepEqual(words({ dancer, reference: true }).map(text), ["3"]);
+  assert.equal(words({ dancer })[0].props.fill, "#090A0F");
+  assert.equal(words({ dancer: { ...dancer, color: "#8F5A33" } })[0].props.fill, "#FFFFFF");
+});
+
 test("the break follows the real width of the words (another language, larger type)", () => {
   const s = viewer({ dancers: DANCERS, side: 300 });
   s.label().props.onLayout({ nativeEvent: { layout: { width: 78 } } });

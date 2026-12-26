@@ -70,6 +70,19 @@ test("undoing a deletion or a new time also puts the video back; the page parame
   assert.deepEqual(at(h), ["f2", 9.4]);
 });
 
+test("a start past the next formation asks to swap the two; undoing the swap puts the video back too", () => {
+  const h = open(9.4);
+  setStart(h, "21");
+  const answer = h.alerts.at(-1);
+  answer[2].find((item) => item.text === "对调").onPress(); settle(h);
+  assert.deepEqual(h.state.choreography.formations.map((item) => item.formationId), ["f1", "f3", "f2"]);
+  const moved = h.state.choreography.formations[2];
+  assert.equal(h.editorState.currentTime, moved.startTime, "the swapped formation's start is shown on the video");
+  undo(h);
+  assert.deepEqual(h.state.choreography.formations.map((item) => item.formationId), ["f1", "f2", "f3"]);
+  assert.deepEqual(at(h), ["f2", 9.4], "the picture goes back with it");
+});
+
 test("undoing a drag does not move a video that is already inside this formation; one that is elsewhere comes to it", () => {
   const h = open(9.4);
   const drag = (x) => { h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f2", dancers: [{ id: 1, name: "1", x, y: 50 }] } }); h.render(); };

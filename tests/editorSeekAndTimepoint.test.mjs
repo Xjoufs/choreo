@@ -224,10 +224,10 @@ test("F08 changing an identity color updates every formation and undo restores a
   addSecond(h);
   tap(h, 50, 50);
   press(h, "选中舞者颜色");
-  press(h, "设置选中颜色 #EB5757");
+  press(h, "设置选中颜色 粉色");
   const colors = h.state.choreography.formations.map(f => f.dancers[0].color ?? "#2F80ED");
   console.log("GLOBAL_COLOR", JSON.stringify({ colors, action: h.actions.at(-1).type }));
-  assert.deepEqual(colors, ["#EB5757", "#EB5757"]);
+  assert.deepEqual(colors, ["#FF6FB1", "#FF6FB1"]);
   h.dispatch({ type: "UNDO_FORMATION_EDIT" }); h.render();
   assert.deepEqual(h.state.choreography.formations.map(f => f.dancers[0].color ?? "#2F80ED"), ["#2F80ED", "#2F80ED"]);
 });
@@ -235,11 +235,11 @@ test("F08 changing an identity color updates every formation and undo restores a
 for (const target of [{ tagName: "INPUT" }, { tagName: "TEXTAREA" }, { tagName: "DIV", isContentEditable: true }]) {
   test(`F14 text undo stays with ${target.tagName}${target.isContentEditable ? " contentEditable" : ""}`, () => {
     const h = harness({ workspace: true, platform: "web" });
-    tap(h, 50, 50); press(h, "位置"); press(h, "向右微调 0.5");
+    tap(h, 50, 50); press(h, "位置"); press(h, "往右半格");
     let prevented = false;
     h.listeners.get("keydown")({ key: "z", ctrlKey: true, target, preventDefault() { prevented = true; } }); h.render();
-    console.log("TEXT_UNDO", JSON.stringify({ target, beforeX: 50.5, afterX: h.dancer().x, prevented }));
-    assert.equal(h.dancer().x, 50.5);
+    console.log("TEXT_UNDO", JSON.stringify({ target, beforeX: 55, afterX: h.dancer().x, prevented }));
+    assert.equal(h.dancer().x, 55);
     assert.equal(prevented, false);
     h.listeners.get("keydown")({ key: "z", ctrlKey: true, target: { tagName: "DIV" }, preventDefault() {} }); h.render();
     assert.equal(h.dancer().x, 50);

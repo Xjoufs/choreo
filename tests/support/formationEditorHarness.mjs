@@ -1,6 +1,7 @@
 // 队形编辑页界面测试共用的宿主：执行真实的 FormationEditor / FormationEditorScreen、hook 和 reducer，
 // 只把 React 调度、原生控件、路由和播放器状态换成替身。
 // 选项：liveEditor（播放器状态可读可写）、extendedRouter（路由带 dismissTo / back / canGoBack）、
+// storage（本机记的开关，键到字符串；几个宿主传同一个就是同一台手机）、
 // before（加载组件之前先派发动作，也能先加载别的模块）。所有派给播放器的动作都记在 editorActions 里。
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -16,7 +17,7 @@ const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || path.resolve(proc
 
 // Run the production component, hook and reducer. Only React scheduling and
 // native/DOM host surfaces are substituted; no gesture or history logic is mocked.
-export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, entry = null, mirrored = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, undoEnabled, stageNotices, windowSize = { width: 390, height: 844 }, project = {} } = {}) {
+export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, entry = null, mirrored = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, undoEnabled, stageNotices, projectId = "p1", storage = new Map(), windowSize = { width: 390, height: 844 }, project = {} } = {}) {
   let cursor = 0;
   const slots = [];
   let effects = [];
@@ -99,6 +100,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
       Alert: { alert: (...args) => alerts.push(args) },
     },
     "@expo/vector-icons": { Feather: "Feather", MaterialCommunityIcons: "MaterialCommunityIcons" },
+    "@react-native-async-storage/async-storage": { __esModule: true, default: { getItem: async (key) => storage.get(key) ?? null, setItem: async (key, value) => { storage.set(key, value); } } },
     "expo-haptics": { async selectionAsync() { haptics.push("selection"); if (hapticError) throw hapticError; }, async impactAsync() { haptics.push("impact"); }, ImpactFeedbackStyle: { Light: "light" } },
     "expo-router": { useLocalSearchParams: () => ({ formationId: routeId, ...(entry ? { entry } : {}) }),
       usePreventRemove(prevent, callback) { leaveGuard = prevent ? callback : null; return () => { leaveGuard = null; }; },
@@ -161,7 +163,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   const component = load(screen ? "src/screens/FormationEditorScreen.tsx" : "src/components/FormationEditor.tsx").default;
   function render() {
     cursor = 0; effects = [];
-    tree = component({ showToolbar: false, showFooter: false, workspace, onUndo, onRedo, onNotice, undoEnabled, stageNotices, mirrored, onStageRowBusy: (busy) => { rowBusy.push(busy); } });
+    tree = component({ showToolbar: false, showFooter: false, workspace, projectId, onUndo, onRedo, onNotice, undoEnabled, stageNotices, mirrored, onStageRowBusy: (busy) => { rowBusy.push(busy); } });
     effects.forEach(({ slot }) => slot.cleanup?.());
     effects.forEach(({ slot, callback }) => { slot.cleanup = callback(); });
     return tree;
@@ -192,6 +194,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
       } };
     },
     waits,
+    /** 正在等的计时器走一次，回调里再排的留到下一次：一次就是「按着又过了一拍」。 */
     flushLongPress() { const callbacks = [...timers.values()]; timers.clear(); callbacks.forEach((callback) => callback()); },
     /** 盖在上面的页收掉、回到这一页。 */
     focus() { focusCallback?.(); },

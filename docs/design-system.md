@@ -32,6 +32,7 @@
 - 间距：`STUDIO_SPACE`（4 / 8 / 12 / 16 / 24 / 32）。圆角：`STUDIO_RADIUS`（小块 8、控件 12、面板 16、卡片 24、药丸 999）。
 - 能点的东西至少 44×44pt（`STUDIO_TOUCH.min`）。外观想小就用 `hitSlop` 补足，相邻的不重叠。
 - 文字对比至少 4.5:1；大字和图标至少 3:1。
+- 舞者的颜色是数据，十种，在 `utils/dancerAppearance.ts` 的 `DANCER_COLOR_PALETTE`：两两分得开，也和台面、虚线圈的黄、报错的红分得开，所以没有黄、橙、大红。写在舞者颜色上的编号一律用 `dancerInkColor(底色)` 取白或深，不写死白字。改色板、加颜色要过 `tests/dancerAppearance.test.ts`（盲审第十轮 2.21、2.22）。
 
 ## 现成的组件
 
@@ -44,7 +45,7 @@
 | 只有图标的按钮 | `ui/IconButton.tsx`：44 圆形触区；`variant` plain / raised / primary；必须给 `accessibilityLabel` |
 | 一排里选一个的小块 | `ui/Chip.tsx`：36 高，触区补到 44；选中是浅蓝底加蓝描边，不用实心蓝（那是主按钮）。同一屏里并排的几行选项用同一个，选中的样子才一样 |
 | 从底部升起的卡片 | `BottomSheet.tsx` + `SheetActions`：蒙层淡入，卡片升起，原路退回；`dismissOnBackdrop={false}` 用在误点会丢东西的地方；`onClosed` 在收完之后调用 |
-| 按下反馈（做自定义的可点区域时） | `motion/PressableScale.tsx`：下沉 0.97、变暗、不回弹。卡片用 `pressedScale={0.985}`，图标 0.92，不想缩放传 1 |
+| 按下反馈（做自定义的可点区域时） | `motion/PressableScale.tsx`：下沉 0.97、变暗、不回弹。卡片用 `pressedScale={0.985}`，图标 0.92，不想缩放传 1。队形标签、色块、面板的「×」这类小东西也要有，不直接写 `Pressable`（盲审第十轮 2.17） |
 | 挂载时淡入一次 | `motion/FadeInView.tsx`：`offset={0}` 只淡入；`ready={false}` 先占位不显示 |
 | 触感 | `motion/haptics.ts`：`hapticSelect` 选中落位、`hapticSuccess` 做成了。普通按钮不震 |
 | 减弱动态效果 | `motion/useReducedMotion.ts`：自己写 `Animated` 时必须读它 |
@@ -98,6 +99,8 @@
 - 小图放大几倍分两步（`stageMarks.ts`）：整个作品一个档，看「每个队形最近两人的距离」的中位数，取 1、1.4、2、2.8 里最接近、又让一般的队形（最远的人的中位数）四周还留着地方的（`thumbnailZoom`），改一个队形时别的小图不跟着变，拉宽的那个看得出比别的宽；每张小图再按自己那个队形收到不出画，可以比 1 小（`cardZoom`）。「从哪来」的上一个队形用这张卡的倍数。
 - 解释图上的东西用底部卡片（`StageHelpSheet.tsx`）：一条一句，左边是照着画的小样，只列这一页这个作品里真的有的；讲的是哪一页就只在哪一页，换页就收起。
 - 选中的人：白色描边加一圈同色光晕，全 App 一样。黄色不用来表示选中。
+- 当参考用的淡色圆点（上一队形、原始站位）只写圆点里的编号，不写下面的名字（`DancerMarker` 的 `reference`）；上一队形再从淡的那个连一条细虚线到现在的他，没怎么动（不到 `MOVE_EPSILON`）的不连（盲审第十轮 3.19）。
+- 说一个人站在哪，用台上画的格子：「中线左边 1.5 格，离前沿 6 格」，不写坐标数字（盲审第十轮 2.23）。
 
 ## 写测试时
 

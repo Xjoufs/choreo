@@ -59,6 +59,18 @@ test("every sentence has an English counterpart with the same placeholders", () 
   assert.deepEqual(mismatched, [], "placeholders differ between the Chinese and the English");
 });
 
+// 盲审第十轮 4.25：空舞台上写「Tap Place on stage」，按钮其实叫「Tap stage to add」。
+test("a button named in a sentence is called the same in English as on the button", () => {
+  const plain = (text) => text.toLowerCase().replace(/[-\s]+/g, " ");
+  const wrong = [];
+  for (const [zh, en] of Object.entries(EN)) {
+    // 「舞者 → 全选」是一层一层点进去的：每一层都是一个按钮。
+    const named = [...zh.matchAll(/「([^」]+)」/g)].flatMap(([, name]) => name.split(/\s*→\s*/)).filter((name) => name in EN && !/^\{\d\}$/.test(name));
+    for (const name of named) if (!plain(en).includes(plain(EN[name]))) wrong.push(`「${name}」 is “${EN[name]}” on the button, but: ${en}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test("src/cv returns structured data and leaves the wording to src/text", () => {
   const worded = scans.filter(({ file, keys, dynamic }) => file.startsWith("src/cv/") && keys.length + dynamic.length > 0).map(({ file }) => file);
   assert.deepEqual(worded, []);
