@@ -4,16 +4,14 @@
  * 一帧里只差一两个人没编号时用排除法补上。
  */
 import type { IdentityLabel, IdentityRawFrame } from "./identity";
+import { NEIGHBOUR_SECONDS, OCCLUDED_DEPTH_MARGIN } from "./identity/preparedFrames";
 import type { VideoDetectionResult } from "../types/videoDetection";
-import type { NativePoseFrameDetection, NativePosePerson, NativePosePoint } from "../types/nativePose";
+import type { NativePoseBoxSource, NativePoseFrameDetection, NativePosePerson, NativePosePoint } from "../types/nativePose";
 import { median } from "../utils/collections";
 import { groundPointOf } from "./bodyPoints";
 
 /** 冻结设计：进入身份阶段的检测分数下限（t1_identity.DEFAULTS.min_score）。 */
 export const IDENTITY_MIN_DETECTION_SCORE = 0.3;
-
-/** 抽样帧上某位舞者没有编号时，向前后各找这么多秒内最近的一帧。 */
-const NEIGHBOUR_SECONDS = 0.25;
 
 /**
  * 经过并框事件后靠推断得来的号（单侧点名传播或规则 1、2，到下一次点名前没被另一侧点名证实）的把握度
@@ -41,6 +39,7 @@ function personOf(
   dancer: number,
   detection: VideoDetectionResult["frames"][number]["detections"][number],
   identityConfidence = 1,
+  boxSource: NativePoseBoxSource = "own",
 ): NativePosePerson {
   return {
     targetDancerId: dancer,
@@ -53,6 +52,7 @@ function personOf(
     footPoint: groundPointOf(detection),
     bbox: { ...detection.bbox },
     needsReview: false,
+    boxSource,
   };
 }
 
@@ -118,6 +118,7 @@ export function buildIdentityPoseFrames(
   expectedPeople: number,
   sampleFps: number,
   excludedDetections: ReadonlyArray<{ pos: number; det: number }> = [],
+  borrowed?: Set<NativePosePerson>,
 ): NativePoseFrameDetection[] {
   const blocked = new Map<number, Set<number>>();
   for (const { pos, det } of excludedDetections) {
@@ -126,6 +127,7 @@ export function buildIdentityPoseFrames(
     blocked.set(pos, indices);
   }
   const byFrame = new Map<number, Map<number, IdentityLabel | null>>();
+  const displaced = new Map<number, Set<number>>();
   for (const label of labels) {
     if (blocked.get(label.pos)?.has(label.det)) continue;
     if (!Number.isInteger(label.dancer) || label.dancer < 1 || label.dancer > expectedPeople) continue;
@@ -136,6 +138,11 @@ export function buildIdentityPoseFrames(
     }
     // 同一帧同一编号出现两次时都不用（不猜是哪一个）。
     dancers.set(label.dancer, dancers.has(label.dancer) ? null : label);
+    if (label.frameOnly && label.displacedDancer !== undefined) {
+      const ids = displaced.get(label.pos) ?? new Set<number>();
+      ids.add(label.displacedDancer);
+      displaced.set(label.pos, ids);
+    }
   }
   const frames = detection.frames;
   const ghost = staticEdgeGhosts(detection);
@@ -156,6 +163,7 @@ export function buildIdentityPoseFrames(
     const persons: NativePosePerson[] = [];
     for (let dancer = 1; dancer <= expectedPeople; dancer += 1) {
       let found = lookup(pos, dancer);
+      if (!found && displaced.get(pos)?.has(dancer)) continue;
       for (let offset = 1; !found; offset += 1) {
         const before = pos - offset;
         const after = pos + offset;
@@ -166,7 +174,9 @@ export function buildIdentityPoseFrames(
       }
       if (found && (found.pos === pos || !denied.some((d) => boxIou(d.bbox, found.found.bbox) > FILL_SAME_BOX_IOU))) {
         const confidence = Number.isFinite(found.label.mergeTime) ? INFERRED_IDENTITY_CONFIDENCE : 1;
-        persons.push(personOf(dancer, found.found, confidence));
+        const person = personOf(dancer, found.found, confidence, found.pos === pos ? "own" : "borrowed");
+        if (found.pos !== pos) borrowed?.add(person);
+        persons.push(person);
       }
     }
     output.push({
@@ -190,9 +200,42 @@ export const GUESSED_IDENTITY_CONFIDENCE = 0.6;
 /** 一个人在队形站定时段里没把握的帧超过这个比例，就算这个人的编号没把握（改错条和队形待确认同一口径）。 */
 export const IDENTITY_DOUBT_SHARE = 0.5;
 
+/** 检查页这一刻能显示的采样帧。两帧同样近时留第一帧，漏采时不借远处的编号牌。 */
+export function reviewFrameAt(
+  frames: readonly NativePoseFrameDetection[], time: number, sampleFps: number,
+): NativePoseFrameDetection | null {
+  if (!Number.isFinite(time) || !Number.isFinite(sampleFps) || sampleFps <= 0) return null;
+  let nearest: NativePoseFrameDetection | null = null;
+  let distance = Infinity;
+  for (const frame of frames) {
+    const delta = Math.abs(frame.timestamp - time);
+    if (delta < distance) {
+      nearest = frame;
+      distance = delta;
+    }
+  }
+  return distance <= 0.55 / sampleFps ? nearest : null;
+}
+
 const FILL_MIN_SCORE = 0.5;
 
 const FILL_SAME_BOX_IOU = 0.5;
+
+/** 站定段外借来的编号不能单独证明本段见过这个人。旧档没存候选框时维持原判断。 */
+export function supportsFallbackPosition(frame: NativePoseFrameDetection, dancerId: number): boolean {
+  const boxes = frame.detectionCandidates;
+  if (!boxes?.length) return true;
+  const owner = frame.persons.find(p => p.targetDancerId === dancerId);
+  if (!owner?.bbox) return true;
+  // 真框可能被遮挡或得分低。只在借框时要求附近另有独立、足够清晰的候选。
+  const occupied = (bbox: NativePosePerson["bbox"], exact: boolean) => frame.persons.some(p =>
+    p !== owner && p.bbox && (exact ? boxIou(p.bbox, bbox) === 1 : boxIou(p.bbox, bbox) > FILL_SAME_BOX_IOU));
+  const exact = boxes.filter(b => b.bbox && boxIou(owner.bbox, b.bbox) === 1);
+  if (exact.length) return exact.length === 1 && !occupied(owner.bbox, true);
+  const nearby = boxes.filter(b => b.bbox && b.confidence >= ELIMINATION_TRACK_MIN_SCORE &&
+    boxIou(owner.bbox, b.bbox) > FILL_SAME_BOX_IOU && !occupied(b.bbox, false));
+  return nearby.length === 1;
+}
 
 /**
  * 排除法首尾矛盾检查（审查第 1 轮必须改 2，不再只看前后 1 秒）：补号链的第一个框和这个人此前最后一次真实编号、
@@ -503,6 +546,7 @@ export function fillUnlabelledByElimination(
       footPoint: { x: gp.x, y: gp.y },
       bbox: { ...candidate.bbox! },
       needsReview: false,
+      boxSource: "own",
     };
     const persons = [...frame.persons, filled].sort((a, b) => (a.targetDancerId ?? 0) - (b.targetDancerId ?? 0));
     return { ...frame, persons, needsReview: persons.length < expectedPeople };
@@ -526,9 +570,9 @@ export const OCCLUDED_OVERLAP = 0.6;
 export const OVERLAP_FOOT_THRESHOLD = 0.25;
 
 /** 遮挡前景框底必须比自己框底低超过此比例的人高（R-07；防并排微抖或与自身候选框误判）。 */
-export const OCCLUDED_DEPTH_MARGIN = 0.01;
+export { OCCLUDED_DEPTH_MARGIN };
 
-function frameAllValidBoxes(frame: NativePoseFrameDetection): NativePosePerson["bbox"][] {
+export function frameAllValidBoxes(frame: NativePoseFrameDetection): NativePosePerson["bbox"][] {
   return [
     ...frame.persons
       .filter((person) => person.trackingState !== "lost" && person.bbox)
@@ -541,7 +585,7 @@ function frameAllValidBoxes(frame: NativePoseFrameDetection): NativePosePerson["
 
 /** 计算单人框在当前帧中被任一前景框（框底更低 > OCCLUDED_DEPTH_MARGIN × 自身框高）覆盖的最大面积占比（0..1）。 */
 export function foregroundOverlapOf(
-  person: NativePosePerson,
+  person: Pick<NativePosePerson, "bbox"> & Partial<Pick<NativePosePerson, "trackingState">>,
   frame: NativePoseFrameDetection,
   boxes: NativePosePerson["bbox"][] = frameAllValidBoxes(frame),
 ): number {

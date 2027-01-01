@@ -4,7 +4,9 @@ import test from "node:test";
 import {
   buildFormationTimeline, formationRangeProblem, legendTrackKinds, ownRangeOf, snapTimeToBlock, stageAtTime, timelineDuration, timelineSegments,
 } from "../src/cv/formationTimeline";
+import { buildReviewSequence } from "../src/components/workflow/reviewSequenceModel";
 import { planFormationRange, planOrderSwap } from "../src/cv/planFormationRange";
+import { planAddedFormation } from "../src/utils/addFormation";
 import { timeEffectText } from "../src/text/formationTimeText";
 import { describeMoment } from "../src/text/stageMomentText";
 import { importProjectJSON } from "../src/services/projectStorage";
@@ -66,8 +68,33 @@ test("人定了起止时间，一览、跟视频看用的时间线就跟着变�
   const state = setRange(recognisedState(), "f2", 7.5, 12.7);
   assert.deepEqual(rangesOf(state), [["f1", 0, 5.2], ["f2", 7.5, 12.7], ["f3", 13.8, 19.1]]);
   const changed = state.choreography.formations.find((item) => item.formationId === "f2")!;
-  assert.deepEqual([changed.startTime, changed.endTime, changed.videoTime, changed.isManuallyEdited], [7.5, 12.7, 8.7, true]);
+  assert.deepEqual([changed.startTime, changed.endTime, changed.videoTime, changed.isManuallyEdited], [7.5, 12.7, 8.7, false]);
+  assert.equal(changed.nameEdited, undefined);
+  assert.deepEqual(changed.dancers, F2.dancers, "仅改起止不改变站位，也不把这张卡当作手摆");
   assert.equal(buildFormationTimeline(state.choreography.formations, holds)[1].estimated, false);
+});
+
+test("自动名格式的手改名字不随读档时的旧 V 字修正改写", () => {
+  const read = importProjectJSON(JSON.stringify({
+    version: "2.0", project: { title: "彩虹桥", bpm: 120, timeSignature: "4/4", dancerCount: 2 },
+    formations: [{ ...F2, name: "队形 2 · V 字形", nameEdited: true, shape: "v", templateId: "v-5" }],
+  }))!;
+  assert.equal(read.formations[0].name, "队形 2 · V 字形");
+});
+
+test("冲突来源只读回有效的原站定时间，不能用损坏的记录吞掉正常队形", () => {
+  const origin = { startTime: 6.8, endTime: 12.2, representativeTime: 8.7 };
+  const read = (value: unknown) => importProjectJSON(JSON.stringify({
+    version: "2.0", project: { title: "彩虹桥", bpm: 120, timeSignature: "4/4", dancerCount: 2 },
+    formations: [{ ...F2, nameEdited: "true", rebuildOrigin: value, startTime: 12.4, endTime: 13 }],
+  }))!.formations[0];
+  const good = read({ ...origin, thumbnail: "unused" });
+  assert.deepEqual(good.rebuildOrigin, origin);
+  assert.equal(good.nameEdited, undefined);
+  for (const invalid of [null, { ...origin, startTime: -1 }, { ...origin, endTime: 6.8 },
+    { ...origin, representativeTime: 20 }, { ...origin, representativeTime: "8.7" }]) {
+    assert.equal(read(invalid).rebuildOrigin, undefined);
+  }
 });
 
 test("代表画面时刻总在这一段里面：被甩到外面时贴到最近的一头，前后两段过渡标成待确认", () => {
@@ -307,6 +334,25 @@ test("识别出来的队形不能越过前后两个；同一个作品里手工�
 const spread = (id: string, time: number, xs: [number, number], extra: Partial<Formation> = {}) =>
   formation(id, time, { dancers: [{ id: 1, name: "1", x: xs[0], y: 50 }, { id: 2, name: "2", x: xs[1], y: 50 }], ...extra });
 
+test("给走位让出卡尾后，点回这一张的落点还在本卡内，保留原视频代表帧和整段步行时间",()=>{
+  for (const stamp of [5.2,5.21,5.29,5.48,5.87]) {
+    const left=spread("f1",stamp,[40,60]),right=spread("f2",7.8,[20,80],{startTime:6.21,endTime:8.8});
+    const cards=[left,right],saved=structuredClone(cards);
+    const segments=[{linkedFormationId:"f1",startTime:3.91,endTime:6.1},
+      {linkedFormationId:"f2",startTime:7.2,endTime:8.8}];
+    const timeline=buildFormationTimeline(cards,segments,10);
+    assert.deepEqual([timeline[0].end,timeline[0].endBeforeWalk,timeline[1].start],[5.2,6.1,6.21]);
+    assert.equal(timeline[0].time,5.2);
+    assert.equal(buildReviewSequence(cards,[],timeline)[0].time,5.2);
+    assert.equal(buildReviewSequence(cards,[])[0].time,stamp);
+    assert.equal(snapTimeToBlock(timeline,5.25,.2),5.2);
+    assert.equal(stageAtTime(timeline,timeline[0].time).phase,"hold");
+    assert.equal(stageAtTime(timeline,5.25).phase,"move");
+    assert.deepEqual(cards,saved);
+    assert.equal(buildFormationTimeline([left],segments,10)[0].time,stamp);
+  }
+});
+
 test("队形的结束填到下一个的开始：最后 1 秒让出来走位，大家走过去，不是一下跳过去", () => {
   const moving = [spread("f1", 4.1, [40, 60]), spread("f2", 8.7, [20, 80]), spread("f3", 14.8, [45, 55])];
   const base = recognisedState();
@@ -364,6 +410,7 @@ test("改时间动到了别的队形，说得出是哪一个、改到几秒；�
 
   const state = recognisedState();
   const added = choreographyReducer(state, { type: "INSERT_FORMATION", payload: formation("new", 12) });
+  assert.equal(added.choreography.formations.find(f => f.formationId === "f2")!.isManuallyEdited, false, "给新卡让路不算重新摆过");
   assert.deepEqual(rangesOf(added).slice(1, 3), [["f2", 6.8, 11], ["new", 12, 12.9]]);
   assert.deepEqual(rangesOf(choreographyReducer(added, { type: "UNDO_FORMATION_EDIT" })), rangesOf(state));
 });
@@ -400,6 +447,43 @@ test("加在识别出来的队形站着的那段里：代表时刻留在它前�
   const f2 = added.choreography.formations.find((item) => item.formationId === "f2")!;
   assert.deepEqual([f2.videoTime, f2.startTime, f2.endTime], [10.5, undefined, undefined]);
   assert.deepEqual(rangesOf(setRange(added, "new", 30, 35))[1], ["f2", 6.8, 12.2]);
+});
+
+test("添加计划从上一张借时间时，以让路后的代表时刻判断间距，不能提示已添加却没有新卡", () => {
+  for (const time of [11.4, 11.8, 12.1]) {
+    const state = recognisedState();
+    const middle = { ...F2, videoTime: time };
+    const formations = [F1, middle, F3];
+    const before = { ...state, choreography: { ...state.choreography, formations } };
+    const plan = planAddedFormation({ formations, ranges: buildFormationTimeline(formations, holds), videoUri: "file:///test.mov",
+      videoTime: time, videoDuration: 48, formationId: "new", copyFrom: middle });
+    assert.ok(plan.kind === "add" && plan.placement === "insert");
+    assert.equal(plan.formation.videoTime, 11.8);
+    const added = choreographyReducer(before, { type: "INSERT_FORMATION", payload: plan.formation });
+    assert.deepEqual(added.choreography.formations.map(f => [f.formationId, f.videoTime]), [["f1", 4.1], ["f2", 10.8], ["new", 11.8], ["f3", 14.8]]);
+    const undo = choreographyReducer(added, { type: "UNDO_FORMATION_EDIT" });
+    assert.deepEqual(undo.choreography.formations, formations);
+  }
+});
+
+test("插入新卡时原卡代表时刻提前，进入原卡的过渡不能还走到旧时刻", () => {
+  const state = recognisedState();
+  const middle = { ...F2, videoTime: 12.1 };
+  const formations = [F1, middle, F3];
+  const transitions = [transition(F1, middle), transition(middle, F3)] as unknown as ChoreographyState["formationTransitions"];
+  const before = { ...state, choreography: { ...state.choreography, formations }, formationTransitions: transitions,
+    autoAnalysis: { ...state.autoAnalysis!, formations, formationTransitions: transitions } };
+  const after = choreographyReducer(before, { type: "INSERT_FORMATION", payload: formation("new", 11.5) });
+  for (const incoming of [after.formationTransitions[0], after.autoAnalysis!.formationTransitions[0]]) {
+    assert.equal(incoming.endTime, 10.5);
+    assert.equal(incoming.duration, 10.5 - 4.1);
+    assert.equal(incoming.needsReview, true);
+  }
+  assert.equal(after.formationTransitions[1].fromFormationId, "new");
+  assert.equal(after.formationTransitions[1].needsReview, false);
+  const undo = choreographyReducer(after, { type: "UNDO_FORMATION_EDIT" });
+  assert.deepEqual(undo.formationTransitions, transitions);
+  assert.deepEqual(undo.autoAnalysis!.formationTransitions, transitions);
 });
 
 // 盲审第十轮 2.2：桥段要排到副歌前面，先改哪一个都被另一个挡住，提示教的办法也走不通。
@@ -456,4 +540,114 @@ test("两个队形之间加进来、或挪进来一个：走到后一个的过�
   const moved = setRange(coda, "coda", 12.4, 13.2);
   assert.deepEqual(moved.choreography.formations.map((item) => item.formationId), ["f1", "f2", "coda", "f3"]);
   assert.deepEqual(steps(moved), [["f1", "f2", 4.1, 8.7, false], ["coda", "f3", 12.4, 14.8, true]]);
+});
+
+function pendingWalk() {
+  const base = recognisedState();
+  const walks = base.formationTransitions.map(t => ({ ...t, needsReview: t.toFormationId === "f3" }));
+  return { ...base, formationTransitions: walks, autoAnalysis: { ...base.autoAnalysis!, formationTransitions: walks } };
+}
+
+test("插入的手工卡移走或删除，原来待确认的过渡还在，撤销重做都能找回对应的前卡", () => {
+  const source = pendingWalk();
+  const added = choreographyReducer(source, { type: "INSERT_FORMATION", payload: byHand("X", 13, 13.3) });
+  for (const next of [setRange(added, "X", 21, 23), choreographyReducer(added, { type: "DELETE_FORMATION", payload: "X" })]) {
+    assert.deepEqual(next.formationTransitions, source.formationTransitions);
+    assert.deepEqual(next.autoAnalysis!.formationTransitions, source.formationTransitions);
+    const undo = choreographyReducer(next, { type: "UNDO_FORMATION_EDIT" });
+    assert.deepEqual(undo.formationTransitions, added.formationTransitions);
+    assert.deepEqual(choreographyReducer(undo, { type: "REDO_FORMATION_EDIT" }).formationTransitions, source.formationTransitions);
+  }
+});
+
+test("手工卡挪进识别段之间，分析记录只引用自己的队形，确认结果在删卡后保留", () => {
+  const source = pendingWalk();
+  const appended = choreographyReducer(source, { type: "INSERT_FORMATION", payload: byHand("X", 29, 30) });
+  const moved = setRange(appended, "X", 12.4, 13.2);
+  const inbound = moved.formationTransitions.find(t => t.toFormationId === "f3")!;
+  assert.equal(inbound.fromFormationId, "X");
+  assert.equal(inbound.needsReview, true);
+  assert.deepEqual(moved.autoAnalysis!.formationTransitions, source.formationTransitions);
+  const confirmed = choreographyReducer(moved, { type: "CONFIRM_TRANSITION_REVIEW", payload: inbound.transitionId });
+  const removed = choreographyReducer(confirmed, { type: "DELETE_FORMATION", payload: "X" });
+  for (const walks of [removed.formationTransitions, removed.autoAnalysis!.formationTransitions]) {
+    assert.deepEqual(walks, source.formationTransitions.map(t => ({ ...t, needsReview: false })));
+  }
+});
+
+test("连续加两张手工卡只重接到最近的前卡，删掉识别卡本身仍清除它的进出过渡", () => {
+  const source = pendingWalk();
+  const first = choreographyReducer(source, { type: "INSERT_FORMATION", payload: byHand("X", 12.4, 12.6) });
+  const second = choreographyReducer(first, { type: "INSERT_FORMATION", payload: byHand("Y", 13, 13.3) });
+  const back = choreographyReducer(second, { type: "DELETE_FORMATION", payload: "Y" });
+  assert.deepEqual(back.formationTransitions, first.formationTransitions);
+  assert.deepEqual(choreographyReducer(back, { type: "DELETE_FORMATION", payload: "X" }).formationTransitions, source.formationTransitions);
+  const removed = choreographyReducer(source, { type: "DELETE_FORMATION", payload: "f2" });
+  assert.deepEqual(removed.formationTransitions, []);
+  assert.deepEqual(removed.autoAnalysis!.formationTransitions, []);
+});
+
+test("先删原卡或先删临时卡，结果相同，不能把原卡的过渡转到更早的卡上", () => {
+  const added = choreographyReducer(pendingWalk(), { type: "INSERT_FORMATION", payload: byHand("X", 13, 13.3) });
+  for (const sequence of [["X", "f2"], ["f2", "X"]]) {
+    const after = sequence.reduce<ChoreographyState>((s, payload) => choreographyReducer(s, { type: "DELETE_FORMATION", payload }), added);
+    assert.deepEqual(after.formationTransitions, []);
+    assert.deepEqual(after.autoAnalysis!.formationTransitions, []);
+  }
+});
+
+test("移走临时卡后按原过渡的确认状态显示，保留临时卡期间前卡真正改过的时间", () => {
+  const source = recognisedState();
+  const appended = choreographyReducer(source, { type: "INSERT_FORMATION", payload: byHand("X", 29, 30) });
+  const moved = setRange(appended, "X", 12.4, 13.2);
+  for (const retime of [false, true]) {
+    const before = retime ? setRange(moved, "f2", 9.2, 12.2) : moved;
+    const after = choreographyReducer(before, { type: "DELETE_FORMATION", payload: "X" });
+    const direct = retime ? setRange(source, "f2", 9.2, 12.2) : source;
+    assert.deepEqual(after.formationTransitions, direct.formationTransitions);
+    assert.deepEqual(after.autoAnalysis!.formationTransitions, direct.autoAnalysis!.formationTransitions);
+  }
+});
+
+test("旧档在中间加卡会改写过渡 ID，重排还会把手工卡写进分析，确认和移走后两层保持一致", () => {
+  const added = choreographyReducer(pendingWalk(), { type: "INSERT_FORMATION", payload: byHand("X", 13, 13.3) });
+  const legacy = added.formationTransitions.map(t => t.fromFormationId === "X" ? { ...t, transitionId: "transition-X-f3" } : t);
+  for (const inAnalysis of [false, true]) {
+    const old = { ...added, formationTransitions: legacy, autoAnalysis: { ...added.autoAnalysis!,
+      formationTransitions: inAnalysis ? legacy : added.autoAnalysis!.formationTransitions } };
+    const done = choreographyReducer(old, { type: "CONFIRM_TRANSITION_REVIEW", payload: "transition-X-f3" });
+    const moved = setRange(done, "X", 21, 23);
+    const retimed = setRange(old, "f2", 9.2, 12.2);
+    const removed = choreographyReducer(retimed, { type: "DELETE_FORMATION", payload: "X" });
+    for (const [state, start, pending] of [[moved, 8.7, false], [removed, 9.2, true]] as const) {
+      for (const walks of [state.formationTransitions, state.autoAnalysis!.formationTransitions]) {
+        const walk = walks.find(t => t.toFormationId === "f3")!;
+        assert.deepEqual([walk.fromFormationId, walk.startTime, walk.endTime, walk.needsReview], ["f2", start, 14.8, pending]);
+        assert.equal(walk.duration, 14.8 - start);
+      }
+    }
+  }
+});
+
+test("多条过渡到同一张卡，精确 ID 只确认对应一条，不能按终点猜旧档对应关系", () => {
+  const source = pendingWalk();
+  const other = { ...source.formationTransitions[1], transitionId: "another", fromFormationId: "f1" };
+  const both = [...source.formationTransitions, other];
+  const state = { ...source, formationTransitions: both, autoAnalysis: { ...source.autoAnalysis, formationTransitions: both } };
+  const done = choreographyReducer(state, { type: "CONFIRM_TRANSITION_REVIEW", payload: "another" });
+  assert.deepEqual(done.autoAnalysis!.formationTransitions.map(t => t.needsReview), [false, true, false]);
+  const added = choreographyReducer(state, { type: "INSERT_FORMATION", payload: byHand("X", 13, 13.3) });
+  const legacy = added.formationTransitions.map(t => t.transitionId === "another" ? { ...t, transitionId: "transition-X-f3" } : t);
+  const uncertain = choreographyReducer({ ...added, formationTransitions: legacy },
+    { type: "CONFIRM_TRANSITION_REVIEW", payload: "transition-X-f3" });
+  assert.deepEqual(uncertain.autoAnalysis!.formationTransitions.map(t => t.needsReview), [false, true, true]);
+});
+
+test("临时卡不在原作品中的旧过渡，即使 ID 恰好按端点生成，不能擅自确认其他卡", () => {
+  const state = pendingWalk();
+  const legacy = state.formationTransitions.map(t => t.toFormationId !== "f3" ? t :
+    { ...t, fromFormationId: "absent", transitionId: "transition-absent-f3" });
+  const done = choreographyReducer({ ...state, formationTransitions: legacy },
+    { type: "CONFIRM_TRANSITION_REVIEW", payload: "transition-absent-f3" });
+  assert.equal(done.autoAnalysis!.formationTransitions[1].needsReview, true);
 });

@@ -25,7 +25,7 @@ export default function SavedAsCopyNotice() {
   return (
     <View pointerEvents="none" style={[styles.wrap, { bottom: Math.max(insets.bottom, STUDIO_SPACE.sm) + 72 }]}>
       <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.toast}>
-        <Text style={styles.text}>{tx("已另存为你的作品")}</Text>
+        <Text style={styles.text} numberOfLines={2}>{event.conflict ? tx("已另存为「{0}」", event.title) : tx("已另存为你的作品")}</Text>
       </View>
     </View>
   );

@@ -1,8 +1,10 @@
 import type { FormationDancer } from "../../types/formation";
 import type { NativePoseFrameDetection } from "../../types/nativePose";
 import type { VideoRect } from "../../types/video";
+import { boxIou, foregroundOverlapOf, GUESSED_IDENTITY_CONFIDENCE, OCCLUDED_OVERLAP, reviewFrameAt } from "../../cv/identityFrames";
 
 export interface ReviewVideoLabel {
+  suggested?: true;
   dancerId: number;
   trackId: string;
   normalizedX: number;
@@ -23,13 +25,8 @@ export function buildReviewVideoLabels(input: {
   currentTime: number;
   sampleFps: number;
 }): ReviewVideoLabel[] {
-  if (!Number.isFinite(input.currentTime)) return [];
-  if (!Number.isFinite(input.sampleFps) || input.sampleFps <= 0) return [];
-
-  const frame = nearestFrame(input.frames, input.currentTime);
-  if (!frame || Math.abs(frame.timestamp - input.currentTime) > 0.55 / input.sampleFps) {
-    return [];
-  }
+  const frame = reviewFrameAt(input.frames, input.currentTime, input.sampleFps);
+  if (!frame) return [];
   if (
     !Number.isFinite(frame.imageSize.width) ||
     !Number.isFinite(frame.imageSize.height) ||
@@ -45,31 +42,65 @@ export function buildReviewVideoLabels(input: {
       dancer.trackId && !dancer.unidentified ? [[dancer.trackId, dancer.id] as const] : [],
     ),
   );
-  const labels = labelsIn(frame, dancerByTrack);
+  const labels = labelsIn(input.frames, input.frames.indexOf(frame), dancerByTrack);
 
   return labels.sort((left, right) =>
     left.dancerId - right.dancerId || left.trackId.localeCompare(right.trackId),
   );
 }
 
-/** 这一帧里看得清的人各站在画面哪里。dancerByTrack：谁是几号，不在里面的人不要。 */
-function labelsIn(frame: NativePoseFrameDetection, dancerByTrack: { get(trackId: string): number | undefined }): ReviewVideoLabel[] {
-  return frame.persons.flatMap((person): ReviewVideoLabel[] => {
-    if (person.trackingState === "lost" ||
+type Person = NativePoseFrameDetection["persons"][number];
+const hasBox = (frame: NativePoseFrameDetection, person: Person) =>
+  frame.detectionCandidates?.some(b => b.bbox && boxIou(b.bbox, person.bbox) === 1);
+
+// 合框可能挂着第三个号。只在前后各有不同的实名实框被借到这里、且两侧均无本号支持时拒贴。
+function contested(frames: readonly NativePoseFrameDetection[], i: number, person: Person, borrowed: Person[]) {
+  const frame = frames[i];
+  const rivals = borrowed.filter(p => p.trackId !== person.trackId && boxIou(p.bbox, person.bbox) > OCCLUDED_OVERLAP);
+  if (rivals.length < 2) return false;
+  const [before, after] = [-1, 1].map(dir => {
+    const f = frames[i + dir];
+    if (!f || f.imageSize.width !== frame.imageSize.width || f.imageSize.height !== frame.imageSize.height) return;
+    const dt = (f.timestamp - frame.timestamp) * dir;
+    if (!(dt > 0 && dt <= .25)) return; // buildIdentityPoseFrames 最远借 0.25 秒。
+    if (f.persons.some(p => p.trackId === person.trackId && p.bbox &&
+        boxIou(p.bbox, person.bbox) > OCCLUDED_OVERLAP && hasBox(f, p))) return;
+    const matches = rivals.filter(r => hasBox(f, r) && f.persons.some(p => p.trackId === r.trackId && p.bbox &&
+      p.trackingState === "tracked" && !p.needsReview && p.identityConfidence === 1 &&
+      p.confidence === r.confidence && boxIou(p.bbox, r.bbox) === 1));
+    if (matches.length === 1) return matches[0].trackId;
+  });
+  return !!before && !!after && before !== after;
+}
+
+/** 当帧实框优先。两人都实测到了就都贴号，借框只在抢占同一个位置时让开。 */
+function labelsIn(frames: readonly NativePoseFrameDetection[], i: number, dancerByTrack?: ReadonlyMap<string, number>): ReviewVideoLabel[] {
+  const frame = frames[i];
+  const boxes = frame.detectionCandidates;
+  // 旧档可能没存原框；0 秒的空帧允许沿用下一帧的开场估位。
+  if (frame.timestamp > 0 && boxes?.length === 0 && frame.detectionCount === 0 && frame.rawDetectionCount === 0) return [];
+  const people = frame.persons.filter(person => {
+    if (person.trackingState === "lost" || !person.bbox ||
         !Number.isFinite(person.confidence) || person.confidence <= 0 ||
-        !Number.isFinite(person.identityConfidence) || person.identityConfidence <= 0) return [];
-    const dancerId = dancerByTrack.get(person.trackId);
-    if (dancerId === undefined) return [];
-
+        !Number.isFinite(person.identityConfidence) || person.identityConfidence <= 0) return false;
     const { x1, y1, x2, y2 } = person.bbox;
-    if (![x1, y1, x2, y2].every(Number.isFinite)) return [];
-    if (x1 < 0 || y1 < 0 || x2 > frame.imageSize.width || y2 > frame.imageSize.height) {
-      return [];
-    }
-    if (x2 <= x1 || y2 <= y1) return [];
-
+    return [x1, y1, x2, y2].every(Number.isFinite) && x1 >= 0 && y1 >= 0 &&
+      x2 <= frame.imageSize.width && y2 <= frame.imageSize.height && x2 > x1 && y2 > y1;
+  });
+  const borrowed = boxes?.length ? people.filter(p => !hasBox(frame, p)) : [];
+  return people.flatMap((person): ReviewVideoLabel[] => {
+    // 预排标签时还没有选中的卡，按原轨道排。卡里手动换过的号以人指定的为准。
+    const dancerId = dancerByTrack ? dancerByTrack.get(person.trackId) : person.targetDancerId ?? 0;
+    if (dancerId === undefined) return [];
+    const remapped = person.targetDancerId !== undefined && dancerId !== person.targetDancerId;
+    if (borrowed.includes(person)) {
+      if (people.some(q => q !== person && (boxIou(person.bbox, q.bbox) > .5 ||
+          foregroundOverlapOf(person, frame, [q.bbox]) > OCCLUDED_OVERLAP))) return [];
+    } else if (!remapped && borrowed.length >= 2 && contested(frames, i, person, borrowed)) return [];
+    const { x1, y1, x2, y2 } = person.bbox;
     return [{
       dancerId,
+      ...(person.needsReview && person.identityConfidence === GUESSED_IDENTITY_CONFIDENCE ? { suggested: true as const } : {}),
       trackId: person.trackId,
       normalizedX: ((x1 + x2) / 2) / frame.imageSize.width,
       normalizedY: y1 / frame.imageSize.height,
@@ -77,23 +108,6 @@ function labelsIn(frame: NativePoseFrameDetection, dancerByTrack: { get(trackId:
       normalizedHalfWidth: ((x2 - x1) / 2) / frame.imageSize.width,
     }];
   });
-}
-
-function nearestFrame(
-  frames: NativePoseFrameDetection[],
-  currentTime: number,
-): NativePoseFrameDetection | null {
-  let nearest: NativePoseFrameDetection | null = null;
-  let distance = Number.POSITIVE_INFINITY;
-  for (const frame of frames) {
-    if (!Number.isFinite(frame.timestamp)) continue;
-    const candidateDistance = Math.abs(frame.timestamp - currentTime);
-    if (candidateDistance < distance) {
-      nearest = frame;
-      distance = candidateDistance;
-    }
-  }
-  return nearest;
 }
 
 /** 编号牌的边长。小一点：手机上一个人只有几十像素高。 */
@@ -181,13 +195,11 @@ const TAG_FORGET_SECONDS = 1;
  * still：画面停住了，要看清谁是谁：这一刻贴在别人身上、另一侧又干净的，换到干净的那一侧。
  */
 export function planTagSides(frames: readonly NativePoseFrameDetection[], videoRect: VideoRect): (time: number, still?: boolean) => ReadonlyMap<string, TagSide> {
-  const everyone = { get: () => 0 };
-  const scenes = frames.filter((frame) => Number.isFinite(frame.timestamp) && frame.imageSize.width > 0 && frame.imageSize.height > 0)
-    .map((frame) => {
-      const labels = labelsIn(frame, everyone);
-      return { time: frame.timestamp, labels, places: tagPlaces(labels, videoRect), indexOf: new Map(labels.map((label, index) => [label.trackId, index])), sides: new Map<string, TagSide>() };
-    })
-    .sort((a, b) => a.time - b.time);
+  const scenes = frames.flatMap((frame, i) => {
+    if (!Number.isFinite(frame.timestamp) || !(frame.imageSize.width > 0 && frame.imageSize.height > 0)) return [];
+    const labels = labelsIn(frames, i);
+    return [{ time: frame.timestamp, labels, places: tagPlaces(labels, videoRect), indexOf: new Map(labels.map((label, index) => [label.trackId, index])), sides: new Map<string, TagSide>() }];
+  }).sort((a, b) => a.time - b.time);
   /** 从第 at 帧起，这个人的 side 这一侧是不是一直贴着别人、另一侧一直干净。 */
   const mustLeave = (at: number, trackId: string, side: TagSide): boolean => {
     for (let i = at; i < scenes.length && scenes[i].time <= scenes[at].time + TAG_BLOCKED_SECONDS + 1e-6; i += 1) {

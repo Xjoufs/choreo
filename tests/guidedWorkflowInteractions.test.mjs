@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { harness } from "./support/guidedWorkflowHarness.mjs";
+import { harness as formationEditor, press as pressEditor } from "./support/formationEditorHarness.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -400,13 +401,23 @@ test("relink callback distinguishes success from canceled and failed picks", asy
     const h = harness(undefined, {
       pickVideo: async () => ({ status, videoInfo }),
       analysis: { cancel: () => { canceled++; } },
+      editor: { currentTime: 7, isPlaying: true },
+      projectActions: { cancelPendingProjectChange() {} },
     });
-    const tree = h.render(h.load("src/screens/GuidedProjectEditor.tsx").default);
+    const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+    const tree = h.render(screen);
     const step = find(tree, (node) => node.type === "VideoStep");
     step.props.onRelinkVideo();
     await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual([h.editor.currentTime, h.editor.isPlaying, canceled], [7, true, 0], "wait for the accepted source");
+    h.render(screen);
     assert.equal(canceled, status === "success" ? 1 : 0);
+    assert.deepEqual([h.editor.currentTime, h.editor.isPlaying], status === "success" ? [0, false] : [7, true]);
     assert.deepEqual(h.actions.map((action) => action.type), status === "success" ? ["RELINK_VIDEO"] : []);
+    h.editor.currentTime = 3;
+    h.render(screen);
+    assert.equal(h.editor.currentTime, 3, "only reset once");
+    assert.equal(canceled, status === "success" ? 1 : 0);
   }
 });
 
@@ -1417,12 +1428,14 @@ test("every formation has an edit entry; editing a preview formation adopts the 
   const [title, message, buttons] = h.alerts.at(-1);
   assert.equal(title, "先换成新的队形，再编辑");
   assert.match(message, /当前作品里的 1 个队形会被这些队形替换/);
-  assert.deepEqual(buttons.map((button) => button.text), ["取消", "换成新的并编辑"]);
+  assert.match(message, /默认不沿用.*按同号沿用/);
+  assert.deepEqual(buttons.map((button) => button.text), ["取消", "换成新的并编辑", "按同号沿用"]);
 
   buttons[1].onPress();
   assert.equal(h.state.analysisPreview, null);
   assert.equal(h.state.reviewSource, "current");
   assert.deepEqual(h.state.choreography.formations.map((formation) => formation.formationId), ["auto-form-1"]);
+  assert.equal(h.state.choreography.formations[0].dancers[0].name, "1", "default choice leaves the manual project's name behind");
   assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "auto-form-1" } });
 
   // 已经是作品里的队形：直接打开，不再询问。
@@ -1954,6 +1967,72 @@ test("a confirmation can be taken back from the line under the title, and the pa
   assert.equal(undo(), null);
 });
 
+// 同一视频重识别时，两份结果很可能用相同的卡片 ID。让自动跳转前后都撞上同一个 ID。
+function reviewWithMatchingIds(source, pair = false) {
+  const base = manualProject();
+  const ids = ["f1", "f2", "f3"];
+  const applied = { ...previewWith(ids), applicationStatus: "applied" };
+  const preview = previewWith(ids);
+  if (pair) for (const run of [applied, preview]) run.formations[0].needsReview = false;
+  const h = harness({
+    ...base, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 },
+    choreography: { ...base.choreography, formations: applied.formations }, formationTransitions: applied.formationTransitions,
+    autoAnalysis: applied, analysisPreview: preview, reviewSource: source,
+  });
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const read = (label) => {
+    const target = { source: h.state.reviewSource, processedAt: preview.processedAt };
+    const props = {
+      pendingApplication: target.source === "preview", onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+      onSelectReviewSource: (payload) => h.dispatch({ type: "SET_REVIEW_SOURCE", payload }),
+      onConfirmFormationReview: (payload) => h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target, payload }),
+      onConfirmTransitionReview: (payload) => h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", target, payload }),
+    };
+    h.render(step, props);
+    return find(h.render(step, props), n => n.props?.accessibilityLabel === label);
+  };
+  read(pair ? "队形与过渡正确" : "队形正确").props.onPress();
+  const undo = () => read("撤销刚才的确认");
+  const oldPress = undo().props.onPress;
+  return { h, read, undo, oldPress };
+}
+
+for (const source of ["current", "preview"]) {
+  test(`a confirmation cannot undo a hidden result after leaving ${source}`, () => {
+    const { h, read, undo, oldPress } = reviewWithMatchingIds(source, source === "preview");
+    read(source === "preview" ? "现在的" : "新识别的").props.onPress();
+    const switched = h.state;
+    assert.equal(undo(), null);
+    oldPress();
+    assert.equal(h.state, switched, "delayed press leaves both results unchanged");
+    read(source === "preview" ? "新识别的" : "现在的").props.onPress();
+    assert.equal(undo(), null, "coming back does not resurrect the old action");
+  });
+}
+
+test("a confirmation cannot undo a hand edit that reused the same history depth", () => {
+  const { h, undo, oldPress } = reviewWithMatchingIds("current");
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  const dancer = h.state.choreography.formations[0].dancers[0];
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ ...dancer, x: 58 }] } });
+  assert.equal(h.state.formationEditHistoryPast.length, 1);
+  const visible = undo();
+  oldPress();
+  assert.equal(h.state.choreography.formations[0].dancers[0].x, 58);
+  assert.equal(visible, null);
+});
+
+test("a confirmation cannot undo twice when two presses arrive before the next render", () => {
+  const { h, read, oldPress } = reviewWithMatchingIds("current");
+  // 第一次按键应只撤掉确认。旧回调再来一次也不能移走后来加入的站位。
+  oldPress();
+  const dancer = h.state.choreography.formations[0].dancers[0];
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ ...dancer, x: 58 }] } });
+  oldPress();
+  assert.equal(h.state.choreography.formations[0].dancers[0].x, 58);
+  assert.equal(read("撤销刚才的确认"), null);
+});
+
 test("switching to the raw positions keeps the switch on screen so the user can switch back", () => {
   const { h, render } = reviewWorkbench();
   const first = h.state.analysisPreview.formations[0];
@@ -2383,6 +2462,74 @@ test("the review page tells the correction strip who was recognised in the selec
   assert.deepEqual([...find(h.render(step, props), (n) => n.type === "IdentityCorrectionBar").props.presentHere].sort(), [1, 2, 4]);
 });
 
+function reviewWithUnknowns({ playable = false, english = false, named = false, confirmed = false, one = false, noFrames = false } = {}) {
+  const run = previewWith(["auto-form-1"]);
+  const card = run.formations[0], unknown = one ? [2] : [2,4];
+  card.dancers = [1,2,3,4,5,6,7].map(id => ({ id: unknown.includes(id) ? -id : id, x: id * 12, y: 40,
+    name: unknown.includes(id) ? "?" : named && id === 7 ? "小雨" : String(id),
+    unidentified: unknown.includes(id), identityConfidence: unknown.includes(id) ? 0 : id === 7 ? 0.6 : 1 }));
+  card.needsReview = !confirmed;
+  card.reviewReasons = [{ kind: "identity", dancerIds: [...unknown,7], unidentifiedCount: unknown.length }];
+  run.expectedPeople = 7;
+  run.identity = { anchorTimes: [0], corrections: [], mergeEvents: [
+    { time: 1, dancers: [1,2,6,7] }, { time: 2, dancers: [3,4,5] },
+  ] };
+  run.frames = noFrames ? [] : [{ timestamp: 5, imageSize: { width: 1280, height: 720 }, persons: [1,3,5,6].map(id =>
+    ({ targetDancerId: id, trackId: "dancer-"+id, trackingState: "tracked", identityConfidence: 1, confidence: 1, keypoints: [],
+      bbox: { x1: id*140-40, y1: 70, x2: id*140+40, y2: 500 }, footPoint: { x: id*140, y: 500 } })) }];
+  run.segments[0].sourceFrameTimestamps = [5];
+  const h = harness({ ...manualProject(), analysisPreview: run, reviewSource: "preview",
+    videoStatus: playable ? "loaded" : "idle", videoInfo: { uri: playable ? "file:///dance.mov" : "", duration: 8, width: 1280, height: 720 } });
+  if (english) h.load("src/i18n/tx.ts").setTxLocale("en");
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { startAt: card.formationId, pendingApplication: true, onSwapDancers: () => true, onAddNamingAt() {} };
+  h.render(step, props);
+  return h.render(step, props);
+}
+
+test("no video: anonymous places and a pending number share a short review hint", () => {
+  const zh = renderedText(reviewWithUnknowns());
+  assert.match(zh, /7 号的编号待确认，另有 2 人没认出来。重选原视频后可补点名。/);
+  assert.match(renderedText(reviewWithUnknowns({ named: true, noFrames: true })), /小雨（7 号）的编号待确认/);
+  assert.match(renderedText(reviewWithUnknowns({ english: true, one: true })), /Check No\. 7\. Re-link the video to identify 1 dancer marked/);
+  assert.match(renderedText(reviewWithUnknowns({ english: true })), /identify 2 dancers marked/);
+  const confirmed = renderedText(reviewWithUnknowns({ confirmed: true }));
+  assert.doesNotMatch(confirmed, /7 号的编号待确认/);
+  assert.match(confirmed, /2 人没认出来/);
+});
+
+test("playable video: keep the candidate badge and only explain crowds involving a doubtful number on this card", () => {
+  const tree = reviewWithUnknowns({ playable: true });
+  assert.ok(find(tree, n => n.props?.accessibilityLabel === "选择 7 号（编号没把握）"));
+  const hint = renderedText(find(tree, n => n.props?.testID === "identity-hint"));
+  assert.match(hint, /1、6、7 号在\s*0:01/);
+  assert.doesNotMatch(hint, /3、5 号|0:02/);
+  assert.match(renderedText(tree), /2 人没认出来/);
+  assert.doesNotMatch(renderedText(tree), /7 号的编号待确认/);
+});
+
+test("the video shortcut waits for a pending correction and works again after cancellation", () => {
+  const { h } = reviewWorkbench();
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  let opened = 0;
+  const draw = repairing => {
+    const props = { pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
+      onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onPrepareVideo() { opened++; },
+      repairing, busyText: repairing ? "正在准备补点名的画面…" : null };
+    h.render(step, props);
+    return find(h.render(step, props), n => n.props?.accessibilityLabel === "视频与识别");
+  };
+  const blocked = draw(true);
+  assert.equal(blocked.props.disabled, true);
+  assert.equal(blocked.props.accessibilityState.disabled, true);
+  blocked.props.onPress?.();
+  assert.equal(opened, 0);
+  const ready = draw(false);
+  assert.ok(!ready.props.disabled);
+  ready.props.onPress();
+  assert.equal(opened, 1);
+});
+
 // 独立复查 2026-12-23：检查页不管在算什么都写「正在按补点重新认人…」，对调时用户看到的是补点名的话；
 // 对调算完的结果也没有传到改错条。两样都来自识别流程，页面只管原样往下传。
 test("the correction strip is told what is being worked out and how the last swap ended", () => {
@@ -2476,6 +2623,135 @@ function appliedReview() {
   return { h, run, selected, saveThisMoment, pressAlert };
 }
 
+function addFromVideo(h, time) {
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  h.editor.currentTime = time;
+  const selected = [];
+  find(h.render(screen), node => node.type === "ReviewStep").props.onCreateFormation(id => selected.push(id));
+  assert.equal(selected.length, 1);
+  return h.state.choreography.formations.find(f => f.formationId === selected[0]);
+}
+
+test("从视频新增队形沿用实测站位和姓名颜色，保留待确认、整舞删除与撤销", () => {
+  const { h } = appliedReview();
+  h.dispatch({ type: "RENAME_DANCER", payload: { dancerId: 1, name: "青" } });
+  h.dispatch({ type: "SET_DANCER_COLORS", payload: { dancerIds: [1], color: "#336699" } });
+  h.dispatch({ type: "REFIT_FORMATIONS", payload: { patches: h.state.choreography.formations.map(f => ({
+    formationId: f.formationId, dancers: f.dancers.filter(d => d.id !== 5),
+  })) } });
+  const before = h.state.choreography.formations;
+  const { planMomentSave } = h.load("src/cv/runCorrections.ts");
+  const expected = planMomentSave(h.state.autoAnalysis, before, null, 8, 0.5);
+  assert.equal(expected.kind, "insert");
+  assert.deepEqual(expected.omitted, [5]);
+  const added = addFromVideo(h, 8);
+  assert.equal(added.videoTime, 8);
+  assert.equal(added.isAIGenerated, true);
+  assert.equal(added.needsReview, true);
+  assert.notEqual(added.confirmed, true);
+  assert.deepEqual(added.dancers, expected.formation.dancers);
+  assert.deepEqual(added.rawDancers, expected.formation.rawDancers);
+  assert.equal(added.dancers[0].name, "青");
+  assert.equal(added.dancers[0].color, "#336699");
+  assert.ok(![...added.dancers, ...added.rawDancers].some(d => d.id === 5));
+  assert.match(h.alerts.at(-1)?.[1] ?? "", /此刻识别/);
+  assert.doesNotMatch(h.alerts.at(-1)[1], /复制自/);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  assert.deepEqual(h.state.choreography.formations, before);
+});
+
+test("从视频新增队形在编辑页优先当前可靠测量，旧结果、补号和缺人复制最近卡而非正在编辑的卡", () => {
+  const { h } = appliedReview();
+  const [first, last] = h.state.choreography.formations;
+  const { planMomentSave } = h.load("src/cv/runCorrections.ts");
+  const expected = planMomentSave(h.state.autoAnalysis, [first, last], null, 8, 0.5);
+  assert.equal(expected.kind, "insert");
+  for (const change of ["complete", "missing", "guessed", "held", "old", "preview", "uncertain", "score", "none", "error", "merge", "past-end"]) {
+    const run = structuredClone(h.state.autoAnalysis);
+    const frame = run.frames.find(frame => frame.timestamp === 8);
+    if (change === "missing") frame.persons.pop();
+    if (change === "guessed") frame.persons[0].identityConfidence = 0.6;
+    if (change === "held") frame.persons[0].trackingState = "lost";
+    if (change === "uncertain") frame.persons[0].needsReview = true;
+    if (change === "score") frame.persons[0].confidence = 0.01;
+    if (change === "preview") run.applicationStatus = "preview";
+    if (change === "merge") run.identity.mergeEvents = [{ time: 8, dancers: [1, 2] }];
+    const project = {
+      ...h.state, selectedFormationId: "f1", autoAnalysis: change === "none" ? null : run,
+      videoInfo: { ...h.state.videoInfo, selectedAt: Date.parse(run.processedAt) + (change === "old" ? 1000 : -1000) },
+      choreography: { ...h.state.choreography, formations: [{ ...first, formationId: "f1" }, last] },
+    };
+    if (change === "error") project.videoStatus = "error";
+    if (change === "past-end") project.videoInfo.duration = 7;
+    const editor = formationEditor({ screen: true, liveEditor: true, extendedRouter: true, project });
+    editor.render();
+    editor.editorState.currentTime = 8;
+    pressEditor(editor, "添加队形");
+    const added = editor.state.choreography.formations[1];
+    assert.equal(added.videoTime, 8, change);
+    const positions = dancers => dancers.map(({ id, x, y }) => [id, x, y]);
+    const actual = positions(added.dancers);
+    assert.deepEqual(actual, positions(change === "complete" ? expected.formation.dancers : last.dancers), change);
+    assert.notEqual(added.confirmed, true);
+    const notice = editor.nodes().filter(node => node.props.accessibilityLiveRegion === "polite").map(node => node.props.children).join(" ");
+    if (change === "complete") {
+      assert.equal(added.needsReview, true);
+      assert.match(notice, /此刻识别/);
+      assert.doesNotMatch(notice, /复制自/);
+    } else {
+      assert.equal(added.isAIGenerated, false, change);
+      assert.match(notice, /复制自/, change);
+      assert.notEqual(added.dancers[0], last.dancers[0]);
+    }
+  }
+});
+
+test("从视频新增队形时不能挤掉手工添加或身份待定的舞者", () => {
+  for (const extra of [{ id: 6, name: "小白" }, { id: -1, name: "?", unidentified: true }]) {
+    const { h } = appliedReview();
+    h.dispatch({ type: "REFIT_FORMATIONS", payload: { patches: h.state.choreography.formations.map(f => ({
+      formationId: f.formationId, dancers: [...f.dancers, { ...extra, x: 95, y: 80 }],
+    })) } });
+    const nearest = h.state.choreography.formations[1];
+    const added = addFromVideo(h, 8);
+    assert.equal(added.isAIGenerated, false);
+    const visible = d => [d.unidentified ? "?" : d.id, d.name, d.x, d.y];
+    assert.deepEqual(added.dancers.map(visible), nearest.dancers.map(visible));
+    if (extra.unidentified) {
+      const ids = h.state.choreography.formations.flatMap(f => f.dancers.filter(d => d.unidentified).map(d => d.id));
+      assert.equal(new Set(ids).size, 3, "anonymous dancers must receive a different ID on each card");
+    }
+  }
+});
+
+test("从视频新增队形，存此刻失败后明确点复制仍按最近卡复制", () => {
+  const { h, saveThisMoment, pressAlert } = appliedReview();
+  h.state.autoAnalysis.frames.find(frame => frame.timestamp === 7).persons.pop();
+  saveThisMoment(7);
+  assert.equal(h.alerts.at(-1)[0], "这一刻存不了");
+  const nearest = h.state.choreography.formations[1];
+  h.editor.currentTime = 8;
+  pressAlert("复制最近的站位手动摆");
+  const added = h.state.choreography.formations[1];
+  assert.equal(added.videoTime, 8);
+  assert.equal(added.isAIGenerated, false);
+  assert.deepEqual(added.dancers.map(d => d.x), nearest.dancers.map(d => d.x));
+});
+
+test("从视频新增队形不替换已有卡或套用被让到另一时刻的站位，主动存此刻仍询问替换", () => {
+  const { h, saveThisMoment } = appliedReview();
+  const before = h.state.choreography.formations;
+  const added = addFromVideo(h, 3);
+  assert.notEqual(added.videoTime, 3);
+  assert.equal(added.isAIGenerated, false);
+  assert.equal(h.state.choreography.formations.length, 3);
+  assert.deepEqual(h.state.choreography.formations[0].dancers, before[0].dancers);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  saveThisMoment(3);
+  assert.equal(h.alerts.at(-1)[0], "用此刻的站位替换这个队形？");
+  assert.deepEqual(h.state.choreography.formations, before);
+});
+
 test("检查页旧替换确认不能覆盖确认期间新摆的站位", () => {
   const { h, saveThisMoment, pressAlert, selected } = appliedReview();
   const first = h.state.choreography.formations[0];
@@ -2568,6 +2844,22 @@ test("检查页旧撤销不能因历史长度相同而撤销另一笔修改", ()
     staleUndo.onPress();
     assert.equal(h.state.choreography.formations[0].name, "保留这个名字");
   }
+});
+
+test("存此刻遇到同毫秒的队形 ID 仍会插入并选中新卡，保留已有手工卡", (t) => {
+  const { h, selected, saveThisMoment } = appliedReview();
+  const manual = [20, 24].map((videoTime, i) => ({
+    ...h.state.choreography.formations[0], formationId: i ? "form-123-2" : "form-123",
+    name: `手工卡${i + 1}`, videoTime, isAIGenerated: false, isManuallyEdited: true,
+  }));
+  for (const card of manual) h.dispatch({ type: "ADD_FORMATION", payload: card });
+  t.mock.method(Date, "now", () => 123);
+  saveThisMoment(8.2);
+  const cards = h.state.choreography.formations;
+  assert.equal(selected.length, 1);
+  assert.equal(cards.find(card => card.formationId === selected[0])?.videoTime, 8, "检查页应停在刚存下的那一刻");
+  assert.equal(cards.length, 5);
+  assert.deepEqual(cards.slice(-2), manual);
 });
 
 test("save-this-moment on a moment that already has a formation asks to replace it, instead of doing nothing", () => {

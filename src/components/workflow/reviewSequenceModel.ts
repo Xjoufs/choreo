@@ -13,6 +13,7 @@ export type ReviewSequenceItem =
 export function buildReviewSequence(
   formations: Formation[],
   transitions: FormationTransition[],
+  timeline: readonly {formationId:string;time:number}[] = [],
 ): ReviewSequenceItem[] {
   const uniqueFormations = new Map<string, { formation: Formation; index: number }>();
   formations.forEach((formation, index) => {
@@ -33,9 +34,10 @@ export function buildReviewSequence(
     }
   }
 
+  const landing=new Map(timeline.map(block=>[block.formationId,block.time]));
   const items: ReviewSequenceItem[] = [];
   orderedFormations.forEach(({ formation }, index) => {
-    items.push({ type: "formation", id: formation.formationId, time: navigationTime(formation.videoTime), formation });
+    items.push({ type: "formation", id: formation.formationId, time: navigationTime(landing.get(formation.formationId)??formation.videoTime), formation });
     const nextFormation = orderedFormations[index + 1]?.formation;
     if (!nextFormation) return;
     const transition = [...uniqueTransitions.values()].find((candidate) =>

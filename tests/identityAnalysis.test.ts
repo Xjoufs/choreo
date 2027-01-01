@@ -123,6 +123,166 @@ function anchoredRun(detection: VideoDetectionResult, labels: IdentityLabel[]) {
   });
 }
 
+function interruptedBox(mode: "shift" | "truncated" | "steady") {
+  const detection = twoPeople(3);
+  for (const {detections} of detection.frames) {
+    for (const b of detections) {
+      b.keypoints = [
+        {name:"left_hip", x:b.footPoint.x-10, y:220, score:.95},
+        {name:"right_hip", x:b.footPoint.x+10, y:220, score:.95},
+      ];
+    }
+  }
+  const boxes = detection.frames[15].detections;
+  const x = mode === "shift" ? 480 : 200, y = mode === "truncated" ? 255 : 400;
+  boxes.push({ ...boxes[0], score:.36, bbox:{x1:x-40,x2:x+40,y1:100,y2:y}, footPoint:{x,y},
+    keypoints: boxes[0].keypoints!.map(p => ({...p,x:p.x+x-200})) });
+  const labels = labelsWhere(detection, () => true);
+  labels.find(q => q.pos === 15 && q.dancer === 1)!.det = 2;
+  return { sampleFps:10, detection, inputUri:"file:///dance.mov", expectedPeople:2, labels,
+    anchorTimes:[0], usableClicks:[2], consistencyCuts:0, tracking:"auto" as const,
+    precheck:{S:null,C:0,U:0,X:0,comparablePairs:0}, tier:"fair" as const,
+    targetPoints:[{x:.2,y:.5},{x:.8,y:.5}], calibration:null };
+}
+
+test("单帧错绑偏框或半身框，两侧独占同一完整候选时仅校正本帧，保留原检测和点名", () => {
+  for (const mode of ["shift","truncated"] as const) {
+    const input = interruptedBox(mode), before = structuredClone(input);
+    const raw = buildIdentityPoseFrames(input.detection,input.labels,2,10);
+    const run = buildAnchoredAnalysisRun(input), f = run.frames[15];
+    const original = raw[15].persons[0];
+    assert.equal(original.identityConfidence,1);
+    assert.equal(original.confidence,.36);
+    assert.equal(f.persons[0].confidence,.9);
+    assert.equal(f.persons[0].identityConfidence,.8);
+    assert.deepEqual(f.persons[0],{...raw[14].persons[0],identityConfidence:.8});
+    assert.deepEqual({...f,persons:[original,f.persons[1]]},raw[15]);
+    assert.deepEqual(run.frames.map((p,i) => i === 15 ? raw[i] : p),raw);
+    assert.deepEqual(input,before);
+  }
+});
+
+test("单帧校正遇到点名、近似框、强竞争、断链或弱证据保留原绑定", () => {
+  type Input = ReturnType<typeof interruptedBox>;
+  const cases: Array<(x: Input) => void> = [
+    x => { x.anchorTimes = [1.5]; },
+    x => { x.detection.frames[15].detections.push(structuredClone(x.detection.frames[15].detections[0])); },
+    x => { x.detection.frames[15].detections[2].score = .95; },
+    x => { x.detection.frames[15].detections[0].score = .45; },
+    x => { x.detection.frames[15].detections[0].keypoints![0].score = .2; },
+    x => { x.detection.frames[15].detections[2].keypoints!.forEach(p => {p.score=.05; p.x=p.y=0;}); },
+    x => { x.detection.frames[17].detections[0].score = .4; },
+    x => { x.labels = x.labels.filter(p => p.pos !== 13 || p.dancer !== 1); x.detection.frames[13].detections[0].bbox.x1 -= 2; },
+    x => { x.labels.find(p => p.pos === 16 && p.dancer === 1)!.mergeTime = 1.5; },
+  ];
+  for (const edit of cases) {
+    const x = interruptedBox("shift");
+    edit(x);
+    const raw = buildIdentityPoseFrames(x.detection,x.labels,2,10);
+    assert.deepEqual(buildAnchoredAnalysisRun(x).frames[15],raw[15]);
+  }
+  const x = interruptedBox("steady");
+  assert.equal(buildAnchoredAnalysisRun(x).frames[15].persons[0].confidence,.36);
+  const strong = interruptedBox("shift");
+  for (const tracking of ["tracker","conservative"] as const)
+    assert.equal(buildAnchoredAnalysisRun({...strong,tracking}).frames[15].persons[0].confidence,.36);
+  assert.equal(buildAnchoredAnalysisRun({...strong,colourCues:false}).frames[15].persons[0].confidence,.36);
+});
+
+test("单帧校正不能抢走路人的框，双髋和落脚连续时只缩了框也不动", () => {
+  const x = interruptedBox("steady");
+  const [walker,,owned] = x.detection.frames[15].detections;
+  owned.bbox = {x1:165,x2:235,y1:202,y2:400};
+  for (let i = 13; i <= 17; i++) {
+    const shift = 20 + 65 * (i-15);
+    const b = {...walker, bbox:{...walker.bbox,x1:160+shift,x2:240+shift},
+      footPoint:{x:200+shift,y:400},keypoints:walker.keypoints!.map(p => ({...p,x:p.x+shift}))};
+    if (i === 15) x.detection.frames[i].detections[0] = b;
+    else x.detection.frames[i].detections.push(b);
+  }
+  assert.equal(buildAnchoredAnalysisRun(x).frames[15].persons[0].footPoint.x,200);
+  owned.bbox = {x1:165,x2:235,y1:100,y2:255};
+  owned.footPoint.y = 255;
+  assert.equal(buildAnchoredAnalysisRun(x).frames[15].persons[0].footPoint.x,200);
+  for (const i of [13,14,16,17]) x.detection.frames[i].detections.pop();
+  assert.equal(buildAnchoredAnalysisRun(x).frames[15].persons[0].footPoint.x,200);
+});
+
+test("单帧校正遇到一侧未编号的弱竞争者或过滤掉的候选也不能换人", () => {
+  for (const excluded of [false,true]) {
+    const x = interruptedBox("truncated");
+    const b = structuredClone(x.detection.frames[14].detections[0]);
+    b.score = .7;
+    b.bbox.x1 -= 45; b.bbox.x2 -= 45;
+    b.keypoints!.forEach(p => { p.x -= 45; });
+    b.footPoint.x -= 45;
+    x.detection.frames[14].detections.push(b);
+    const out = buildAnchoredAnalysisRun({...x,excludedDetections:excluded?[{pos:14,det:2}]:[]});
+    assert.equal(out.frames[15].persons[0].confidence,.36);
+  }
+});
+
+test("单帧校正不把抽稀后只剩一帧的路人接到本人的截断框上", () => {
+  const x = interruptedBox("truncated");
+  x.detection.detectionFps = 20;
+  x.detection.frames = x.detection.frames.flatMap((f,i) => [
+    f, {...structuredClone(f),timestamp:i/10+.05},
+  ]);
+  x.labels = x.labels.flatMap(label => [{...label,pos:label.pos*2},{...label,pos:label.pos*2+1}]);
+  x.detection.frames[31].detections = structuredClone(x.detection.frames[32].detections);
+  x.labels.find(p => p.pos === 31 && p.dancer === 1)!.det = 0;
+  assert.equal(buildAnchoredAnalysisRun(x).frames[15].persons[0].confidence,.36);
+});
+
+test("单帧校正按取证窗口真实的末帧保护点名", () => {
+  const x = interruptedBox("shift");
+  x.detection.frames[16].timestamp = 1.64;
+  x.detection.frames[17].timestamp = 1.78;
+  x.anchorTimes = [1.78];
+  assert.equal(buildAnchoredAnalysisRun(x).frames[15].persons[0].confidence,.36);
+});
+
+test("补点名时已校正的实框须由当下重新独立证实，其他时段的手改不使它退回截断框", () => {
+  const input = interruptedBox("truncated");
+  const first = buildAnchoredAnalysisRun(input), previousFrames = first.frames, snapshot = structuredClone(first);
+  const replay = { ...input, previousFrames, preserveBindings:true };
+  const rebuilt = buildAnchoredAnalysisRun(replay);
+  assert.deepEqual(rebuilt.frames,first.frames);
+  assert.equal(rebuilt.frames[15].persons[0].identityConfidence,.8);
+  assert.equal("previousFrames" in rebuilt,false);
+  const prior = buildAnchoredAnalysisRun({...input,preserveBindings:true});
+  const untouched = buildAnchoredAnalysisRun({...replay,previousFrames:prior.frames});
+  assert.deepEqual(untouched.frames,prior.frames);
+  const clicked = buildAnchoredAnalysisRun({...replay,anchorTimes:[0,1.5]});
+  assert.equal(clicked.frames[15].persons[0].confidence,.36);
+  const removed = input.labels.filter(l => l.pos!==14 || l.dancer!==1);
+  assert.equal(buildAnchoredAnalysisRun({...replay,labels:removed}).frames[15].persons[0].confidence,.36);
+  for (const change of ["image","time","owner","box","points","conflict"]) {
+    const other = structuredClone(previousFrames),f = other[15],p=f.persons[0];
+    if(change==="image") f.imageSize.width+=1;
+    if(change==="time") f.timestamp+=.01;
+    if(change==="owner") p.targetDancerId=2;
+    if(change==="box") p.bbox.y2+=1;
+    if(change==="points") p.keypoints[0].x+=1;
+    if(change==="conflict") f.persons.push({...p});
+    const second = buildAnchoredAnalysisRun({...replay,previousFrames:other});
+    assert.equal(second.frames[15].persons[0].confidence,.36,change);
+  }
+  assert.deepEqual(first,snapshot);
+});
+
+test("单帧校正不能把相同的借框当独立证据，也不能在补点名时覆盖旧编辑", () => {
+  const edited = buildAnchoredAnalysisRun({...interruptedBox("shift"),preserveBindings:true});
+  assert.equal(edited.frames[15].persons[0].confidence,.36);
+  assert.equal("borrowed" in edited,false);
+  for (const pad of [13,14,16,17]) {
+    const x = interruptedBox("shift");
+    x.labels = x.labels.filter(p => p.pos !== pad || p.dancer !== 1);
+    const actual = buildAnchoredAnalysisRun(x);
+    assert.equal(actual.frames[15].persons[0].confidence,.36);
+  }
+});
+
 test("identity labels become a preview with formations, coverage and a run record", () => {
   const detection = twoPeople(6);
   const run = anchoredRun(detection, labelsWhere(detection, () => true));
@@ -355,11 +515,18 @@ test("formations from the identity stage are snapped to a named regular shape", 
   });
   const formation = run.formations[0];
   assert.equal(formation.shape, "row");
+  assert.equal(formation.templateId, "row-5");
   assert.equal(formation.name, "队形 1 · 一排");
-  assert.equal(new Set(formation.dancers.map((dancer) => dancer.y)).size, 1, "everyone is on the same line");
-  const gaps = formation.dancers.slice(1).map((dancer, i) => Math.round((dancer.x - formation.dancers[i].x) * 100) / 100);
-  // 2026-11-22：位置改由地面透视换算后间距不再是整数，四舍五入到 0.01 会差一个末位。
-  assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 0.011, "and evenly spaced");
+  // D10m 改（清单 #9，A 类）：旧期望自动卡五人同一 y 且间距差 ≤ 0.011（模板拉平并强行等距）。
+  // 与主人原则冲突：对称等距只留给手动「整理成标准」，自动分析保留实际站位关系、只做排内适度收拢与轻推。
+  // 新期望：y 跨度 ≤ 原始的 0.4 倍，左右次序与原始一致，间距不均匀度 ≤ 原始的 0.7 倍；段站位与对调重算断言原样保留。
+  const raw = formation.rawDancers!;
+  const ySpan = (list: ReadonlyArray<{ y: number }>) => Math.max(...list.map(d => d.y)) - Math.min(...list.map(d => d.y));
+  assert.ok(ySpan(formation.dancers) <= 0.4 * ySpan(raw) + 1e-6, "row depth tightened without flattening");
+  const gapsOf = (list: ReadonlyArray<{ x: number }>) => list.slice(1).map((d, i) => d.x - list[i].x);
+  const gaps = gapsOf(formation.dancers), rawGaps = gapsOf(raw);
+  assert.ok(gaps.every(g => g > 0), "left-to-right order preserved");
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 0.7 * (Math.max(...rawGaps) - Math.min(...rawGaps)) + 1e-6, "spacing irregularity reduced");
   assert.deepEqual(run.segments[0].dancers, formation.dancers, "the segment carries the same snapped positions");
   assert.equal(rebuildWithSwap(run, null, 0, 1, 2).formations[0].shape, "row");
 });
@@ -538,7 +705,7 @@ test("one formation interrupted by a one-second wobble is one formation, not two
 });
 
 // ---- 2026-11-13：对调后保留确认与删除；采用后删队形清干净；采用后还能不能对调 ----
-import { withoutFormation } from "../src/cv/runCorrections";
+import { acceptRebuiltHolds, withoutFormation, withoutRemovedSpans } from "../src/cv/runCorrections";
 import { choreographyReducer, initialChoreographyState, type ChoreographyState } from "../src/state/ChoreographyContext";
 
 function twoFormationRun() {
@@ -548,6 +715,41 @@ function twoFormationRun() {
   const detection = scene(16, (t) => XS.map((x, i) => [lerp(x, x + (i % 2 ? -500 : 500), (t - 6) / 4), lerp(rowY[i], xY[i], (t - 6) / 4)]));
   return runWith(detection, everyone(detection).filter((label) => label.dancer !== 2 || detection.frames[label.pos].timestamp >= 2.95));
 }
+
+test("相接两段同时被采用，后一段代表恰在接点时也恢复整段，顺序无关", () => {
+  const run = twoFormationRun();
+  const times = [9.5, 10];
+  const formations = run.formations.map((card, i) => ({ ...card, videoTime: times[i] }));
+  const segments = run.segments.map((segment, i) => ({
+    ...segment, startTime: 9 + i, endTime: i ? 11.9 : 10, representativeTime: times[i],
+  }));
+  const removedSpans = [{ start: 7.9, end: 14.1 }];
+  const original = { ...run, formations, segments, identity: { ...run.identity!, removedSpans } };
+  const accepted = acceptRebuiltHolds(original, formations);
+  const remaining = accepted.identity!.removedSpans!;
+  assert.deepEqual(acceptRebuiltHolds({ ...original, segments: [...segments].reverse() }, formations).identity, accepted.identity);
+  assert.deepEqual(original.identity.removedSpans, [{ start: 7.9, end: 14.1 }]);
+  assert.equal(withoutRemovedSpans(accepted, remaining).formations.length, 2);
+  const excluded = (t: number) => remaining.some(s => s.start - 0.02 <= t && t <= s.end + 0.02);
+  assert.deepEqual([8.5, 9, 9.5, 10, 11.5, 11.9, 12].map(excluded), [true, false, false, false, false, false, true]);
+});
+
+test("自动套用、过期预览、手摆卡和旧档的不可靠时间都不能清除删除记录", () => {
+  const base = twoFormationRun();
+  const removedSpans = [{ start: 0, end: 6 }];
+  const preview = { ...base, applicationStatus: "preview" as const, identity: { ...base.identity!, removedSpans } };
+  const state = { ...initialChoreographyState, analysisPreview: preview };
+  const apply = { type: "APPLY_AUTO_FORMATION_ANALYSIS" as const, payload: preview, expectedPreview: preview };
+  const automatic = choreographyReducer(state, apply);
+  assert.equal(automatic.autoAnalysis?.applicationStatus, "applied");
+  assert.deepEqual(automatic.autoAnalysis?.identity?.removedSpans, removedSpans);
+  assert.equal(choreographyReducer(state, { ...apply, expectedPreview: { ...preview }, replaceExisting: true }), state);
+  const [first] = preview.formations;
+  assert.equal(acceptRebuiltHolds(preview, [{ ...first, isManuallyEdited: true }]), preview);
+  assert.equal(acceptRebuiltHolds(preview, [{ ...first, videoTime: 12 }]), preview);
+  const damaged = { ...preview, segments: [{ ...preview.segments[0], representativeTime: NaN }] };
+  assert.equal(acceptRebuiltHolds(damaged, [first]), damaged);
+});
 
 test("a swap keeps what the user confirmed and deleted before the swap time", () => {
   const run = twoFormationRun();
@@ -1505,6 +1707,173 @@ test("each dancer's picture comes from the naming moment where nobody overlaps t
 
 // ---- 盲审第九轮 1.1 / 1.4：改过号、加过人以后再「存此刻」 ----
 import { buildReviewVideoLabels } from "../src/components/workflow/reviewVideoOverlay";
+import { reviewIdentityFrames } from "../src/cv/unidentifiedHolds";
+
+function borrowedDuringCrossing(variant: "clean" | "hidden" | "rival" | "same" | "anchor" | "third" | "weak") {
+  const { detection, ...config } = interruptedBox("steady");
+  const labels: IdentityLabel[] = [];
+  for (const [pos, frame] of detection.frames.entries()) {
+    const inside = pos === 15 || pos === 16;
+    const x = 200 + 4 * pos;
+    const box = (cx: number) => ({
+      ...frame.detections[0], bbox: { x1:cx-40, x2:cx+40, y1:100, y2:400 }, footPoint:{ x:cx, y:400 },
+      keypoints:["left_hip", "right_hip"].map((name,k) => ({ name, x:cx + (k ? 10 : -10), y:220,
+        score:variant === "weak" && inside ? .2 : .98 })),
+    });
+    const id = inside && variant !== "clean" ? 2 : 1;
+    frame.detections = [box(x),box(900 - pos)];
+    labels.push({pos,det:0,dancer:id,source:"appearance"},{pos,det:1,dancer:3,source:"appearance"});
+    if (inside && variant === "rival") frame.detections.push(box(x + 3));
+    if (pos < 13 || pos > 18 || (variant === "same" && !inside)) {
+      frame.detections.push(box(variant === "same" && pos <= 14 ? 260 : 670 + pos));
+      labels.push({pos,det:2,dancer:2,source:"appearance"});
+    }
+  }
+  const run = buildAnchoredAnalysisRun({ ...config, detection, labels, expectedPeople:3, usableClicks:[3],
+    anchorTimes:variant === "anchor" ? [0,1.55] : [0], targetPoints:[{x:.2,y:.5},{x:.67,y:.5},{x:.9,y:.5}] });
+  if (variant === "third") {
+    const f = run.frames[15];
+    const borrowed = f.persons.find(p => p.targetDancerId === 1)!;
+    f.persons = f.persons.map(p => p === borrowed ? { ...p, ...f.detectionCandidates![1] } : p);
+  }
+  return run;
+}
+
+test("复核短时串号时，两侧本人正好只借到邻帧，只在当帧实框上给待核编号", () => {
+  const run = borrowedDuringCrossing("hidden");
+  const initial = structuredClone(run);
+  const frames = reviewIdentityFrames(run);
+  const dancers = [1,2,3].map(id => ({ id, name:String(id), trackId:"dancer-"+id, x:30*id, y:50 }));
+  for (const i of [15,16]) {
+    const original = run.frames[i].persons.find(p => p.targetDancerId === 2)!;
+    assert.equal(original.identityConfidence,1);
+    const video = buildReviewVideoLabels({frames, dancers, currentTime:run.frames[i].timestamp, sampleFps:10});
+    assert.deepEqual(video.map(l=>l.dancerId),[1,3]);
+    assert.equal(video[0].normalizedX,(200+4*i)/1000);
+    assert.equal(video[0].suggested,true);
+    assert.equal(video[1].suggested,undefined);
+    assert.equal(frames[i].detectionCandidates,run.frames[i].detectionCandidates);
+    assert.equal(frames[i].persons.find(p=>p.targetDancerId===3),run.frames[i].persons.find(p=>p.targetDancerId===3));
+  }
+  for (const [i,source] of [[13,12],[14,15],[17,16],[18,19]]) {
+    const original = run.frames[i].persons.find(p=>p.targetDancerId===2)!;
+    const sourcePerson = run.frames[source].persons.find(p=>p.targetDancerId===2)!;
+    assert.equal(original.boxSource,"borrowed");
+    assert.equal(sourcePerson.boxSource,"own");
+    assert.deepEqual({ ...original, boxSource: "own" },sourcePerson);
+    const remaining = frames[i].persons.find(p=>p.targetDancerId===2);
+    if (source===15 || source===16) assert.equal(remaining,undefined,"相邻帧不应继续借出已否决的错号");
+    else assert.equal(remaining,original,"从别的实框借来的同号应保留");
+  }
+  assert.deepEqual(run,initial);
+  assert.deepEqual(reviewIdentityFrames(JSON.parse(JSON.stringify(run))),JSON.parse(JSON.stringify(frames)));
+});
+
+test("复核短时串号保留双方的真实框，空框被抢占、位置打平或只能单侧推断时不指派第二人", () => {
+  for (const kind of ["free","contest","taken","oneSide","weakBox","missingThird","chain","chainRival"] as const) {
+    const run = borrowedDuringCrossing("hidden");
+    for (const i of [15,16]) {
+      const f = run.frames[i];
+      const other = run.frames[12].detectionCandidates![2];
+      function shifted(dx: number) {
+        return { ...other, bbox:{...other.bbox,x1:other.bbox.x1+dx,x2:other.bbox.x2+dx},
+          keypoints:other.keypoints.map(k=>({...k,x:k.x+dx})), footPoint:{...other.footPoint,x:other.footPoint.x+dx} };
+      }
+      const candidate=shifted(i-12);
+      if (kind==="weakBox") candidate.confidence=.31;
+      f.detectionCandidates!.push(candidate);
+      if (kind==="missingThird" || kind==="chain" || kind==="chainRival") {
+        f.persons=f.persons.filter(p=>p.targetDancerId!==3);
+        f.detectionCandidates!.splice(1,1);
+      }
+      if (i===15 && (kind==="chain" || kind==="chainRival")) {
+        // 多人同时消失。只有两端之间连续可追溯到同一实框时，才足以补回第二人。
+        for (const j of [13,14,17,18]) run.frames[j].detectionCandidates!.push(shifted(j-12));
+        if (kind==="chainRival") run.frames[17].detectionCandidates!.push(shifted(6));
+      }
+      if (kind==="contest") f.detectionCandidates!.push(shifted(i-11));
+      if (kind==="taken") {
+        const otherPerson = f.persons.find(p=>p.targetDancerId===3)!;
+        Object.assign(otherPerson,shifted(i-12));
+      }
+    }
+    if (kind==="oneSide") {
+      for (const f of run.frames.slice(19)) f.persons=f.persons.filter(p=>p.targetDancerId!==2);
+    }
+    const initial = structuredClone(run);
+    const frames = reviewIdentityFrames(run);
+    for (const i of [15,16]) {
+      const people = frames[i].persons;
+      const who = people.find(p=>p.targetDancerId===2);
+      if (kind==="free" || kind==="chain") {
+        assert.equal(who?.footPoint.x,670+i);
+        assert.equal(who?.identityConfidence,.6);
+        assert.equal(who?.needsReview,true);
+        assert.equal(people.find(p=>p.targetDancerId===1)?.footPoint.x,200+4*i);
+      } else if (kind==="oneSide") {
+        assert.deepEqual(people,run.frames[i].persons);
+      } else {
+        assert.equal(who,undefined);
+        assert.equal(people.find(p=>p.targetDancerId===3),run.frames[i].persons.find(p=>p.targetDancerId===3));
+      }
+      assert.equal(new Set(people.map(p=>p.trackId)).size,people.length);
+    }
+    assert.deepEqual(run,initial);
+  }
+});
+
+test("复核短时串号按原始实框判断后套用手改，远处换号也不能撤掉本次纠错", () => {
+  const original=borrowedDuringCrossing("hidden");
+  const shown=reviewIdentityFrames(original);
+  for (const time of [0,1.6,2.2]) {
+    const run=structuredClone(original);
+    const swap=(frames:typeof run.frames)=>frames.map(f=>({
+      ...f, persons:f.persons.map(p=>{
+        const id=p.targetDancerId!;
+        if (f.timestamp<time || id===2) return p;
+        const changed=id===1 ? 3 : 1;
+        return {...p,targetDancerId:changed,trackId:"dancer-"+changed};
+      }).sort((a,b)=>a.targetDancerId!-b.targetDancerId!),
+    }));
+    run.identity!.numberingBasis={labels:0,clicks:0};
+    run.identity!.corrections=[{time,a:1,b:3}];
+    run.frames=swap(run.frames);
+    const saved=structuredClone(run);
+    const fixed=reviewIdentityFrames(run);
+    const expected=swap(shown);
+    for (let i=14;i<=17;i++) assert.deepEqual(fixed[i].persons,expected[i].persons,"范围起点 "+time+" 第 "+i+" 帧");
+    assert.deepEqual(run,saved);
+  }
+});
+
+test("复核短时串号遇到第三人刚被挡住，单侧虽有互选也不能抢走更贴近第三人的实框", () => {
+  for (const [end,inside] of [[14,15],[17,16]]) {
+    const run = borrowedDuringCrossing("hidden");
+    const f = run.frames[end];
+    const third = f.persons.find(p=>p.targetDancerId===3)!;
+    const incoming = run.frames[inside].detectionCandidates![0];
+    const other = { ...incoming, confidence:.99 };
+    f.detectionCandidates![1]=other;
+    f.persons=f.persons.map(p=>p===third ? { ...p, ...other } : p);
+    for (const i of [15,16]) {
+      const frame=run.frames[i];
+      frame.persons=frame.persons.filter(p=>p.targetDancerId!==3);
+      frame.detectionCandidates!.splice(1,1);
+    }
+    const shown=reviewIdentityFrames(run);
+    assert.deepEqual(shown.slice(14,18),run.frames.slice(14,18),"端点 "+end);
+  }
+});
+
+test("复核短时串号不覆盖原人停留、真实竞争、人工点名、异人借框或弱髋", () => {
+  for (const kind of ["clean","rival","same","anchor","third","weak"] as const) {
+    const run = borrowedDuringCrossing(kind);
+    const original = structuredClone(run.frames);
+    const shown = reviewIdentityFrames(run);
+    assert.deepEqual(shown.slice(13,19),original.slice(13,19),kind);
+  }
+});
+
 
 /** 采用后的作品：队形、识别结果都在。 */
 function adopted(run: ReturnType<typeof rowThenMoveThenTwoOneTwo>): ChoreographyState {

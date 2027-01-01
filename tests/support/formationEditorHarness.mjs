@@ -7,11 +7,11 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { transpileSource } from "./transpileSource.mjs";
 
 import { animatedStub, HOOKLESS_UI, uiStubs } from "./uiStubs.mjs";
 
 const require = createRequire(import.meta.url);
-const ts = require("typescript");
 const HOOKLESS_COMPONENTS = new Set(["RefitBar", "PanelContent", ...HOOKLESS_UI]);
 const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd());
 
@@ -140,9 +140,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
     if (cache.has(filename)) return cache.get(filename).exports;
     const module = { exports: {} };
     cache.set(filename, module);
-    const output = ts.transpileModule(readFileSync(filename, "utf8"), {
-      compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-    }).outputText;
+    const output = transpileSource(filename, readFileSync(filename, "utf8"));
     const localRequire = (specifier) => {
       if (specifier in stubs) return stubs[specifier];
       if (path.basename(specifier) in stubs) return stubs[path.basename(specifier)];

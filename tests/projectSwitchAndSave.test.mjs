@@ -47,6 +47,51 @@ function failNextWrite(h) {
 }
 const restores = (h) => h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").length;
 
+test("opening a project removed in another visible web page refreshes recent projects without switching drafts", async t => {
+  const prior = process.env.EXPO_OS;
+  process.env.EXPO_OS = "web";
+  t.after(() => { if (prior === undefined) delete process.env.EXPO_OS; else process.env.EXPO_OS = prior; });
+  const h = harness(), peer = harness();
+  const key = "@react-native-async-storage/async-storage";
+  Object.assign(peer.stubs[key], h.stubs[key]);
+  await peer.storage.saveProject(projectState("old", "Old"), editorState());
+  const screen = h.load("app/index.tsx").default;
+  const card = title => find(h.render(screen), node => node.props?.accessibilityLabel?.startsWith("打开项目 " + title + "，"));
+  await home(h);
+  await waitFor(() => card("Old"), "the original card is visible");
+
+  await peer.storage.deleteProject("old", (await peer.storage.getProjectList())[0]);
+  await peer.storage.saveProject(projectState("new", "New"), editorState());
+  const before = h.disk;
+  await card("Old").props.onPress();
+  assert.equal(h.alerts.at(-1)?.[1], "未找到项目");
+  await waitFor(() => !card("Old") && card("New"), "a missing project triggers a fresh list, including the other page's new work");
+  assert.equal(h.disk, before);
+  assert.equal(restores(h), 0);
+  assert.deepEqual(h.routes, []);
+  await card("New").props.onPress();
+  assert.equal(restores(h), 1);
+  assert.deepEqual(h.routes, ["/editor"]);
+});
+
+test("a read error keeps the saved card available for retry", async () => {
+  const h = harness();
+  await h.storage.saveProject(projectState(), editorState());
+  const before = h.disk;
+  const screen = h.load("app/index.tsx").default;
+  const open = () => find(h.render(screen), node => node.props?.accessibilityLabel?.startsWith("打开项目 First project，"));
+  await home(h);
+  h.failNextRead(new Error("temporary read failure"));
+  await open().props.onPress();
+  assert.equal(h.alerts.at(-1)?.[0], "项目读取失败");
+  assert.equal(restores(h), 0);
+  assert.deepEqual(h.routes, []);
+  assert.equal(h.disk, before);
+  await open().props.onPress();
+  assert.equal(restores(h), 1);
+  assert.deepEqual(h.routes, ["/editor"]);
+});
+
 test("F01 reopening a saved project first saves the current draft, without asking", async () => {
   const h = harness();
   const original = dirtyState(); original.choreography.formations[0].dancers[0].x = 20;
@@ -269,6 +314,112 @@ test("F04 local missing references remain intact while portable exports redact l
   assert.equal(portable.video.duration, 120);
   assert.equal(portable.video.uri, undefined); assert.equal(portable.video.mediaPath, undefined);
   assert.equal(portable.video.requiresRelink, true);
+});
+
+test("small hand placements survive local and portable copies without changing either set of recognised coordinates", async () => {
+  const h = harness();
+  const { choreographyReducer: reduce, initialChoreographyState } = h.load("src/state/ChoreographyContext.tsx");
+  const { projectFileToRestoreData } = h.load("src/services/projectRestore.ts");
+  const { formationsForView, handPlacedFormations } = h.load("src/cv/viewOptions.ts");
+  const card = { ...formation("a", 2), isAIGenerated: true, isManuallyEdited: false };
+  card.rawDancers = card.dancers.map(d => ({ ...d, x: d.x + 5 }));
+  const run = { applicationStatus: "preview", expectedPeople: 2, formations: [card], formationTransitions: [],
+    segments: [{ linkedFormationId: "a", dancers: card.dancers }], frames: [] };
+  const state = reduce(projectState(), { type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: run, replaceExisting: true });
+  const moved = reduce(state, { type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "a",
+    dancers: card.dancers.map(d => d.id === 1 ? { ...d, x: 20.01 } : d) } });
+  const named = reduce(moved, { type: "RENAME_DANCER", payload: { dancerId: 1, name: "蓝" } });
+  await h.storage.saveProject(named, editorState());
+  const restore = file => reduce(initialChoreographyState, { type: "RESTORE_PROJECT_DATA",
+    payload: projectFileToRestoreData(file, { videoInfo: null, videoStatus: "none" }).choreography });
+  const local = restore(await h.storage.loadProject(named.projectId));
+  const json = h.storage.exportProjectJSON(local, editorState());
+  const portable = restore(h.storage.importProjectJSON(json, "external"));
+  for (const copy of [local, portable]) {
+    const cards = copy.choreography.formations;
+    const found = copy.autoAnalysis.formations;
+    const shown = formationsForView(cards, true, handPlacedFormations(cards, found))[0];
+    assert.deepEqual([found[0].dancers[0].x, cards[0].rawDancers[0].x, cards[0].dancers[0].x], [20, 25, 20.01]);
+    assert.deepEqual([shown.dancers[0].x, shown.dancers[0].name], [20.01, "蓝"]);
+  }
+  const malformed = JSON.parse(json);
+  malformed.formations[0].positionEdited = "true";
+  const rejected = h.storage.importProjectJSON(JSON.stringify(malformed), "external");
+  assert.equal(rejected.formations[0].positionEdited, undefined);
+});
+
+test("sharing after dancer removal, replacement or renaming leaves former names on the device", async () => {
+  const h = harness();
+  const { choreographyReducer: reduce, initialChoreographyState } = h.load("src/state/ChoreographyContext.tsx");
+  const { projectFileToRestoreData } = h.load("src/services/projectRestore.ts");
+  const { refitWithVacancies } = h.load("src/cv/vacatedSpots.ts");
+  const { formationsForView, handPlacedFormations } = h.load("src/cv/viewOptions.ts");
+  const run = () => {
+    const card = { ...formation("a", 2, 4), isAIGenerated: true, isManuallyEdited: false };
+    card.rawDancers = card.dancers.map(d => ({ ...d, x: d.x + 1 }));
+    return { applicationStatus: "preview", expectedPeople: 4, formations: [card], formationTransitions: [],
+      segments: [{ linkedFormationId: "a", dancers: card.dancers }], frames: [] };
+  };
+  const apply = state => reduce(state, { type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: run(), replaceExisting: true });
+  const rename = (state, name) => reduce(state, { type: "RENAME_DANCER", payload: { dancerId: 1, name } });
+  const edit = (state, change) => reduce(state, { type: "REFIT_FORMATIONS",
+    payload: refitWithVacancies(state.choreography.formations, "a", "all", change) });
+  const named = rename(apply(projectState()), "旧名");
+  const removed = edit(named, { kind: "remove", ids: [1] });
+  const replaced = edit(removed, { kind: "add", dancer: { id: 1, name: "1" } });
+  // 旧档没有逐帧证据，只有用户明确指定同号时才把旧名带到新分析里。
+  const waiting = reduce(named, { type: "SET_AUTO_FORMATION_ANALYSIS", payload: run() });
+  const adopted = reduce(waiting, { type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: waiting.analysisPreview,
+    expectedPreview: waiting.analysisPreview, replaceExisting: true, carryByNumber: true });
+  assert.equal(adopted.autoAnalysis.segments[0].dancers[0].name, "旧名");
+  const first = people => people.find(d => d.id === 1)?.name;
+  for (const [state, expected] of [[removed, undefined], [replaced, "1"], [rename(adopted, "现名"), "现名"], [rename(adopted, ""), "1"]]) {
+    await h.storage.saveProject(state, editorState());
+    const restore = file => reduce(initialChoreographyState, { type: "RESTORE_PROJECT_DATA",
+      payload: projectFileToRestoreData(file, { videoInfo: null, videoStatus: "none" }).choreography });
+    const opened = restore(await h.storage.loadProject(state.projectId));
+    const before = structuredClone(opened);
+    const json = h.storage.exportProjectJSON(opened, editorState());
+    assert.deepEqual(opened, before);
+    assert.ok(h.storage.serializeProjectRecord(opened, editorState()).json.includes("旧名"));
+    assert.equal(json.includes("旧名"), false);
+    const copy = h.storage.importProjectJSON(json, "external");
+    const placed = handPlacedFormations(copy.formations, copy.autoAnalysis.formations);
+    assert.equal(first(copy.formations[0].dancers), expected);
+    assert.equal(first(formationsForView(copy.formations, true, placed)[0].dancers), expected);
+    assert.equal(copy.formations[0].rawDancers[0].x, 21);
+    assert.equal(h.storage.exportProjectJSON(restore(copy), editorState()).includes("旧名"), false);
+  }
+});
+
+test("portable names stay local to each card and independent preview, including legacy previews", () => {
+  const h = harness();
+  const cards = (a, b) => [a, b].map((name, i) => {
+    const card = formation(String(i), i * 4);
+    card.dancers[0].name = name;
+    card.dancers.push({ id: -1 - i, name: "?", x: 88, y: 38, unidentified: true });
+    card.rawDancers = card.dancers.map(d => ({ ...d, x: d.x + 1 }));
+    return card;
+  });
+  const run = (formations, applicationStatus) => ({ formations, applicationStatus, frames: [],
+    segments: [...formations.map(f => ({ linkedFormationId: f.formationId, dancers: f.dancers })),
+      { linkedFormationId: "old", startTime: 9, endTime: 13 }] });
+  const state = projectState();
+  const current = cards("开场甲", "结尾乙");
+  const preview = run(cards("预览甲", "预览乙"), "preview");
+  state.choreography.formations = current;
+  state.autoAnalysis = run([...current].reverse(), "applied");
+  state.analysisPreview = preview;
+  for (const draft of [state, { ...state, autoAnalysis: preview, analysisPreview: null }]) {
+    const shared = JSON.parse(h.storage.exportProjectJSON(draft, editorState()));
+    assert.deepEqual(shared.formations, current);
+    assert.deepEqual(shared.analysisPreview.formations, preview.formations);
+    assert.deepEqual(shared.analysisPreview.segments, preview.segments);
+    if (draft === state) {
+      assert.deepEqual(shared.autoAnalysis.formations, state.autoAnalysis.formations);
+      assert.deepEqual(shared.autoAnalysis.segments, state.autoAnalysis.segments);
+    }
+  }
 });
 
 test("F01 metadata-only imports are unsaved while a pristine launch remains clean", async () => {

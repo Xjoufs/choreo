@@ -82,14 +82,14 @@ function directionText({ toward, ids }: DirectionGroup, marks: DotMarks): string
     case "back": return tx("{0}往后", who(ids, marks));
     case "left": return tx("{0}往左", who(ids, marks));
     case "right": return tx("{0}往右", who(ids, marks));
-    case "sides": return tx("{0}左右换位", who(ids, marks));
+    case "sides": return tx("{0}左右换位", who(ids, marks), ids.length);
   }
 }
 
 function castChanges(change: CastChange, marks: DotMarks): string[] {
   return [
-    ...(change.entered.length ? [tx("{0}上场", who(change.entered, marks))] : []),
-    ...(change.exited.length ? [tx("{0}下场", who(change.exited, marks))] : []),
+    ...(change.entered.length ? [tx("{0}上场", who(change.entered, marks), change.entered.length)] : []),
+    ...(change.exited.length ? [tx("{0}下场", who(change.exited, marks), change.exited.length)] : []),
   ];
 }
 

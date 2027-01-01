@@ -120,7 +120,7 @@ test("后面那个挨得近：从正开着的这个的结尾借时间，说清�
   assert.deepEqual(times(h), [0, 8, 10]);
   const ranges = () => h.state.choreography.formations.map(f => [f.startTime, f.endTime]);
   assert.deepEqual(ranges()[0], [0, 8], "存着的还是人填的：新的挪走、删掉，它自己就回来");
-  assert.ok(texts(h).some(text => /^已加在“Manual”后面（0:08），Manual 跟着改到 0:07 结束。这里只够站 1 秒/.test(text)), `实际：${texts(h).join(" | ")}`);
+  assert.ok(texts(h).some(text => /^已加在“Manual”后面（0:08），站位复制自“Second”，Manual 跟着改到 0:07 结束。这里只够站 1 秒/.test(text)), `实际：${texts(h).join(" | ")}`);
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   assert.deepEqual(times(h), [0, 10]);
   assert.deepEqual(ranges()[0], [0, 8]);
@@ -564,6 +564,89 @@ test("拦在前一个队形让出走位之前的结束上：说清它填的是�
   assert.ok(alertsShown(h).includes("“队形 2”的结束填的是 0:13.8（最后 1 秒留给走位）。想更早开始，先把它的结束改早。"), alertsShown(h).join(" | "));
 });
 
+test("纯手工延长时可预览顺延、取消、一次撤销和重做，保留后续间隔及自定名称", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 0, endTime: 5 } });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "副歌", 5, undefined, {startTime: 5, endTime: 8}) });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "新队形 0:10", 10, undefined, {nameEdited: true}) });
+  h.render();
+  const before = h.state.choreography.formations;
+  const steps = h.state.formationEditHistoryPast.length;
+  typeTime(h, END, "0:07");
+  press(h, "顺延后续队形");
+  assert.match(h.alerts.at(-1)[1], /2 个队形.*3 秒.*0:08.*0:13/);
+  confirmLastAlert(h, "cancel");
+  assert.deepEqual(h.state.choreography.formations, before);
+  typeTime(h, END, "0:07");
+  press(h, "顺延后续队形");
+  h.alerts.at(-1)[2].find(button => button.text === "顺延").onPress(); h.render();
+  const after = h.state.choreography.formations;
+  assert.equal(h.state.formationEditHistoryPast.length, steps + 1);
+  assert.deepEqual(after.map(f => [f.startTime, f.endTime]), [[0, 8], [8, 11], [undefined, undefined]]);
+  assert.deepEqual(times(h).slice(1), [8, 13]);
+  assert.equal(after[2].name, "新队形 0:10");
+  editorNode(h).props.onUndo(); h.render();
+  assert.deepEqual(h.state.choreography.formations, before);
+  editorNode(h).props.onRedo(); h.render();
+  assert.deepEqual(h.state.choreography.formations, after);
+});
+
+test("320 宽的手工时间行省略第一个前缀，保留完整输入标签、顺延和取消", () => {
+  for (const windowSize of [{width:320,height:780}, {width:568,height:320}]) {
+    const h = harness({ screen: true, windowSize });
+    h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 0, endTime: 2 } });
+    h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "副歌", 8) }); h.render();
+    typeTime(h, END, "0:04");
+    assert.ok(byLabel(h, START) && byLabel(h, END) && byLabel(h, "顺延后续队形") && byLabel(h, "不改时间了"));
+    assert.ok(!texts(h).includes("从") && texts(h).includes("到"));
+  }
+});
+
+test("取消顺延会放弃时间草稿，失焦与离开都不会触发单卡保存", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 0, endTime: 2 } });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "副歌", 8) });
+  h.render();
+  const steps = h.state.formationEditHistoryPast.length;
+  typeTime(h, END, "0:04");
+  byLabel(h, END).props.onFocus(); byLabel(h, END).props.onBlur();
+  press(h, "顺延后续队形");
+  h.flushLongPress(); h.render();
+  assert.deepEqual(spanOf(h, "f1"), [0, 2]);
+  confirmLastAlert(h, "cancel");
+  assert.equal(byLabel(h, END).props.value, "0:02");
+  leaveTime(h, END);
+  assert.equal(h.state.formationEditHistoryPast.length, steps);
+  assert.deepEqual(spanOf(h, "f1"), [0, 2]);
+});
+
+test("确定延长不连推，有视频或缺片、识别段、过期的顺延请求都不能改动时间", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 0, endTime: 2 } });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "副歌", 8) });
+  h.render();
+  typeTime(h, END, "0:04");
+  assert.ok(byLabel(h, "顺延后续队形"));
+  press(h, "确定队形时间");
+  assert.equal(times(h)[1], 8);
+  assert.deepEqual(spanOf(h, "f1"), [0, 4]);
+  typeTime(h, END, "0:06");
+  press(h, "顺延后续队形");
+  const callback = h.alerts.at(-1)[2].find(button => button.text === "顺延").onPress;
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "尾声", 12) }); h.render();
+  const after = h.state.choreography.formations;
+  callback(); h.render();
+  assert.deepEqual(h.state.choreography.formations, after);
+  for (const extra of [{videoMetadata: {duration: 50}}, {videoInfo: {uri: "file:///test.mp4", duration: 50}},
+    {autoAnalysis: {segments: [{linkedFormationId:"f2",startTime:8,endTime:9}]}}]) {
+    Object.assign(h.state, {videoMetadata:null, videoInfo:null, autoAnalysis:null}, extra); h.render();
+    typeTime(h, END, "0:06");
+    assert.equal(byLabel(h, "顺延后续队形"), undefined);
+    h.dispatch({type:"SET_FORMATION_RANGE", payload:{formationId:"f1", startTime:0, endTime:6}, shiftFollowing:after});
+    assert.deepEqual(h.state.choreography.formations, after);
+  }
+});
+
 // 盲审第十轮 2.2：桥段想排到副歌前面，两边互相挡着，先改哪一个都被拒绝，照提示先把副歌的结束改早也没有用。
 test("想排到紧挨着的手工队形前面：问要不要对调先后，答应了一步改两个；不答应什么都不动", () => {
   const h = harness({ screen: true });
@@ -608,12 +691,22 @@ test("想排到紧挨着的手工队形前面：问要不要对调先后，答�
   assert.ok(alertsShown(h).some(text => text === "“桥段”站在这里（0:24–0:35）。想排到它前面，先把它挪到一段空着的时间。"), alertsShown(h).join(" | "));
 });
 
-test("站位从排在后面的队形复制来：提示里的编号按加完以后的数，和下面的队形条对得上", () => {
+test("插在第一段后面，最近的第一张优先于正在编辑的第三张", () => {
   const h = recognisedPiece();
   press(h, "切换到队形 3：队形 3 · 一排");
   withVideo(h);
   h.editorState.currentTime = 3;
   press(h, "添加队形");
+  assert.equal(h.state.choreography.formations[1].dancers[0].x, 20);
+  assert.ok(texts(h).some(text => /已加在“队形 1”后面（0:04.8），队形 1 跟着改到 0:03.8 结束/.test(text)));
+});
+
+test("站位从排在后面的队形复制来：提示里的编号按加完以后的数，和下面的队形条对得上", () => {
+  const h = recognisedPiece();
+  withVideo(h);
+  h.editorState.currentTime = 13.4;
+  press(h, "添加队形");
+  assert.equal(h.state.choreography.formations[2].dancers[0].x, 60);
   const strip = h.nodes(editorNode(h).props.formationStrip).filter(n => n.type === "Pressable").map(n => n.props.accessibilityLabel);
   assert.ok(strip.includes("切换到队形 4：队形 4 · 一排"), strip.join(" | "));
   assert.ok(texts(h).some(text => /站位复制自“队形 4”/.test(text)), texts(h).join(" | "));
@@ -1068,6 +1161,47 @@ test("检查页按一下「正确」就是一步：这里撤一下，队形和�
   assert.deepEqual(placeOf(h), [50, 50], "再撤就是自己拖的那一步");
 });
 
+// 两份结果的 ID 会重复。只有同一份里走进该队形的过渡才是同一次确认。
+for (const first of ["current", "preview"]) {
+  test(`跨结果的两次确认分别撤销和重做，先确认 ${first} 的队形`, () => {
+    const second = first === "preview" ? "current" : "preview";
+    const preview = {
+      applicationStatus: "preview", frames: [], segments: [],
+      formations: [drafted("f1", "预览开头", 0, { needsReview: false }), drafted("f2", "预览收尾", 10, { needsReview: first === "preview" })],
+      formationTransitions: [{ ...way("t1", "f1", "f2", 5, 10), needsReview: second === "preview" }],
+    };
+    const h = harness({ screen: true, before: ({ dispatch }) => {
+      dispatch({ type: "ADD_FORMATION", payload: drafted("f2", "收尾", 10, { needsReview: first === "current" }) });
+    }, project: { analysisPreview: preview, formationTransitions: [{ ...way("t1", "f1", "f2", 5, 10), needsReview: second === "current" }] } });
+    h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ id: 1, name: "1", x: 10, y: 10 }] } });
+    h.render();
+    h.unmount();
+    h.dispatch({ type: "SET_REVIEW_SOURCE", payload: first });
+    h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", payload: "f2", target: { source: first } });
+    h.dispatch({ type: "SET_REVIEW_SOURCE", payload: second });
+    h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", payload: "t1", target: { source: second } });
+    h.remount();
+    const pending = () => [
+      (first === "current" ? h.state.choreography : h.state.analysisPreview).formations[1].needsReview,
+      (second === "current" ? h.state : h.state.analysisPreview).formationTransitions[0].needsReview,
+    ];
+    assert.deepEqual(pending(), [false, false]);
+    undoOnce(h);
+    assert.deepEqual(pending(), [false, true]);
+    assert.equal(h.state.reviewSource, second);
+    const names = second === "current" ? "“Manual”到“收尾”" : "“预览开头”到“预览收尾”";
+    assert.deepEqual(noticeTexts(h), [`已撤销${names}过渡的确认`]);
+    undoOnce(h);
+    assert.deepEqual(pending(), [true, true]);
+    assert.deepEqual(placeOf(h), [10, 10]);
+    redoOnce(h);
+    assert.deepEqual(pending(), [false, true]);
+    redoOnce(h);
+    assert.deepEqual(pending(), [false, false]);
+    assert.deepEqual(noticeTexts(h), [`已重做${names}过渡的确认`]);
+  });
+}
+
 test("确认之外还真的改了东西：照旧从现在算起，不在这里撤别的页面的操作", () => {
   for (const real of [
     { type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f2", dancers: [{ id: 1, name: "1", x: 5, y: 5 }] } },
@@ -1330,6 +1464,37 @@ test("空舞台中央给出加人和带入上一个队形的入口，提示不�
   assert.ok(texts(h).some(text => /点选/.test(text)), "有舞者后恢复常规提示");
 });
 
+const withEmptyMiddle = (previous, next, mirrored = false) => harness({
+  workspace: true, dancers: previous, mirrored, before: ({ dispatch }) => {
+    // 故意先加时间靠后的卡。相邻关系以时间为准。
+    dispatch({ type: "ADD_FORMATION", payload: formation("f3", "后卡", 20, next) });
+    dispatch({ type: "ADD_FORMATION", payload: formation("f2", "中间空卡", 10, []) });
+    dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f2" });
+  },
+});
+const unnumbered = { id: -1, name: "?", x: 70, y: 50, unidentified: true };
+
+test("空舞台带入只计有编号的人，前后都有可带入者时优先前卡", () => {
+  const h = withEmptyMiddle([roster[0], unnumbered], roster.slice(1), true);
+  assert.ok(texts(h).includes("带入上一个队形的全部舞者（1 人）"));
+  press(h, "带入上一个队形的全部舞者");
+  assert.deepEqual(current(h).dancers, [roster[0]], "镜像不改站位、名字和颜色");
+  press(h, "撤销");
+  assert.deepEqual(current(h).dancers, []);
+  press(h, "重做");
+  assert.deepEqual(current(h).dancers, [roster[0]]);
+});
+
+test("前卡全是匿名位时允许从后卡带人，两边都没有编号时只提供点舞台加人", () => {
+  const h = withEmptyMiddle([unnumbered], [roster[1], unnumbered]);
+  assert.ok(texts(h).includes("带入下一个队形的全部舞者（1 人）"));
+  press(h, "带入下一个队形的全部舞者");
+  assert.deepEqual(current(h).dancers, [roster[1]]);
+  const empty = withEmptyMiddle([unnumbered], [unnumbered]);
+  assert.ok(byLabel(empty, "点舞台加人"));
+  assert.equal(empty.nodes().some(n => n.props.accessibilityLabel?.startsWith("带入")), false);
+});
+
 /* ── 5. 吸附 ───────────────────────────────────────────── */
 
 test("拖动默认不吸附；吸附开关在舞台旁首屏可见", () => {
@@ -1406,6 +1571,44 @@ test("选中一个舞者后就近给出改名 / 改色 / 去掉", () => {
   assert.equal(byTestId(h, "formation-refit-bar"), undefined, "没人了就没有摆法可换");
 });
 
+for (const unknownId of [-1, 2]) {
+  test(`选中的两人含匿名位（${unknownId < 0 ? "负号" : "旧档正号"}）时不能交换，仍能移动、去掉和撤销`, () => {
+    const h = harness({ workspace: true, dancers: [
+      { id: 1, name: "1", x: 30, y: 50 }, { id: unknownId, name: "?", x: 70, y: 50, unidentified: true },
+    ] });
+    h.dispatch({ type: "RENAME_DANCER", payload: { dancerId: 1, name: "领舞" } }); h.render();
+    tap(h, 30, 50); tap(h, 70, 50); press(h, "位置");
+    assert.ok(texts(h).some(text => text.includes("还没编号")));
+    const swaps = ["交换这两人的位置", "交换位置（仅此队形）", "从此起对调编号"];
+    assert.deepEqual(swaps.filter(label => byLabel(h, label)), [], "不能提供无效却提示可撤销的交换操作");
+    press(h, "往右半格");
+    assert.ok(current(h).dancers[1].x > 70);
+    press(h, "撤销");
+    assert.equal(current(h).dancers[1].x, 70);
+    press(h, "去掉选中");
+    assert.equal(current(h).dancers.length, 0);
+    press(h, "撤销");
+    assert.deepEqual(current(h).dancers.map(d => [d.id, d.name]), [[1, "领舞"], [unknownId, "?"]]);
+  });
+}
+
+test("两人都有编号时，位置面板可以交换当前队形或从此起对调，各自一步撤销", () => {
+  const h = harness({ workspace: true, dancers: roster, before: ({ dispatch }) => {
+    dispatch({ type: "ADD_FORMATION", payload: formation("f2", "下一段", 10, roster) });
+  } });
+  const positions = () => h.state.choreography.formations.map(f => f.dancers.map(d => d.x));
+  const before = positions();
+  tap(h, 20, 40); tap(h, 50, 40); press(h, "位置");
+  press(h, "交换位置（仅此队形）");
+  assert.deepEqual(positions(), [[50, 20, 80], [20, 50, 80]]);
+  press(h, "撤销");
+  assert.deepEqual(positions(), before);
+  press(h, "从此起对调编号");
+  assert.deepEqual(positions(), [[50, 20, 80], [50, 20, 80]]);
+  press(h, "撤销");
+  assert.deepEqual(positions(), before);
+});
+
 /* ── 6b. 增减人后自动重排（.workflow/dec-delivery/20-design.md 第三节）──────────── */
 
 // 前 2 后 3：1–3 号在后排，4、5 号在前排。
@@ -1418,13 +1621,16 @@ const chosenOption = h => refitOptions(h).find(n => n.props.accessibilityState.s
 const spots = (h, index = 0) => h.state.choreography.formations[index].dancers.map(d => `${d.id}:${Math.round(d.x)},${Math.round(d.y)}`).join(" ");
 const pressId = (h, testID) => { const node = byTestId(h, testID); assert.ok(node, `Missing ${testID}`); node.props.onPress(); h.render(); };
 
-test("自动加一人：直接放进队形并重排，给出别的摆法，换摆法仍是一步撤销", () => {
+test("自动加一人：直接放进队形并保留原站位，给出别的摆法，换摆法仍是一步撤销", () => {
   const notices = [];
   const h = harness({ workspace: true, dancers: threeTwo(), onNotice: (text) => notices.push(text) });
   const before = spots(h);
   press(h, "舞者"); press(h, "自动加一人");
   const first = spots(h);
   assert.equal(h.state.choreography.formations[0].dancers.length, 6);
+  assert.ok(first.startsWith(before + " "));
+  assert.equal(notices.at(-1), "已加 6 号，其他人没动。");
+  assert.equal(refitOptions(h)[0].props.accessibilityLabel, "摆法：其他人不动");
   assert.deepEqual(h.state.choreography.formations[0].dancers.filter(d => d.y > 50).map(d => d.id).sort(), [4, 5, 6], "新人补进人少的那一排");
   assert.equal(h.state.formationEditHistoryPast.length, 1);
   assert.match(notices.at(-1), /已加 6 号/);
@@ -1453,10 +1659,20 @@ test("换摆法条：两行选项选中的样子一样，和没选中的不一�
   const rows = ["formation-refit-option-", "formation-refit-scope-"].map(prefix => h.nodes().filter(n => typeof n.type === "string" && String(n.props.testID ?? "").startsWith(prefix)));
   const looks = on => new Set(rows.flat().filter(n => n.props.accessibilityState.selected === on).map(look));
   assert.deepEqual(rows.map(row => row.filter(n => n.props.accessibilityState.checked).length), [1, 1], "每行正好选中一个");
+  for (const { props } of rows.flat()) {
+    assert.equal(props.accessibilityRole, "radio");
+    assert.equal(props["aria-checked"], props.accessibilityState.checked === true, props.testID);
+  }
   assert.deepEqual([looks(true).size, looks(false).size], [1, 1]);
   assert.notDeepEqual(looks(true), looks(false));
   const solid = h.nodes(byTestId(h, "formation-refit-bar")).filter(n => n.type === "Pressable" && look(n).startsWith(h.load("src/constants/theme.ts").STUDIO_COLORS.accentFill));
   assert.deepEqual(solid.map(n => n.props.accessibilityLabel), ["完成"]);
+  pressId(h, "formation-refit-scope-all");
+  for (const scope of ["this", "from-here", "all"]) {
+    const { props } = byTestId(h, "formation-refit-scope-" + scope);
+    assert.equal(props.accessibilityState.checked, scope === "all");
+    assert.equal(props["aria-checked"], scope === "all");
+  }
 });
 
 // 盲审第十轮图 25：加完人点「完成」，新来的还选着；再点一个人去掉，两个都没了，只写「已去掉 2 人」。
@@ -1670,12 +1886,10 @@ test("认不出标准队形的站位加人：还有别的队形时照出范围�
   assert.equal(Boolean(byTestId(alone, "formation-refit-bar")), !single, "只有这一个队形、又只有一种摆法：没什么可选，不出条");
 });
 
-// 盲测第 2 轮 3.1：「整支舞都加」把别的队形里原有的人重排了，提示只说「已给 N 个队形加上 X 号」；
-// 当前队形没人动，提示却说「已重新排匀」。
-test("加人的提示照实说：当前队形没人动不说排匀，别的队形里原来的人被挪了要说有几个", () => {
+test("加人的提示照实说：从自由站位选整支舞都加，其他方阵也保留原来的站位", () => {
   const notices = [];
   const scattered = () => [{ id: 1, name: "1", x: 12, y: 80 }, { id: 2, name: "2", x: 47, y: 21 }, { id: 3, name: "3", x: 88, y: 55 }, { id: 4, name: "4", x: 30, y: 44 }];
-  // 2×2 的方阵：加到 5 人排不成方阵，原来的四个人会被挪开。
+  // 2×2 的方阵加到 5 人，仍然可以保留原来的四个人。
   const square = () => [{ id: 1, name: "1", x: 40, y: 40 }, { id: 2, name: "2", x: 60, y: 40 }, { id: 3, name: "3", x: 40, y: 60 }, { id: 4, name: "4", x: 60, y: 60 }];
   const h = harness({ workspace: true, dancers: scattered(), onNotice: (text) => notices.push(text), before: (ctx) => {
     ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "After", 20, square()) });
@@ -1689,12 +1903,39 @@ test("加人的提示照实说：当前队形没人动不说排匀，别的队�
 
   pressId(h, "formation-refit-scope-all");
   assert.equal(where("f1"), before.f1);
-  assert.notEqual(where("f2"), before.f2, "方阵加到 5 人，原来的人被重排");
+  assert.equal(where("f2"), before.f2);
   assert.equal(where("f3"), before.f3, "另一个散开的队形里原来的人没动");
-  assert.equal(notices.at(-1), "已给 3 个队形加上 5 号，其中 1 个队形里原来的人也被挪了位置，可撤销。");
+  assert.equal(notices.at(-1), "已给 3 个队形加上 5 号，可撤销。");
 
   pressId(h, "formation-refit-scope-this");
   assert.equal(notices.at(-1), "已加 5 号，其他人没动。");
+});
+
+// 盲测第 2 轮 3.1：整支舞选了重排，提示要说清受影响的队形数。
+test("主动指定重排才移动同形状的原有舞者，改回默认、撤销重做仍只记一步", () => {
+  const notices = [];
+  const square = () => [[40, 40], [60, 40], [40, 60], [60, 60]].map(([x,y], i) => ({ id: i + 1, name: String(i + 1), x, y }));
+  const row = [20, 40, 60, 80].map((x,i) => ({ id: i + 1, name: String(i + 1), x, y: 50 }));
+  const h = harness({ workspace: true, dancers: square(), onNotice: t => notices.push(t), before: ctx => {
+    ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "After", 20, square()) });
+    ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "Last", 30, row) });
+  } });
+  const all = () => [0, 1, 2].map(i => spots(h, i));
+  const before = all();
+  press(h, "舞者"); press(h, "自动加一人"); pressId(h, "formation-refit-scope-all");
+  const kept = all();
+  assert.ok(kept.every((s,i) => s.startsWith(before[i] + " ")));
+  refitOptions(h)[1].props.onPress(); h.render();
+  const chosen = all();
+  assert.ok(!chosen[0].startsWith(before[0]) && !chosen[1].startsWith(before[1]));
+  assert.equal(chosen[2], kept[2]);
+  assert.equal(notices.at(-1), "已给 3 个队形加上 5 号，其中 2 个队形里原来的人也被挪了位置，可撤销。");
+  refitOptions(h)[0].props.onPress(); h.render();
+  assert.deepEqual(all(), kept);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" }); h.render();
+  assert.deepEqual(all(), before);
+  h.dispatch({ type: "REDO_FORMATION_EDIT" }); h.render();
+  assert.deepEqual(all(), kept);
 });
 
 // 主人 2026-12-25（盲审第五轮 3.4）：换队员时，新来的人直接站到走的人的位置，其他人不动。
@@ -1834,6 +2075,8 @@ test("换一种摆法：条上第一个是「原来的」，点了回到换之�
   assert.notEqual(spots(h), before);
   const restore = byTestId(h, "formation-refit-restore");
   assert.equal(restore.props.accessibilityLabel, "换回原来的摆法");
+  assert.equal(restore.props.accessibilityRole, "button");
+  assert.equal(restore.props["aria-checked"], undefined);
   assert.equal(h.nodes(byTestId(h, "formation-refit-bar")).map(n => String(n.props.testID ?? "")).filter(id => id === "formation-refit-restore" || id.startsWith("formation-refit-option-"))[0],
     "formation-refit-restore", "排在候选前面");
   pressId(h, "formation-refit-restore");

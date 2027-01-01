@@ -24,3 +24,37 @@ test("the detection cache keeps keypoints", () => {
   const back = decodeDetection("v", json, hist);
   assert.deepEqual(back?.frames[0].detections[0].keypoints, result.frames[0].detections[0].keypoints);
 });
+
+function scanWithGap() {
+  return normalizeVideoDetectionResponse({
+    frames: [{ t: 0, d: [base] }, { t: 0.083, d: [] }, { t: 0.24, d: [[...base, ...extras]] }],
+    imageSize: { width: 1280, height: 720 },
+  }, "coreml");
+}
+
+test("缓存时间须非负且严格递增，保留空帧和不等间隔的正常采样", () => {
+  const scan = scanWithGap();
+  const { json, hist } = encodeDetection("v", scan);
+  assert.deepEqual(decodeDetection("v", json, hist), scan);
+  for (const [index, time] of [[0, -0.1], [1, 0], [2, 0.04]]) {
+    const stored = JSON.parse(json);
+    stored.frames[index].t = time;
+    assert.equal(decodeDetection("v", JSON.stringify(stored), hist), null, `frame ${index} at ${time}s`);
+  }
+});
+
+test("颜色文件长度正确也不能接受非有限值，只检查当前缓存占用的字节", () => {
+  const scan = scanWithGap();
+  const dancer = scan.frames[2].detections[0];
+  dancer.hist = new Float32Array([0.25, 0.5, 0.25]);
+  dancer.valid = [true, true, true];
+  const { json, hist } = encodeDetection("v", scan);
+  const buffer = new Float32Array([NaN, ...hist, Infinity]);
+  const view = buffer.subarray(1, 1 + hist.length);
+  assert.deepEqual(decodeDetection("v", json, view), scan);
+  for (const [index, value] of [[0, NaN], [1, Infinity], [2, -Infinity]]) {
+    view.set(hist);
+    view[index] = value;
+    assert.equal(decodeDetection("v", json, view), null, `colour bin ${index} = ${value}`);
+  }
+});

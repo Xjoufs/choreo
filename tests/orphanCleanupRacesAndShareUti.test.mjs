@@ -117,6 +117,7 @@ function createHarness({ platform = "ios" } = {}) {
     react,
     "react/jsx-runtime": { jsx: (t, p) => ({ type: t, props: p ?? {} }), jsxs: (t, p) => ({ type: t, props: p ?? {} }), Fragment: "Fragment" },
     "@react-native-async-storage/async-storage": {
+      async getAllKeys() { return [...store.keys()]; },
       async getItem(key) { return store.has(key) ? store.get(key) : null; },
       async setItem(key, value) {
         const gate = writeGate;
@@ -126,6 +127,7 @@ function createHarness({ platform = "ios" } = {}) {
       },
       async removeItem(key) { store.delete(key); },
     },
+    "expo-modules-core": { requireNativeModule: () => ({ prepareVideoBackup: () => false }) },
     "react-native": {
       Platform: { OS: platform },
       Alert: { alert: (...args) => alerts.push(args) },

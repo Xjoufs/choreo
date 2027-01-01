@@ -4,7 +4,7 @@ import Foundation
 /// 临时调试记录（仅在请求带 `debug: true` 时启用；JS 侧由 EXPO_PUBLIC_CHOREO_DEBUG=1 打开）。
 ///
 /// 记录 Core ML 模型加载结果、最近一帧前向耗时、`var_1570` 前 5 行原始值与人数 / 分数范围，
-/// 供分析页顶部调试条读取（`getPoseDebugSnapshot`），并写入 Documents/debug-pose.json，
+/// 供分析页顶部调试条读取（`getPoseDebugSnapshot`），并写入 Library/Caches/debug-pose.json，
 /// 便于在没有设备控制台的 Windows 环境下通过系统分享导出。
 ///
 /// 写盘节奏：开始 / 模型加载结果 / 每 `frameWriteInterval` 帧 / 分析结束（成功或失败）各覆盖写一次；
@@ -209,7 +209,7 @@ final class PoseDebugRecorder {
   }
 
   private static func fileURL() -> URL? {
-    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
       .appendingPathComponent(fileName)
   }
 

@@ -64,6 +64,14 @@ export function hasWatchableVideo(videoUri: string | null | undefined): boolean 
   return Boolean(videoUri && !videoUri.startsWith("mock://"));
 }
 
+/** 同毫秒新建时可能撞号。「添加」和「存此刻」都要在派发前选好新号，随后页面才能选中那张新卡。 */
+export function availableFormationId(formations: readonly Formation[], preferred: string): string {
+  const taken = new Set(formations.map(formation => formation.formationId));
+  let formationId = preferred;
+  for (let n = 2; taken.has(formationId); n++) formationId = `${preferred}-${n}`;
+  return formationId;
+}
+
 export function planAddedFormation(input: {
   formations: readonly Formation[];
   videoUri?: string | null;
@@ -80,13 +88,20 @@ export function planAddedFormation(input: {
    * 没有视频的作品里，新队形也接在它后面：以前永远排到最后，想在两个队形之间补一个没有办法（盲审第八轮 4.1）。
    */
   copyFrom?: Formation;
+  /** 只在确实加到播放头这一刻时尝试实测。缺帧或位置没把握时照旧复制。 */
+  measure?: (time: number, source: Formation) => Formation | undefined;
   formationId: string;
 }): AddFormationPlan {
-  const { formations, formationId } = input;
+  const { formations } = input;
+  const formationId = availableFormationId(formations, input.formationId);
   const duration = Number.isFinite(input.videoDuration) && input.videoDuration! > 0 ? input.videoDuration! : null;
   const tenth = (value: number) => Math.round(value * 10) / 10;
   const build = (name: string, videoTime: number): { formation: Formation; copiedFrom?: Formation } => {
     const source = input.copyFrom ?? nearestInTime(formations, videoTime);
+    if (source && input.measure && hasWatchableVideo(input.videoUri) && videoTime === input.videoTime) {
+      const measured = input.measure(videoTime, source);
+      if (measured) return { formation: { ...measured, formationId, videoTime } };
+    }
     return {
       formation: {
         formationId, name, videoTime,

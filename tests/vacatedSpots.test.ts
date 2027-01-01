@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { refitAfterAdd, refitAfterRemove } from "../src/cv/formationRefit";
+import * as shapes from "../src/cv/formationShape";
 import { generateTemplate } from "../src/cv/formationTemplates";
 import { addOptions, FILL_GAP_KEY, refitWithVacancies, removeOptions } from "../src/cv/vacatedSpots";
 import { importProjectJSON } from "../src/services/projectStorage";
@@ -28,6 +29,118 @@ const applied = (formations: Formation[], patches: ReturnType<typeof refitWithVa
   });
 const newcomer = { id: 3, name: "小雨", color: "#aa3344" };
 
+test("新增保留方阵、手摆和贴边纵队，满排可另起一排，保存重开后原有位置和轨迹完整", () => {
+  const row = Array.from({ length: 14 }, (_, i) => ({ id: i + 1, name: String(i + 1), x: 8 + i * 6, y: 50 }));
+  const cards = [
+    formation("square", 1, dancersOf("grid-2x2", 4)),
+    formation("manual", 3, dancersOf("grid-3x2", 6).map((d, i) => i === 0 ? { ...d, x: d.x + 1.45 } : d)),
+    formation("edge", 5, row.map(d => ({ ...d, x: 99, y: d.x }))),
+    formation("row", 7, row),
+  ];
+  const before = JSON.stringify(cards);
+  const added = { id: 15, name: "新人", color: "#ff9966" };
+  const batch = refitWithVacancies(cards, "square", "all", { kind: "add", dancer: added });
+  assert.equal(batch.patches.length, cards.length);
+  const reopened = importProjectJSON(JSON.stringify({ version: "2.0", project: { title: "加人" }, formations: applied(cards, batch.patches) }))!.formations;
+  for (const [index, patch] of batch.patches.entries()) {
+    const card = cards[index];
+    const joined = patch.dancers[patch.dancers.length - 1];
+    assert.deepEqual(patch.option, addOptions(card, added)[0]);
+    assert.equal(patch.option.totalMove, 0);
+    assert.deepEqual(patch.dancers.slice(0, -1), card.dancers);
+    assert.notEqual(patch.dancers[0], card.dancers[0], "重排结果不能反向改写原卡和撤销历史");
+    assert.equal(joined.id, 15);
+    assert.equal(joined.color, added.color);
+    assert.ok(joined.x >= 8 && joined.x <= 92 && joined.y >= 8 && joined.y <= 92);
+    assert.ok(card.dancers.every(d => Math.hypot(joined.x - d.x, joined.y - d.y) >= 10));
+    assert.equal(spots(reopened[index].dancers), spots(patch.dancers));
+    assert.deepEqual(reopened[index].dancers.map(d => d.trackId), patch.dancers.map(d => d.trackId));
+  }
+  assert.equal(JSON.stringify(cards), before);
+});
+
+test("新增保留有间断的横排、纵队，优先填进中间，已满及编号在场仍跳过", () => {
+  const row = [30, 50, 90].map((x, i) => ({ id: i + 1, name: String(i + 1), x, y: 60 }));
+  const cards = [formation("row", 1, row), formation("column", 2, row.map(d => ({ ...d, x: 60, y: d.x }))),
+    formation("full", 3, dancersOf("row-15", 15)), formation("present", 4, [{ id: 16, name: "16", x: 44, y: 44 }])];
+  const batch = refitWithVacancies(cards, "row", "all", { kind: "add", dancer: { id: 16, name: "16" } });
+  assert.equal(batch.skippedFull, 1);
+  assert.deepEqual(batch.patches.map(p => p.formationId), ["row", "column"]);
+  assert.deepEqual(batch.patches.map(({ dancers }) => {
+    const last = dancers[dancers.length - 1];
+    return [last.x, last.y];
+  }), [[70, 60], [60, 70]]);
+});
+
+test("新增保留跨卡匿名借号位置，匿名腾号，显式新增才带新号", () => {
+  const current = formation("a", 1, dancersOf("v-6", 6));
+  const other = formation("b", 3, current.dancers.map((d, i) => i === 2 ? { ...d, id: 7, unidentified: true } : d));
+  const result = refitWithVacancies([current, other], "a", "all", { kind: "add", dancer: { id: 7, name: "新人" } });
+  const after = result.patches[1].dancers;
+  assert.equal(after.length, 7);
+  assert.ok(after[2].id < 0 && after[2].unidentified);
+  assert.deepEqual(after.slice(0, 6).map(({x, y}) => [x, y]), other.dancers.map(({x, y}) => [x, y]));
+  assert.deepEqual(after.filter(d => d.id === 7).map(d => d.name), ["新人"]);
+});
+
+test("同一张卡试删不同的人、列出加人选项和应用时只认一次原站位", t => {
+  const card = formation("a", 4, dancersOf("grid-3x2", 6));
+  const dancers = card.dancers;
+  const fit = t.mock.method(shapes, "regularizeFormation");
+  for (const dancer of dancers) {
+    const options = refitAfterRemove(dancers, [dancer.id]);
+    assert.ok(options.length >= 2 && options.every(o => !o.dancers.some(d => d.id === dancer.id)));
+  }
+  const change = { kind: "add" as const, dancer: { id: 7, name: "新人" } };
+  const menu = addOptions(card, change.dancer);
+  const applied = refitWithVacancies([card], "a", "this", change, menu[0].key);
+  assert.deepEqual(applied.patches[0].option, menu[0]);
+  assert.equal(fit.mock.callCount(), 1);
+});
+
+test("同一数组原地改坐标、编号、顺序、跟踪状态或人数会重认，换数组也不复用", t => {
+  const dancers = dancersOf("grid-3x2", 6);
+  const fit = t.mock.method(shapes, "regularizeFormation");
+  const check = (count: number) => {
+    assert.ok(refitAfterRemove(dancers, [6]).length > 0);
+    assert.ok(refitAfterRemove(dancers, [6]).length > 0);
+    assert.equal(fit.mock.callCount(), count);
+  };
+  check(1);
+  dancers[0].x += 0.000001;
+  check(2);
+  dancers[1].y += 1;
+  check(3);
+  dancers[0].id = 10;
+  check(4);
+  dancers.reverse();
+  check(5);
+  dancers[1].trackingState = "lost";
+  check(6);
+  dancers.pop();
+  check(7);
+  refitAfterRemove(dancers.map(d => ({ ...d })), [6]);
+  assert.equal(fit.mock.callCount(), 8);
+  check(9);
+});
+
+test("只复用形状，候选用当下的姓名、颜色和轨迹，前次结果不影响下次", t => {
+  const dancers = dancersOf("v-6", 6);
+  const fit = t.mock.method(shapes, "regularizeFormation");
+  const run = () => refitAfterRemove(dancers, [6]);
+  const old = run();
+  old[0].dancers[0].x = -200;
+  Object.assign(dancers[0], { name: "新名字", color: "#aecc11", trackId: "replacement" });
+  const fresh = run();
+  for (const option of fresh) {
+    const first = option.dancers.find(d => d.id === 1)!;
+    assert.deepEqual([first.name, first.color, first.trackId], ["新名字", "#aecc11", "replacement"]);
+    assert.ok(option.dancers.every(d => d.x >= 0));
+  }
+  assert.equal(fit.mock.callCount(), 1);
+  assert.deepEqual(fresh, refitAfterRemove(dancers.map(d => ({ ...d })), [6]));
+});
+
 function dance(): Formation[] {
   return [formation("a", 4, dancersOf("grid-3x2", 6)), formation("b", 14, dancersOf("v-6", 6)), formation("c", 24, dancersOf("row-6", 6))];
 }
@@ -35,6 +148,43 @@ function dance(): Formation[] {
 /** 去掉以后点了「重新排匀」（候选里的第二个）。 */
 const evened = (start: Formation[], formationId: string, ids: number[]) => refitWithVacancies(start, formationId, "all", { kind: "remove", ids },
   removeOptions(start.find((item) => item.formationId === formationId)!.dancers, ids)[1].key);
+
+for (const change of [{ kind: "remove", ids: [6] }, { kind: "add", dancer: { id: 7, name: "小雨" } }] as const) {
+  test(`整支舞指定摆法（${change.kind}）：同形状跟选、异形状默认，每张卡只认一次形状`, (t) => {
+    const here = formation("here", 8, dancersOf("v-6", 6));
+    const earlier = formation("earlier", 1, here.dancers.map(d => ({ ...d, x: 10 + d.x * 0.8, name: "前" + d.name })));
+    const other = formation("other", 14, dancersOf("row-6", 6));
+    const options = (card: Formation) => change.kind === "add"
+      ? refitAfterAdd(card.dancers, change.dancer) : refitAfterRemove(card.dancers, change.ids);
+    const chosen = options(here)[1];
+    assert.notEqual(chosen.key, "keep-gap");
+    const fallback = change.kind === "add" ? addOptions(other, change.dancer)[0] : options(other)[0];
+    if (change.kind === "add") assert.deepEqual(fallback.dancers.slice(0, -1), other.dancers);
+    const expected = [options(earlier).find(o => o.key === chosen.key), chosen, fallback];
+    assert.ok(expected[0]);
+    assert.notEqual(expected[2]!.key, chosen.key);
+
+    const fit = t.mock.method(shapes, "regularizeFormation");
+    const batch = refitWithVacancies([here, other, earlier], "here", "all", change, chosen.key);
+    assert.deepEqual(batch.patches.map(p => p.option), expected);
+    assert.equal(fit.mock.callCount(), 3);
+  });
+}
+
+test("整支舞留空位时不再给每个队形拟合模板，站位与完整候选一致", (t) => {
+  const cards = dance();
+  const ids = [3, 3, 99];
+  const expected = cards.map(card => refitAfterRemove(card.dancers, ids).find(item => item.key === "keep-gap")!);
+  const even = removeOptions(cards[0].dancers, ids)[1].key;
+  const fit = t.mock.method(shapes, "regularizeFormation");
+  const change = { kind: "remove" as const, ids };
+  const batch = refitWithVacancies(cards, "a", "all", change);
+  assert.deepEqual(batch.patches.map(patch => patch.option), expected);
+  assert.equal(fit.mock.callCount(), 0);
+  const closed = refitWithVacancies(cards, "a", "all", change, even);
+  assert.ok(fit.mock.callCount() > 0);
+  assert.notEqual(closed.patches[0].option.key, "keep-gap");
+});
 
 test("去掉一个人，其他人默认都不动：手摆过的队形、别的队形都一样；「重新排匀」是第二个候选", () => {
   // 2 号被用户拖到了最右边。
@@ -87,17 +237,18 @@ test("去掉时留着空位：新来的人站到空位上，一个人都不用�
   assert.ok(added.patches.every((patch) => patch.option.key === FILL_GAP_KEY), "没指定摆法时默认就是顶上空位");
 });
 
-test("去掉之后有人被手动挪过：这个队形不再顶上空位，照常按摆法加人；没动过的队形照样顶上", () => {
+test("去掉之后有人被手动挪过：这个队形不再顶上空位，保留手摆；没动过的队形照样顶上", () => {
   const start = dance();
   const without = applied(start, refitWithVacancies(start, "a", "all", { kind: "remove", ids: [3] }).patches);
   const moved = without.map((item) => item.formationId === "b"
     ? { ...item, dancers: item.dancers.map((d) => d.id === 1 ? { ...d, x: d.x + 9 } : d) } : item);
   assert.equal(addOptions(moved[1], newcomer).some((option) => option.key === FILL_GAP_KEY), false);
-  assert.deepEqual(addOptions(moved[1], newcomer).map((option) => option.key), refitAfterAdd(moved[1].dancers, newcomer).map((option) => option.key));
+  assert.deepEqual(addOptions(moved[1], newcomer).map(option => spots(option.dancers)), refitAfterAdd(moved[1].dancers, newcomer).map(option => spots(option.dancers)), "原来的自由摆法也不动别人，不重复列");
   const after = applied(moved, refitWithVacancies(moved, "a", "all", { kind: "add", dancer: newcomer }, FILL_GAP_KEY).patches);
   assert.equal(spots(after[0].dancers), spots(start[0].dancers));
   assert.equal(spots(after[2].dancers), spots(start[2].dancers));
   assert.equal(after[1].dancers.length, 6);
+  assert.deepEqual(after[1].dancers.slice(0, -1), moved[1].dancers, "原来的手摆逐人保留");
   assert.equal(after[1].dancers.find((d) => d.id === 3)!.trackId, undefined, "照常加的人没有视频里的对应");
   assert.equal(after[1].vacated, undefined);
 });
@@ -136,9 +287,66 @@ test("先后去掉两个人，再一个个加回来：各回各的位置；编�
   assert.equal(placed.trackId, undefined);
 });
 
-test("没去掉过人的队形、去掉后又换过摆法的队形：加人和以前一样", () => {
+test("新编号占了第一个空位，重开后还可以顶另一个，不能把刚摆好的人重新排走", () => {
   const start = dance();
-  assert.deepEqual(addOptions(start[0], { id: 7, name: "7 号" }).map((option) => option.key), refitAfterAdd(start[0].dancers, { id: 7, name: "7 号" }).map((option) => option.key));
+  const four = applied(start, refitWithVacancies(start, "a", "all", { kind: "remove", ids: [3, 5] }).patches);
+  const five = applied(four, refitWithVacancies(four, "a", "all", { kind: "add", dancer: { id: 7, name: "新人" } }).patches);
+  const read = importProjectJSON(JSON.stringify({ version: "2.0", project: { title: "补位" }, formations: five }))!.formations;
+  const second = refitWithVacancies(read, "a", "all", { kind: "add", dancer: { id: 3, name: "补位" } });
+  assert.equal(second.patches.length, 3);
+  for (const [index, patch] of second.patches.entries()) {
+    assert.equal(patch.option.key, FILL_GAP_KEY);
+    assert.equal(patch.option.totalMove, 0);
+    assert.equal(patch.vacated, undefined);
+    const before = start[index].dancers;
+    assert.equal(spots(patch.dancers), spots(before.map(d => ({ ...d, id: d.id === 3 ? 7 : d.id === 5 ? 3 : d.id }))));
+    assert.equal(patch.dancers.find(d => d.id === 7)?.trackId, undefined);
+    assert.equal(patch.dancers.find(d => d.id === 3)?.trackId, undefined);
+    assert.deepEqual(read[index].vacated?.before.map(d => d.id), [1, 2, 7, 4, 5, 6]);
+    assert.deepEqual(four[index].vacated?.before.map(d => d.id), [1, 2, 3, 4, 5, 6]);
+  }
+});
+
+test("空位记录坐标越界或编号重复时不套用，原队形仍能完整打开", () => {
+  const start = dance();
+  const card = applied(start, refitWithVacancies(start, "a", "this", { kind: "remove", ids: [3] }).patches)[0];
+  const { before, after } = card.vacated!;
+  for (const bad of [
+    { before: before.map(d => d.id === 3 ? { ...d, x: 300 } : d), after },
+    { before: [...before, { ...before[0], x: 87 }], after },
+    { before, after: [after[0], ...after] },
+    { before, after: after.map(d => ({ ...d, y: -1 })) },
+  ]) {
+    const broken = { ...card, vacated: bad };
+    const read = importProjectJSON(JSON.stringify({ version: "2.0", project: { title: "损坏" }, formations: [broken] }))!.formations[0];
+    assert.equal(spots(read.dancers), spots(card.dancers));
+    assert.equal(read.vacated, undefined);
+    assert.ok(addOptions(broken, newcomer).every(option => option.key !== FILL_GAP_KEY));
+  }
+});
+
+test("直接顶空位的队形不再计算重排，其他卡和候选菜单照常，坏坐标不强行补人", (t) => {
+  const cards = dance();
+  const four = applied(cards, refitWithVacancies(cards, "a", "all", { kind: "remove", ids: [3, 5] }).patches);
+  const fit = t.mock.method(shapes, "regularizeFormation");
+  const change = { kind: "add" as const, dancer: newcomer };
+  const fills = refitWithVacancies(four, "a", "all", change);
+  assert.deepEqual(fills.patches.map(p => p.option.key), Array(3).fill(FILL_GAP_KEY));
+  assert.equal(fit.mock.callCount(), 0);
+  assert.ok(addOptions(four[0], newcomer).length > 1);
+  assert.ok(fit.mock.callCount() > 0);
+  const invalid = { ...four[2], dancers: four[2].dancers.map(d => ({ ...d, x: Number.NaN })) };
+  const mixed = refitWithVacancies([four[0], { ...four[1], vacated: undefined }, invalid], "a", "all", change);
+  assert.deepEqual(mixed.patches.map(p => p.formationId), ["a", "b"]);
+  assert.equal(mixed.patches[0].option.key, FILL_GAP_KEY);
+  assert.notEqual(mixed.patches[1].option.key, FILL_GAP_KEY);
+});
+
+test("没去掉过人的队形、去掉后又换过摆法的队形：默认保留站位，原来的重排摆法仍可选", () => {
+  const start = dance();
+  const options = addOptions(start[0], { id: 7, name: "7 号" });
+  assert.deepEqual(options[0].dancers.slice(0, -1), start[0].dancers);
+  assert.deepEqual(options.slice(1), refitAfterAdd(start[0].dancers, { id: 7, name: "7 号" }));
   const plain = refitWithVacancies(start, "a", "all", { kind: "add", dancer: { id: 7, name: "7 号" } });
   assert.ok(plain.patches.every((patch) => patch.vacated === undefined && patch.option.key !== FILL_GAP_KEY));
   // 记录读坏了（缺字段、坐标不是数）：当没有。

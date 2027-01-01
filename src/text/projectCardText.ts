@@ -24,6 +24,7 @@ interface ProjectSummary {
     naming?: { rounds: number; people: number };
     duration?: number;
     recognized?: boolean;
+    replacedCount?: number;
     pending?: { formations: number; transitionsAlone: number };
   };
 }
@@ -47,15 +48,19 @@ export function pendingInProject({ summary }: ProjectSummary): string | null {
 
 export function projectStatus(project: ProjectSummary): string {
   if (project.summary.unreadable) return tx("无法读取项目");
-  const { naming } = project.summary;
-  if (isUnfinishedProject(project)) return naming ? tx("点名点完了 {0} 次，点开接着点", naming.rounds) : tx("识别没做完，点开接着做");
+  const { naming, replacedCount } = project.summary;
+  if (isUnfinishedProject(project)) {
+    const resume = naming ? tx("点名点完了 {0} 次，点开接着点", naming.rounds) : tx("识别没做完，点开接着做");
+    return replacedCount ? tx("{0}\n可换回 {1} 个队形", resume, replacedCount) : resume;
+  }
   if (project.summary.hasFormations) {
     const now = pendingInProject(project) ?? tx("可继续编辑");
     // 已经有队形、又重新识别到一半：点开先到编排谱，「更多」里写着「接着点名」。
     if (naming) return tx("{0} · 重新识别没做完", now);
     return project.summary.hasPreview ? tx("{0} · 有新识别结果", now) : now;
   }
-  return project.summary.hasPreview ? tx("有新识别结果") : tx("尚未创建队形");
+  if (project.summary.hasPreview) return tx("有新识别结果");
+  return replacedCount ? tx("可换回之前的 {0} 个队形", replacedCount) : tx("尚未创建队形");
 }
 
 /** 只在有话要说时才有：「可继续编辑」每张卡都一样，列表里把那一行让给修改时间。 */
@@ -70,7 +75,7 @@ function peopleIn(project: ProjectSummary): number {
 
 /** 一个人都没有，也没有视频和识别结果：点开「手工创建」又退出来的那种。读不出来的不算，不知道里面有什么。 */
 function isEmptyProject(project: ProjectSummary): boolean {
-  return !project.summary.unreadable && !project.hasVideo && !wasRecognized(project) && peopleIn(project) === 0;
+  return !project.summary.unreadable && !project.summary.replacedCount && !project.hasVideo && !wasRecognized(project) && peopleIn(project) === 0;
 }
 
 /** 有没有识别结果会跟着一起删掉。旧存档没记这一项：队形是识别出来的、或有还没看的新结果，就是有。 */
@@ -176,12 +181,13 @@ export function deleteProjectQuestion(project: ProjectSummary, now: Date): { tit
     : !unfinished ? []
     : [summary.naming ? tx("识别没做完，点名点完了 {0} 次", summary.naming.rounds) : tx("识别没做完")];
   const formations = project.formationCount ?? 0;
+  const previous = summary.replacedCount ? tx("之前换下的 {0} 个队形也会删除。", summary.replacedCount) : "";
   const lost = unfinished ? tx("做到一半的识别会一起删掉，删除后找不回来。")
     : wasRecognized(project) ? tx("队形和识别结果会一起删掉，删除后找不回来。", formations)
     : formations > 0 && !isEmptyProject(project) ? tx("里面的队形会一起删掉，删除后找不回来。", formations)
     : tx("删除后找不回来。");
   return {
     title: tx("删除“{0}”？", displayProjectTitle(project.title)),
-    detail: `${tx("{0}。", [...what, describe(project, now, false)].join(tx("，")))}\n${lost}${project.hasVideo ? tx("相册里的原视频不受影响。") : ""}`,
+    detail: `${tx("{0}。", [...what, describe(project, now, false)].join(tx("，")))}\n${previous}${lost}${project.hasVideo ? tx("相册里的原视频不受影响。") : ""}`,
   };
 }

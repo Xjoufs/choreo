@@ -255,7 +255,12 @@ export function summarizeDancerMove(
 ): DancerMove {
   const nextLayout = analyzeFormationLayout(next);
   const nextEntry = nextLayout.byId.get(id);
-  if (!nextEntry && next.some(d => d.unidentified)) return { kind: "unconfirmed" };
+  // 失跟时保留上次位置，既不能证明此刻在场，也不能作为下一张下场的依据。
+  // 两张卡都有此人时，描述编排谱里的站位变化，和整队说明一致。
+  if ((nextEntry?.dancer.trackingState === "lost" && !prev?.some(d => !d.unidentified && d.id === id)) ||
+      (!nextEntry && (next.some(d => d.unidentified) || prev?.some(d => d.id === id && d.trackingState === "lost")))) {
+    return { kind: "unconfirmed" };
+  }
   if (!nextEntry) return prev?.some(d => !d.unidentified && d.id === id)
     ? { kind: "exit" } : { kind: appearedBefore ? "gone" : "absent" };
 
@@ -300,10 +305,13 @@ export function summarizeCastChange(
   next: ReadonlyArray<FormationDancer>,
 ): CastChange {
   if (prev === null) return { entered: [], exited: [] };
-  const before = new Set(prev.filter(d => !d.unidentified).map(d => d.id));
-  const after = new Set(next.filter(d => !d.unidentified).map(d => d.id));
-  return {
-    entered: prev.some(d => d.unidentified) ? [] : [...after].filter((id) => !before.has(id)).sort((a, b) => a - b),
-    exited: next.some(d => d.unidentified) ? [] : [...before].filter((id) => !after.has(id)).sort((a, b) => a - b),
+  // 有匿名位的一侧不能证明人不在，失跟旧位不能证明人刚来或刚走。
+  // 旧位的编号仍保留在名单中，恢复跟踪也不会误报一次上场。
+  const changed = (present: readonly FormationDancer[], absent: readonly FormationDancer[]) => {
+    if (absent.some(d => d.unidentified)) return [];
+    const other = new Set(absent.map(d => d.id));
+    const ids = present.filter(d => !d.unidentified && d.trackingState !== "lost" && !other.has(d.id)).map(d => d.id);
+    return [...new Set(ids)].sort((a, b) => a - b);
   };
+  return { entered: changed(next, prev), exited: changed(prev, next) };
 }

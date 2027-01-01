@@ -14,6 +14,11 @@ function walkEnds(from: { name: string; index: number }, to: { name: string; ind
 
 /** 舞台上方那一行字：站定时是队形名和起止时间；换位、空档、开场前、结束后各有各的说法。 */
 export function describeMoment(moment: StageMoment): string {
+  if (moment.ending) return tx("片尾未检测到舞者");
+  if (moment.opening === "estimate") return tx("开场位置根据下一帧估计");
+  if (moment.opening === "unknown") return tx("开场暂时看不清站位");
+  if (moment.opening === "observed") return moment.dancers.some(d => d.unidentified)
+    ? tx("开场问号表示未认出的舞者") : tx("开场只显示看清编号的人");
   if (moment.phase === "before" && moment.next) return tx("还没到第一个队形（{0} 开始）", formatTime(moment.next.start));
   if (moment.phase === "empty" || !moment.block) return tx("还没有队形");
   if (moment.phase === "move" && moment.next) {
@@ -33,6 +38,11 @@ export function describeMoment(moment: StageMoment): string {
  *（盲审第十轮 3.9：以前不说改哪个，打开的是走出来的那个，视频还退回去 5 秒）。text 写在按钮上，label 给读屏念全名。
  */
 export function describeEditHere(moment: StageMoment): { text: string; label: string } {
+  const edge = moment.opening ? moment.next : moment.ending ? moment.block : null;
+  if (edge) {
+    const text = tx("改{0}", formationShortName("", edge.index));
+    return { text, label: text };
+  }
   if (moment.phase !== "move" || !moment.block || !moment.next) return { text: tx("改这个队形"), label: tx("改这个队形") };
   const { name, index } = moment.next;
   const [, to] = walkEnds(moment.block, moment.next);

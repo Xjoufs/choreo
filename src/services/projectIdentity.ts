@@ -1,7 +1,8 @@
 /** 新项目的编号、创建时间和默认标题（新建、恢复、示例另存副本都从这里取）。 */
 export const DEFAULT_PROJECT_TITLE = "未命名编舞";
-/** 没起过名的作品：第一支叫「未命名编舞」，之后的带号「未命名编舞 2」（见 nextProjectTitle）。displayNames.displayProjectTitle 认同一个样子。 */
-const DEFAULT_TITLE_PATTERN = new RegExp(`^${DEFAULT_PROJECT_TITLE}(?: ([1-9]\\d*))?$`);
+/** 旧稿保留原名和原有的英文显示（displayProjectTitle）。 */
+const LEGACY_TITLE_PATTERN = new RegExp(`^${DEFAULT_PROJECT_TITLE}(?: ([1-9]\\d*))?$`);
+const DATED_TITLE_PATTERN = /^(\d{4}-\d{2}-\d{2}) ([1-9]\d*)$/;
 export const DEMO_PROJECT_TITLE = "群舞队形练习";
 export const DEMO_COPY_TITLE = "群舞队形练习（副本）";
 
@@ -14,17 +15,23 @@ export function createLocalProjectIdentity() {
 
 /** 这个名字是不是自动起的（带号的也算）：用户自己起过名字的才算「改过名」。 */
 export function isDefaultProjectTitle(title: string): boolean {
-  return DEFAULT_TITLE_PATTERN.test(title);
+  if (LEGACY_TITLE_PATTERN.test(title)) return true;
+  const match = DATED_TITLE_PATTERN.exec(title);
+  if (!match || !Number.isSafeInteger(Number(match[2]))) return false;
+  // 不把用户自己写的无效日期当作没起名，避免空白作品被跳过保存。
+  const date = new Date(match[1] + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === match[1];
 }
 
-/**
- * 新建的作品叫什么。已经存着的里面有「未命名编舞」就接着往后数：以前每支都叫一样的名字，首页和删除时分不清
- * （盲审第九轮 1.19 / 3.27 / 4.51）。取最大的号加一，不补中间删掉的号：刚删掉的 2 又冒出来一支 2，像是没删掉。
- */
-export function nextProjectTitle(savedTitles: readonly string[]): string {
-  const numbers = savedTitles.flatMap((title) => {
-    const auto = DEFAULT_TITLE_PATTERN.exec(title);
-    return auto ? [Number(auto[1] ?? 1)] : [];
-  });
-  return numbers.length === 0 ? DEFAULT_PROJECT_TITLE : `${DEFAULT_PROJECT_TITLE} ${Math.max(...numbers) + 1}`;
+/** 用本地日历日期，不含视频文件名。沿用当天最大序号往后排，不补中间删掉的号。 */
+export function nextProjectTitle(savedTitles: readonly string[], now = new Date()): string {
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+  let next = 1;
+  for (const title of savedTitles) {
+    const match = DATED_TITLE_PATTERN.exec(title);
+    if (match?.[1] !== date) continue;
+    const following = Number(match[2]) + 1;
+    if (Number.isSafeInteger(following)) next = Math.max(next, following);
+  }
+  return `${date} ${next}`;
 }

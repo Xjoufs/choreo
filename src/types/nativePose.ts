@@ -2,6 +2,7 @@ import type {
   Formation,
   FormationDancer,
   FormationReviewReason,
+  FormationShape,
 } from "./formation";
 
 /** coreml 是正式引擎（打包的 pose-960 模型）；vision-2d 是后备（系统自带的 Apple Vision）。 */
@@ -12,6 +13,9 @@ export type NativePoseTrackingState =
   | "tracked"
   | "reacquired"
   | "lost";
+
+/** 框的来源（D10x）："own" = 本帧直接绑定的实框；"borrowed" = 组帧时从邻帧借来的框。缺失或非法按来源不明处理。 */
+export type NativePoseBoxSource = "own" | "borrowed";
 
 export interface NativePosePoint {
   x: number;
@@ -41,6 +45,8 @@ export interface NativePosePerson {
   footPoint: NativePosePoint;
   bbox: NativePoseBBox;
   needsReview: boolean;
+  /** 框的来源（D10x）：只有 "own" 能当实名证据；"borrowed"、缺失或非法一律不算实名证据。 */
+  boxSource?: NativePoseBoxSource;
 }
 
 export interface NativePoseFrameDetection {
@@ -117,7 +123,34 @@ export interface NativePoseAnalysisResponse {
   frames: NativePoseFrameDetection[];
 }
 
-export type AutoFormationHoldSource = "core" | "loose" | "stack";
+export type AutoFormationHoldSource = "core" | "loose" | "stack" | "motion" | "pose" | "shape";
+
+/**
+ * 形状队形标记（cv/shapeHolds，D10o）：卡与卡之间的空档里，按舞者之间的相对站位看出「这里可能有一个队形」（整体可在移动）。
+ * 默认不出卡，只在时间轴上标出；用户点选并确认后才升成正式队形卡（holdSource "shape"）。
+ * 标记不存盘：每次从逐帧结果、现有站定段和删段现算（见 detectShapeHints），默认态的卡、段、过渡、存档一字不变。
+ */
+export interface ShapeFormationHint {
+  /** shape-hint-<代表时刻毫秒> */
+  hintId: string;
+  startTime: number;
+  endTime: number;
+  representativeTime: number;
+  /** 形状名（如「前 3 后 2」），行内条与新卡名字用。 */
+  label: string;
+  shape: FormationShape;
+  shapeRows?: number[];
+  templateId?: string;
+  /** 0–1：段内实框确证的覆盖率与检测分，供时间轴截断排序。 */
+  confidence: number;
+  source: "shape";
+  sourceFrameTimestamps: number[];
+  positionFrameTimestamps: number[];
+  /** 舞台坐标：代表帧有当帧实框、整段确证率 ≥ 一半的人用号，其余（借框、弱号、松接）一律匿名占位。 */
+  dancers: FormationDancer[];
+  /** 没认准、卡上没标号的编号（1..expectedPeople 升序）。 */
+  missingDancerIds?: number[];
+}
 
 export interface AutoFormationSegment {
   segmentId: string;
@@ -136,7 +169,8 @@ export interface AutoFormationSegment {
   linkedFormationId: string;
   /** 一路纵队：镜头里的人前后叠在一起，被挡住的人的前后次序是猜的。 */
   stacked?: boolean;
-  /** 站定段来源：core（站定核心）/ loose（原地律动宽松段）/ stack（一路纵队）。 */
+  /** core 站定核心，loose 原地律动，stack 纵队，motion 全员停顿，pose 记录多人同步造型的实测区间，个人仍可移动；
+   *  shape 用户点选形状队形标记（cv/shapeHolds，D10o）升成的卡，起止与代表时刻是标记的实测区间，整体可在移动。 */
   holdSource?: AutoFormationHoldSource;
   /** 待确认的具体原因（遮挡 / 蹲伏弯腰等），用户确认后清空。 */
   reviewReasons?: FormationReviewReason[];
@@ -192,6 +226,12 @@ export interface IdentityRunMeta {
   tracking?: "auto" | "tracker" | "conservative";
   /** 点名时刻（秒）与每个时刻有效的点击数。 */
   anchorTimes: number[];
+  /** 上次识别输出的走位线索，编号已包含 numberingBasis.clicks 次全局改号。det 按原检测顺序，仅供过渡估位。 */
+  routeEvidence?: Array<{ time: number; det: number; dancer: number }>;
+  /** 排除法错号由点名外观库复核的实框。旧档无此记录时不把 0.8 当独立证据。 */
+  reviewedExclusions?: Array<{ time: number; det: number; dancer: number }>;
+  /** 识别时的逐帧号、保存的点名各自已包含前几次全段改号。仅用来还原原始证据，不存待核猜号。 */
+  numberingBasis?: { labels: number; clicks: number };
   referenceTime?: number;
   mirrorExclusion?: import("../types").MirrorExclusion | null;
   usableClicks: number[];
@@ -226,6 +266,13 @@ export interface IdentityRunMeta {
 export interface AutoFormationAnalysisRun {
   /** 只在 3 次点名的离线身份阶段产出的结果上存在。 */
   identity?: IdentityRunMeta;
+  /**
+   * D11a（R2）：原始数据里出现过 person.boxSource 字段（不论值是否合法）。读档规范化记下，存档、分享照写；
+   * 有它就按新档口径，清洗掉非法来源也不会退回旧档。
+   */
+  boxSourceRecorded?: true;
+  /** 无 identity 的旧分析删掉队形时记下的已删时段（D10x，1-S1）；有 identity 时仍记在 identity.removedSpans。 */
+  removedSpans?: Array<{ start: number; end: number }>;
   targetPoints?: NativePosePoint[];
   targetCoverage?: {
     usableFrameCount: number; totalFrameCount: number; firstRejectedTime?: number;

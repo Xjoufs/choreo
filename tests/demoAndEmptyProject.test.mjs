@@ -238,6 +238,127 @@ test("a just-picked video survives leaving before any scan, without pretending d
   h.unmount();
 });
 
+test("只剩换下来的队形时，默认标题作品退出会保存，重开仍能换回", async () => {
+  const h = createHarness();
+  const storage = h.load("src/services/projectStorage.ts");
+  const { useProjectFileActions } = h.load("src/hooks/useProjectFileActions.ts");
+  const { projectFileToRestoreData } = h.load("src/services/projectRestore.ts");
+  const { hasProjectContent } = h.load("src/state/projectDraft.ts");
+  const card = { formationId: "old", name: "旧开场", videoTime: 2, dancers: [{ id: 1, name: "主舞", x: 15, y: 45 }] };
+  const file = storage.importProjectJSON(JSON.stringify({
+    version: "0.1.0", project: { title: "未命名编舞" }, formations: [],
+    replacedWork: { formations: [card], formationTransitions: [], autoAnalysis: null },
+  }), "external");
+  const restore = (work, projectId) => projectFileToRestoreData(work, { videoInfo: null, videoStatus: "none", projectId }).choreography;
+  const incoming = restore(file);
+  assert.equal(hasProjectContent({ ...incoming, replacedWork: { ...incoming.replacedWork, formations: [] } }), false);
+  h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: incoming });
+  assert.equal(await h.render(useProjectFileActions).confirmProjectChange(), true);
+  const list = await storage.getProjectList();
+  assert.equal(list.length, 1, "离开时必须保留唯一能找回的队形");
+  assert.equal(hasProjectContent(incoming), true);
+  const saved = await storage.loadProject(list[0].id);
+  assert.deepEqual(saved.formations, []);
+  h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: restore(saved, list[0].id) });
+  assert.equal("replacedWork" in JSON.parse(storage.exportProjectJSON(h.state, { currentTime: 0, playbackSpeed: 1 })), false);
+  h.dispatch({ type: "SWAP_REPLACED_WORK" });
+  assert.deepEqual(h.state.choreography.formations[0].dancers, card.dancers);
+  assert.equal(h.state.choreography.formations[0].name, "旧开场");
+  h.unmount();
+});
+
+function withEarlierWork(h) {
+  return {
+    ...h.state, projectId: "has-earlier-work",
+    replacedWork: {
+      formations: [{ formationId: "old", name: "旧开场", videoTime: 2, dancers: [{ id: 1, name: "主舞", x: 15, y: 45 }] }],
+      formationTransitions: [], autoAnalysis: null,
+    },
+  };
+}
+
+test("换下来的队形不是空作品，首页和删除前都能看见，换回后不承诺能换回空稿", async () => {
+  const h = createHarness();
+  const storage = h.load("src/services/projectStorage.ts");
+  const { projectStatus, deleteProjectQuestion, openProjectLabel } = h.load("src/text/projectCardText.ts");
+  const work = withEarlierWork(h);
+  await storage.saveProject(work, { currentTime: 0, playbackSpeed: 1 });
+  const [row] = await storage.getProjectList();
+  assert.equal(row.formationCount, 0, "不能把换下来的算成当前队形");
+  assert.equal(projectStatus(row), "可换回之前的 1 个队形");
+  assert.match(openProjectLabel(row, new Date()), /可换回之前的 1 个队形/);
+  const warning = deleteProjectQuestion(row, new Date()).detail;
+  assert.doesNotMatch(warning, /空作品/);
+  assert.match(warning, /换下的 1 个队形/);
+  const { bringBackReplacedWork } = h.load("src/hooks/replacedWork.ts");
+  h.state = work;
+  bringBackReplacedWork(work, (action) => h.dispatch(action));
+  assert.equal(h.state.choreography.formations[0].name, "旧开场");
+  assert.match(h.alerts[0][0], /已换回之前的 1 个队形/);
+  assert.doesNotMatch(h.alerts[0].join(" "), /0 个队形|再换回去/);
+  await storage.saveProject(h.state, { currentTime: 0, playbackSpeed: 1 });
+  const [again] = await storage.getProjectList();
+  assert.doesNotMatch(deleteProjectQuestion(again, new Date()).detail, /换下的/);
+  h.unmount();
+});
+
+test("未完成的视频与点名有可换回的队形时，首页、列表和读屏同时提示两件事", async (t) => {
+  const h = createHarness();
+  t.after(() => h.unmount());
+  const storage = h.load("src/services/projectStorage.ts");
+  const { setTxLocale } = h.load("src/i18n/tx.ts");
+  const { projectStatus, projectNotice, openProjectLabel } = h.load("src/text/projectCardText.ts");
+  const work = withEarlierWork(h);
+  const videoMetadata = { duration: 42, format: "mov", requiresRelink: true };
+  const editor = { currentTime: 0, playbackSpeed: 1 };
+  const first = work.replacedWork.formations[0];
+  await storage.saveProject({ ...work, videoMetadata, replacedWork: {
+    ...work.replacedWork, formations: [first, { ...first, formationId: "second", videoTime: 7 }],
+  } }, editor);
+  await storage.saveProject({ ...work, videoMetadata, projectId: "naming", unfinishedNaming: {
+    expectedPeople: 2, clicks: [{ pts: 2, points: [{ dancer: 1, x: 0.2, y: 0.4 }] }], skipped: [], finished: false,
+  } }, editor);
+  const [naming, video] = await storage.getProjectList();
+  for (const [row, resume, restore, enResume, enRestore] of [
+    [video, "识别没做完，点开接着做", "可换回 2 个队形", "Recognition not finished. Tap to continue", "Restore 2 earlier formations"],
+    [naming, "点名点完了 1 次，点开接着点", "可换回 1 个队形", "1 numbering round done. Tap to continue", "Restore 1 earlier formation"],
+  ]) {
+    for (const [language, progress, back] of [["zh", resume, restore], ["en", enResume, enRestore]]) {
+      setTxLocale(language);
+      for (const label of [projectStatus(row), projectNotice(row), openProjectLabel(row, new Date())]) {
+        assert.ok(label.includes(progress), label);
+        assert.ok(label.endsWith(back), label);
+      }
+      const status = change => projectStatus({ ...row, summary: { ...row.summary, ...change } });
+      assert.equal(status({ replacedCount: undefined }), progress, "旧摘要没记旧稿数时不猜");
+      for (const state of [{ hasFormations: true }, { hasPreview: true }, { unreadable: true }]) {
+        assert.equal(status(state), status({ ...state, replacedCount: undefined }));
+      }
+    }
+  }
+});
+
+test("换下来的队形在旧摘要中不可见时，第一次删除只刷新摘要，再核对才生效", async () => {
+  const h = createHarness();
+  const key = "choreostage.projects.index.v2";
+  const work = withEarlierWork(h);
+  await h.load("src/services/projectStorage.ts").saveProject(work, { currentTime: 0, playbackSpeed: 1 });
+  const old = JSON.parse(h.store.get(key));
+  delete old.entries[0].summary.replacedCount;
+  const reopened = createHarness();
+  for (const [k, value] of h.store) reopened.store.set(k, k === key ? JSON.stringify(old) : value);
+  const storage = reopened.load("src/services/projectStorage.ts");
+  const [shown] = await storage.getProjectList();
+  await assert.rejects(storage.deleteProject(shown.id, shown), storage.ProjectChangedError);
+  assert.equal((await storage.loadProject(shown.id)).replacedWork.formations[0].name, "旧开场");
+  const [updated] = await storage.getProjectList();
+  assert.match(reopened.load("src/text/projectCardText.ts").deleteProjectQuestion(updated, new Date()).detail, /换下的 1 个队形/);
+  await storage.deleteProject(updated.id, updated);
+  assert.deepEqual(await storage.getProjectList(), []);
+  reopened.unmount();
+  h.unmount();
+});
+
 test("B3 hasProjectContent excludes empty and mock video drafts but includes formations, preview, calibration, or custom title", async () => {
   const h = createHarness();
   const { hasProjectContent } = h.load("src/state/projectDraft.ts");

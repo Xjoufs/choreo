@@ -51,6 +51,7 @@ import {
 } from "../src/cv/identityFrames";
 import type { FrameMotion } from "../src/cv/holdSegmentation";
 import type { FormationDancer } from "../src/types/formation";
+import { planMomentSave, withFormationDancers } from "../src/cv/runCorrections";
 import type {
   AutoFormationAnalysisRun,
   AutoFormationSegment,
@@ -206,10 +207,116 @@ function wideStanceFrames(): NativePoseFrameDetection[] {
   }));
 }
 
-const runOf = (frames: NativePoseFrameDetection[], stageLateral: "body" | "foot") => buildAutoFormationAnalysisRun({
-  frames, expectedPeople: 5, sampleFps: 10, maxFormations: 10, minStableSeconds: 1.5, calibration: null,
+const runOf = (frames: NativePoseFrameDetection[], stageLateral: "body" | "foot", expectedPeople = 5) => buildAutoFormationAnalysisRun({
+  frames, expectedPeople, sampleFps: 10, maxFormations: 10, minStableSeconds: 1.5, calibration: null,
   platform: "ios", model: "test", engine: "coreml", targetPoints: [], maxHeldDancers: 1, clampToStage: true,
   frameMotion: () => ({ hold: 0, calmness: 0.1 }), stageLateral,
+});
+
+// 固定焦距、身高相同，每向后半个身高横移 0.4 个身高。透视投影后的横向间距会逐人缩小。
+function projectedLine(count: number, across: number, offset = 0) {
+  const frames = Array.from({ length: 21 }, (_, i) => {
+    const frame = frameOf(i / 10, Array.from({ length: count }, (_, j) => {
+      const h = 0.8 * SIZE.width / (3 + j / 2);
+      return [j + 1, { h, x: SIZE.width / 2 + (offset + j * across) * h, bottom: 195 + 1.2 * h }];
+    }));
+    frame.persons.forEach((p, j) => {
+      const { x, y } = p.footPoint, h = p.bbox.y2 - p.bbox.y1;
+      p.keypoints = frame.detectionCandidates![j].keypoints = ["left", "right"].flatMap((side, k) =>
+        [kp(side + "_hip", x + (k - .5) * .16 * h, y - .47 * h), kp(side + "_ankle", x + (k - .5) * .16 * h, y - .07 * h)]);
+    });
+    return frame;
+  });
+  return runOf(frames, "body", count);
+}
+
+test("透视斜排：持续可见的斜线不能因按身高换算的纵深过大被吸成一列", () => {
+  for (const count of [4, 5]) for (const side of [-1, 1]) {
+    const raw = projectedLine(count, side * .4);
+    const original = structuredClone(raw);
+    const out = withRegularShapes(raw, undefined, null);
+    const f = out.formations[0];
+    assert.equal(f.shape, "diagonal");
+    assert.deepEqual(f.rawDancers, raw.formations[0].dancers);
+    assert.deepEqual(f.dancers, out.segments[0].dancers);
+    assert.deepEqual(f.dancers.map(p => p.id), f.rawDancers!.map(p => p.id));
+    assert.ok(f.dancers.slice(1).every((p,i) => side * (p.x - f.dancers[i].x) > 0 && p.y < f.dancers[i].y));
+    assert.deepEqual(raw, original);
+    assert.equal(withRegularShapes(raw, undefined, null, { strict: true }).formations[0].shape, "column");
+  }
+});
+
+test("透视斜排：偏离画面中线的真纵队保留，不能凭缺帧、错号或少数帧拆列", () => {
+  for (const offset of [-1, 1]) {
+    assert.equal(withRegularShapes(projectedLine(5, 0, offset), undefined, null).formations[0].shape, "column");
+    // 按未取整的像素，交点在画面外不到 2 px。半像素测量误差就可能回到画内。
+    assert.equal(withRegularShapes(projectedLine(5, offset * .3131), undefined, null).formations[0].shape, "column");
+  }
+  const guards: Record<string, (r: AutoFormationAnalysisRun, f: NativePoseFrameDetection) => void> = {
+    missing: (_, f) => { f.detectionCandidates!.pop(); },
+    noFoot: (_, f) => { Reflect.deleteProperty(f.detectionCandidates![0], "footPoint"); },
+    noPose: (_, f) => { Reflect.deleteProperty(f.detectionCandidates![0], "keypoints"); },
+    extra: (_, f) => { f.rawDetectionCount = 6; },
+    swap: (_, f) => { f.persons[1].targetDancerId = 1; },
+    weak: (_, f) => { f.persons[0].identityConfidence = .8; },
+    level: (_, f) => {
+      // 倾斜画面中的等高横排也会有脚点高低差。让首尾框等高，不能再据此把人认成斜排。
+      const h = f.persons[4].bbox.y2 - f.persons[4].bbox.y1;
+      for (const p of [f.persons[0], f.detectionCandidates![0]]) p.bbox.y1 = p.bbox.y2 - h;
+    },
+    minority: r => { for (const f of r.frames.slice(-11)) f.detectionCandidates = []; },
+    duplicate: (r, f) => { r.frames[r.frames.indexOf(f) - 1].timestamp = f.timestamp; },
+    edited: r => { r.formations[0].isManuallyEdited = true; },
+  };
+  for (const [name, mutate] of Object.entries(guards)) {
+    const raw = projectedLine(5, .4);
+    mutate(raw, at(raw.frames, raw.formations[0].videoTime!));
+    assert.equal(withRegularShapes(raw, undefined, null).formations[0].shape, "column", name);
+  }
+});
+
+test("存此刻替换斜排：用真实前后帧核对，但不能借用原卡位置或复制帧作证", () => {
+  const run = withRegularShapes(projectedLine(5, .4), undefined, null);
+  run.identity = {
+    method: "anchored-offline-colour-v1", detectionSource: "mock", detectionFps: 10,
+    anchorTimes: [0], usableClicks: [5], labelsBySource: {}, consistencyCuts: 0, corrections: [],
+    precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0, tier: "good" },
+  };
+  const f = run.formations[0];
+  const t = f.videoTime + .1;
+  const before = structuredClone(run);
+  const shapeAfter = (r: AutoFormationAnalysisRun) => {
+    const plan = planMomentSave(r, r.formations, null, t, .5);
+    assert.ok("kind" in plan && plan.kind === "replace");
+    return withFormationDancers(r, plan.target.formationId, plan.dancers).formations[0].shape;
+  };
+  assert.equal(shapeAfter(run), "diagonal");
+  assert.deepEqual(run, before);
+  const shifted = structuredClone(run);
+  const here = at(shifted.frames, t);
+  for (const box of [...here.persons, ...here.detectionCandidates!]) {
+    box.bbox.x1 += 40;
+    box.bbox.x2 += 40;
+    box.footPoint.x += 40;
+    box.keypoints = box.keypoints.map(p => ({ ...p, x: p.x + 40 }));
+  }
+  const saved = (r: AutoFormationAnalysisRun) => {
+    const plan = planMomentSave(r, r.formations, null, t, .5);
+    assert.ok("kind" in plan && plan.kind === "replace");
+    return plan.dancers.map(p => p.x);
+  };
+  const x = saved(run);
+  assert.equal(shapeAfter(shifted), "diagonal");
+  assert.ok(saved(shifted).every((v, i) => v > x[i]));
+  const weak = structuredClone(run);
+  at(weak.frames, t + .1).detectionCandidates = [];
+  assert.equal(shapeAfter(weak), "column");
+  const outside = structuredClone(run);
+  outside.segments[0].sourceFrameTimestamps = [t];
+  assert.equal(shapeAfter(outside), "column");
+  const hidden = structuredClone(run);
+  hidden.segments[0].stacked = true;
+  assert.equal(shapeAfter(hidden), "column");
 });
 
 test("B2 队形站位左右用髋中点，切段不变；合并后的站位换成髋中点那一份", () => {
@@ -690,11 +797,15 @@ test("B 单真实数据回归：未命名编舞(5) 卡 5 / 9+10 / 15+16 是前�
   const card5 = report.segments.find((s) => s.startTime <= 37.6 && s.endTime >= 41.4);
   assert.equal(card5?.templateId, "rows-3-2", "原卡 5");
   // 前排 1、3、4，后排 5、2（画面核对：.workflow/formation-quality/research-rootcause.json 卡 5）。
-  const rowsOf = (seg: typeof card5) => {
-    const front = (seg!.dancers ?? []).filter((d) => d.y > 50).map((d) => d.id).sort();
-    return front;
-  };
-  assert.deepEqual(rowsOf(card5), [1, 3, 4]);
+  // 整队跟随视频，可以两排都站在舞台后半边。
+  // D10m 改（清单 #5，A 类）：旧期望按 d.y 完全相等分组得 [[1, 3, 4], [2, 5]]（模板拉平同排 y）。
+  // 与主人原则冲突：排内整理保留同排适度起伏，不再把同排人的 y 拉成完全相等。
+  // 新期望：templateId 仍 rows-3-2，成员仍 1–5，前排 1、3、4 每人 y 都严格大于后排 2、5 每人 y。
+  const dancers = card5!.dancers!;
+  assert.deepEqual(dancers.map(d => d.id).sort((a, b) => a - b), [1, 2, 3, 4, 5]);
+  const frontY = [1, 3, 4].map(id => dancers.find(d => d.id === id)!.y);
+  const backY = [2, 5].map(id => dancers.find(d => d.id === id)!.y);
+  assert.ok(Math.min(...frontY) > Math.max(...backY), `前排 [1,3,4] y=${JSON.stringify(frontY)} 应全部大于后排 [2,5] y=${JSON.stringify(backY)}`);
   assert.equal(card5!.dancers!.find((d) => d.id === 4)?.trackingState !== "lost", true, "4 号有编号，不是旧位置");
   assert.equal(find(92.3, 99.0)?.templateId, "rows-3-2", "原卡 9+10");
   assert.equal(find(146.6, 156.6)?.templateId, "rows-3-2", "原卡 15+16");

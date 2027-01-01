@@ -220,6 +220,9 @@ test("overview: someone who has just come on gets a ring around the dot, and the
   const card = (props) => h.render(MiniFormationStage.type, props);
   const rings = (tree) => all(tree, (n) => /^mini-enter-/.test(n.props?.testID ?? ""));
   const ids = (props) => rings(card(props)).map((n) => n.props.testID.slice(11));
+  const held = { ...two, trackingState: "lost", identityConfidence: 0 };
+  assert.deepEqual(ids({ dancers: [one, held], previous: [one] }), [], "an old position is not an arrival");
+  assert.deepEqual(ids({ dancers: [one, held], focusId: 2 }), [], "no opening ring for a lost placeholder");
   const [ring] = rings(card({ dancers: [one, two], previous: [one] }));
   assert.equal(ring.props.testID, "mini-enter-2");
   assert.deepEqual([ring.props.fill, ring.props.stroke], ["none", "#F2C94C"], "a ring in his own colour");

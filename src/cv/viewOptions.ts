@@ -30,6 +30,26 @@ export function rawDiffers(formation: Formation): boolean {
 /** 站位差不到这么多就算没挪过（舞台坐标）。 */
 const SAME_SPOT = 0.5;
 
+function sameSpots(dancers: readonly FormationDancer[], found: readonly FormationDancer[], exact: boolean) {
+  const person = (dancer: FormationDancer) => dancer.trackId ?? `#${dancer.id}`;
+  const before = new Map(found.map((dancer) => [person(dancer), dancer]));
+  return before.size === dancers.length && dancers.every((dancer) => {
+    const was = before.get(person(dancer));
+    return was !== undefined && (exact ? was.x === dancer.x && was.y === dancer.y
+      : Math.hypot(was.x - dancer.x, was.y - dancer.y) <= SAME_SPOT);
+  });
+}
+
+/** 只有编辑器确实移动了坐标才记录。回到原始或归整后的站位就取消记录。 */
+export function withPositionEdit(previous: Formation, next: Formation, recognised?: Formation): Formation {
+  if (!next.rawDancers || next.dancers.length !== previous.dancers.length ||
+      sameSpots(next.dancers, previous.dancers, true)) return next;
+  const { positionEdited: _prior, ...card } = next;
+  if (sameSpots(next.dancers, next.rawDancers, true) ||
+      (recognised && sameSpots(next.dancers, recognised.dancers, true))) return card;
+  return { ...card, positionEdited: true };
+}
+
 /**
  * 站位是人定的队形：自己加进来的，或识别出来以后有人被挪过、换过位置、加进来、去掉的。
  * 不能只看 isManuallyEdited：改名字、改起止时间、「从此起对调编号」也会把它变成 true，人站的地方却还是视频里那样。
@@ -38,17 +58,10 @@ const SAME_SPOT = 0.5;
  * 点过「恢复原始站位」、人都站回识别到的地方的，也不算。
  */
 export function handPlacedFormations(formations: readonly Formation[], recognised: readonly Formation[]): Set<string> {
-  const person = (dancer: FormationDancer) => dancer.trackId ?? `#${dancer.id}`;
   const detected = new Map(recognised.map((formation) => [formation.formationId, formation.dancers]));
-  const stillThere = (dancers: readonly FormationDancer[], found: readonly FormationDancer[]) => {
-    const before = new Map(found.map((dancer) => [person(dancer), dancer]));
-    return before.size === dancers.length && dancers.every((dancer) => {
-      const was = before.get(person(dancer));
-      return was !== undefined && Math.hypot(was.x - dancer.x, was.y - dancer.y) <= SAME_SPOT;
-    });
-  };
-  return new Set(formations.filter(({ formationId, dancers, rawDancers, isManuallyEdited }) => isManuallyEdited &&
-    !stillThere(dancers, detected.get(formationId) ?? []) && !(rawDancers && stillThere(dancers, rawDancers)))
+  return new Set(formations.filter(({ formationId, dancers, rawDancers, isManuallyEdited, positionEdited }) => isManuallyEdited &&
+    !sameSpots(dancers, detected.get(formationId) ?? [], positionEdited === true) &&
+    !(rawDancers && sameSpots(dancers, rawDancers, positionEdited === true)))
     .map((formation) => formation.formationId));
 }
 

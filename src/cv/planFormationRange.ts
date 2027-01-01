@@ -39,20 +39,20 @@ function timeEffect(before: readonly TimelineBlock[], after: readonly TimelineBl
 
 /** 把一个队形定成从 start 到 end。代表时刻留在这一段里：原来就在里面的不动，被甩到外面的贴到最近的一头。 */
 function formationWithRange(formation: Formation, start: number, end: number): Formation {
-  return { ...formation, startTime: start, endTime: end, videoTime: Math.min(end, Math.max(start, formation.videoTime)), isManuallyEdited: true };
+  return { ...formation, startTime: start, endTime: end, videoTime: Math.min(end, Math.max(start, formation.videoTime)) };
 }
 
 /**
  * 有一个队形要从 start 开始，落在 timeline 上某个队形站着的那一段里：那一个的起止不动，画的时候才让（buildFormationTimeline），
  * 新来的挪走或删掉它自己就回来（盲审第十轮 2.4；以前真的改了它的结束，只有撤销才还得回来）。
- * 这里只管两件：代表时刻排在后来那个的前面，先后不会反；记成改过，重建时两个都留着（mergeRebuiltKeepingEdits）。
+ * 这里让代表时刻排在后来那个的前面。临时让路不算改过站位。
  */
 function makingWay(formations: Formation[], timeline: readonly TimelineBlock[], start: number, except?: string): Formation[] {
   const before = timeline.filter((block) => block.formationId !== except && block.start < start - 1e-6).pop();
   if (!before || before.estimated || (before.endBeforeWalk ?? before.end) <= start + 1e-6) return formations;
   const end = endMakingWay(before.start, start);
   return formations.map((formation) => formation.formationId === before.formationId
-    ? { ...formation, videoTime: Math.min(formation.videoTime, end), isManuallyEdited: true } : formation);
+    ? { ...formation, videoTime: Math.min(formation.videoTime, end) } : formation);
 }
 
 /** 按时间排进去一个队形；它落在前一个站着的那一段里时，前一个给它让路。timeline 是加之前的时间线。 */
@@ -86,9 +86,34 @@ interface RangePlan extends TimeEffect {
 
 interface RangeChange { formationId: string; startTime: number; endTime: number }
 
+/** 仅用于没有视频的手工编排。延长的是屏幕上的站定时间，留给走位的尾巴跟着后面的队形一起挪。 */
+export function planManualExtension(formations: Formation[], { formationId, startTime, endTime }: RangeChange) {
+  if (!Number.isFinite(endTime) || formations.some(f => f.isAIGenerated)) return null;
+  const before = buildFormationTimeline(formations, undefined);
+  const at = before.findIndex(b => b.formationId === formationId);
+  const own = before[at];
+  if (!own || !before[at + 1] || startTime !== own.start || endTime < own.end + 0.1 - 1e-6 ||
+      before.length !== formations.length || new Set(before.map(b => b.formationId)).size !== before.length) return null;
+  const delta = endTime - own.end;
+  const later = new Set(before.slice(at + 1).map(b => b.formationId));
+  const next = formations.map(f => {
+    if (f.formationId === formationId) return retimed(f, startTime, (own.endBeforeWalk ?? own.end) + delta);
+    if (!later.has(f.formationId)) return f;
+    const range = ownRangeOf(f);
+    const videoTime = f.videoTime + delta;
+    if (range) return { ...retimed(f, range.start + delta, range.end + delta), videoTime };
+    return { ...f, videoTime, name: f.nameEdited ? f.name : nameAfterRetiming(f.name, videoTime) };
+  });
+  const after = buildFormationTimeline(next, undefined);
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+  if (after.length !== before.length || after.some((b, i) => b.formationId !== before[i].formationId ||
+    !same(b.start, before[i].start + (i > at ? delta : 0)) || !same(b.end, before[i].end + (i >= at ? delta : 0)))) return null;
+  return { formations: next, count: later.size, delta, first: after[at + 1].start, last: after[after.length - 1].start };
+}
+
 /** 改一个队形的起止：名字里的时刻跟着走。 */
 function retimed(formation: Formation, start: number, end: number): Formation {
-  return { ...formationWithRange(formation, start, end), name: nameAfterRetiming(formation.name, start) };
+  return { ...formationWithRange(formation, start, end), name: formation.nameEdited ? formation.name : nameAfterRetiming(formation.name, start) };
 }
 
 /**
@@ -148,7 +173,7 @@ export function planOrderSwap(
   const free = (from: number, to: number) => from >= 0 && timeline.every((block) => block === own || block === other || from >= kept(block) - 1e-6 || to <= block.start + 1e-6);
   if (!free(startTime, endTime) || !free(start, start + length)) return null;
   const moved = (formation: Formation) => other.estimated
-    ? { ...formation, videoTime: start, name: nameAfterRetiming(formation.name, start), isManuallyEdited: true }
+    ? { ...formation, videoTime: start, name: formation.nameEdited ? formation.name : nameAfterRetiming(formation.name, start) }
     : { ...retimed(formation, start, start + length), videoTime: start };
   const next = formations.map((formation) => formation.formationId === formationId ? { ...retimed(formation, startTime, endTime), videoTime: startTime }
     : formation.formationId === other.formationId ? moved(formation) : formation);

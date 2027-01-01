@@ -73,6 +73,8 @@ test("对调盖住了旧点名，补的点名和眼下一致：编号都不变�
   assert.deepEqual(done.clicks.map(numbersOf), [[1, 2, 3, 4], [1, 2, 3, 4], [1, 3, 2, 4]], "存下来的点名都是用户眼下看到的号");
   assert.deepEqual(done.withdrawn, []);
   assert.equal(done.solves, 1, "第一种认法就和眼下一样，不再多等一次");
+  assert.equal(done.sourceLabels?.find(p => p.pos===110 && p.det===1)?.dancer,2);
+  assert.equal(done.result.labels.find(p => p.pos===110 && p.det===1)?.dancer,3);
 });
 
 test("补的点名正好把对调的两个人换回来：那次对调撤回，旧点名也读回原来的号", async () => {
@@ -115,6 +117,24 @@ test("补过一次以后再补一次：存下来的点名已经是换过的号�
   assert.deepEqual(second.clicks.map(numbersOf), [[1, 2, 3, 4], [1, 2, 3, 4], [1, 3, 2, 4], [1, 3, 2, 4]]);
 });
 
+test("补点名只按同帧实框核对，邻帧借框或左上角相似的框不触发换一套认法", async () => {
+  for (const kind of ["borrowed","corner","score","joints"]) {
+    const run = runWith([[10,2,3,28]]);
+    for (const frame of run.frames.slice(100,200)) {
+      const p = frame.persons[3];
+      if (kind === "borrowed") p.bbox = box(1250);
+      if (kind === "corner") p.bbox = {...box(1100),x1:box(200).x1};
+      if (kind === "score") p.confidence = .64;
+      if (kind === "joints") p.keypoints = [{name:"left_hip",x:1100,y:400,score:.9}];
+    }
+    const before = structuredClone(run);
+    const done = await again(run,naming(5));
+    assert.equal(done.solves,1,kind);
+    assert.deepEqual(done.at(18),[1,3,2,4]);
+    assert.deepEqual(run,before);
+  }
+});
+
 test("对调在改认错的人：把对调也当成点名认得更好时用那一种", async () => {
   const run = runWith([[10, 2, 3, 28]]);
   // 当成没换过去认，2、3 号全丢了；当成点名认就都有。
@@ -128,6 +148,7 @@ test("对调在改认错的人：把对调也当成点名认得更好时用那�
     },
   });
   assert.equal(asks, 2);
+  assert.equal(done?.sourceLabels,undefined,"已把对调当作点名，不再二次换号");
   assert.ok(done!.asked.some((click) => click.points.length === 2), "用的是带着对调的那一种");
   assert.ok(done!.clicks.every((click) => click.points.length === 4), "对调换算出来的点名不存进结果");
 });

@@ -63,7 +63,6 @@ export default function VideoPlayer({
 }: VideoPlayerProps) {
   const isFocused = useIsFocused();
   const focusedRef = useRef(isFocused);
-  focusedRef.current = isFocused;
   const hasVideo = Boolean(uri && !uri.startsWith("mock://"));
   const source = useMemo(() => (hasVideo ? { uri: uri! } : null), [hasVideo, uri]);
   const player = useVideoPlayer(source, (instance) => {
@@ -73,6 +72,8 @@ export default function VideoPlayer({
   const internalTimeRef = useRef(0);
   const appliedSeekRef = useRef<{ player: typeof player; requestId?: number } | null>(null);
   const playbackEventStateRef = useRef(createPlaybackEventState(uri ?? null));
+  const lastReport = useRef<{ player: typeof player; state: VideoPlaybackState } | null>(null);
+  const pendingDuration = useRef<typeof player | null>(null);
   const retryLifecycleRef = useRef(createRetryLifecycle(uri ?? null));
   const handledRetryRequestIdRef = useRef(0);
   const retryLifecycle = retryLifecycleRef.current;
@@ -88,16 +89,39 @@ export default function VideoPlayer({
     };
   }, [retryLifecycle]);
 
+  useLayoutEffect(() => {
+    const wasFocused = focusedRef.current;
+    focusedRef.current = isFocused;
+    if (!isFocused) {
+      // 上一层自然播放不会增加 seekRequestId。回来时按共用时间重新定位一次。
+      appliedSeekRef.current = null;
+      return;
+    }
+    if (wasFocused) return;
+    // 被盖住时可能只收到过一次首帧。回来只交还本机最新状态，时长取当前值。
+    if (pendingDuration.current === player) {
+      const duration = player.duration;
+      if (Number.isFinite(duration) && duration > 0) onDurationChange?.(duration);
+    }
+    pendingDuration.current = null;
+    if (lastReport.current?.player === player) onPlaybackStateChange?.(lastReport.current.state);
+  }, [isFocused, onDurationChange, onPlaybackStateChange, player]);
+
   const applyPlaybackEvent = (event: VideoPlaybackEvent) => {
-    if (!retryLifecycle.mounted) return;
+    if (!retryLifecycle.mounted || playerRef.current !== player) return;
     const transition = transitionPlaybackEvent(playbackEventStateRef.current, event);
     playbackEventStateRef.current = transition.state;
+    if (transition.playbackState) lastReport.current = { player, state: transition.playbackState };
+    if (!focusedRef.current) {
+      if (transition.duration !== undefined) pendingDuration.current = player;
+      return;
+    }
     if (transition.duration !== undefined) onDurationChange?.(transition.duration);
     if (transition.playbackState) onPlaybackStateChange?.(transition.playbackState);
   };
 
   useEventListener(player, "timeUpdate", ({ currentTime: nextTime }) => {
-    if (!retryLifecycle.mounted || !focusedRef.current) return;
+    if (!retryLifecycle.mounted || !focusedRef.current || appliedSeekRef.current?.player !== player) return;
     internalTimeRef.current = nextTime;
     onTimeUpdate(nextTime);
   });
@@ -108,6 +132,7 @@ export default function VideoPlayer({
   const wantPlayingRef = useRef(isPlaying);
   wantPlayingRef.current = isPlaying;
   useEventListener(player, "playingChange", ({ isPlaying: nativePlaying }) => {
+    if (!retryLifecycle.mounted || !focusedRef.current || playerRef.current !== player) return;
     if (nativeStopTimer.current) { clearTimeout(nativeStopTimer.current); nativeStopTimer.current = null; }
     // 用户自己点了暂停也会收到这个事件：那不是系统打断，不用管（审查 D-06）。
     if (nativePlaying || !onNativePause || !wantPlayingRef.current) return;
@@ -116,10 +141,13 @@ export default function VideoPlayer({
       if (retryLifecycle.mounted && focusedRef.current && wantPlayingRef.current && !player.playing) onNativePause();
     }, 500);
   });
-  useEffect(() => () => { if (nativeStopTimer.current) clearTimeout(nativeStopTimer.current); }, []);
+  useLayoutEffect(() => () => {
+    if (nativeStopTimer.current) clearTimeout(nativeStopTimer.current);
+    nativeStopTimer.current = null;
+  }, [isFocused, player]);
 
   useEventListener(player, "playToEnd", () => {
-    if (!retryLifecycle.mounted || !focusedRef.current) return;
+    if (!retryLifecycle.mounted || !focusedRef.current || appliedSeekRef.current?.player !== player) return;
     onEnd();
   });
 
@@ -155,11 +183,12 @@ export default function VideoPlayer({
 
     handledRetryRequestIdRef.current = reloadRequest!.id;
     const retryAttempt = beginRetryAttempt(retryLifecycle, reloadRequest!);
+    lastReport.current = { player, state: { status: "loading" } };
 
     void player.replaceAsync({ uri }).catch((error: unknown) => {
       if (!shouldReportRetryFailure(retryLifecycle, retryAttempt)) return;
-      onPlaybackStateChange?.({
-        status: "error",
+      applyPlaybackEvent({
+        type: "error",
         message: error instanceof Error ? error.message : tx("视频重新加载失败，请重新选视频。"),
       });
     });
@@ -181,9 +210,14 @@ export default function VideoPlayer({
     }
   }, [currentTime, hasVideo, isFocused, player, seekRequestId, uri]);
 
+  // 播放意图是页面共用的。历史返回时上层的暂停可能晚一拍，不能把它的播放请求带回来。
+  // 本页发起后一直没有暂停的请求（例如被临时遮住）仍可以继续。
+  const startedHere = useRef<boolean | null>(null);
   useEffect(() => {
+    if (!isPlaying) startedHere.current = null;
+    else startedHere.current ??= isFocused;
     if (!hasVideo) return;
-    if (isPlaying && isFocused) {
+    if (isFocused && startedHere.current) {
       // On iOS assigning playbackRate also starts AVPlayer. Never write it while paused.
       player.playbackRate = Math.max(0, Math.min(16, playbackSpeed));
       player.play();

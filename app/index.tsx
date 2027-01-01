@@ -29,14 +29,14 @@ import {
 } from "../src/constants/theme";
 import { useVideoPicker } from "../src/hooks/useVideoPicker";
 import { useProjectFileActions } from "../src/hooks/useProjectFileActions";
-import { deleteProject, fillPendingCounts, getProjectList, getStorageMigrationStatus, loadProject, retryStorageMigration } from "../src/services/projectStorage";
+import { deleteProject, fillPendingCounts, getProjectList, getStorageMigrationStatus, loadProject, ProjectChangedError, retryStorageMigration } from "../src/services/projectStorage";
 import type { SavedProjectListEntry } from "../src/services/projectStorage";
 import { nextProjectTitle } from "../src/services/projectIdentity";
 import { createEditableProject, projectFileToRestoreData } from "../src/services/projectRestore";
 import { resolveProjectVideo } from "../src/services/projectVideoStorage";
 import { useChoreography } from "../src/state/useChoreography";
 import { useEditorDispatch } from "../src/state/useEditor";
-import { projectDraftFingerprint } from "../src/state/projectDraft";
+import { hasUnsavedProjectChanges, isSameDraftRevision, projectDraftFingerprint } from "../src/state/projectDraft";
 import type { VideoInfo } from "../src/types/video";
 import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
 import { tx } from "../src/i18n/tx";
@@ -61,6 +61,9 @@ function parseSavedTimestamp(value: string | undefined): number {
 }
 
 function ProjectThumbnail({ project }: { project: SavedProjectListEntry }) {
+  if (project.summary.replacedCount && !project.summary.formation && !project.summary.unreadable) {
+    return <View style={styles.emptyThumbnail}><Feather name="rotate-ccw" size={22} color={STUDIO_COLORS.muted} /></View>;
+  }
   if (isUnfinishedProject(project)) {
     return <View testID="unfinished-thumbnail" style={styles.emptyThumbnail}><Feather name="film" size={22} color={STUDIO_COLORS.muted} /></View>;
   }
@@ -87,7 +90,7 @@ async function newProjectTitle(): Promise<string> {
 export default function HomeScreen() {
   const { state, dispatch } = useChoreography();
   const projectActions = useProjectFileActions();
-  const { cancelPendingProjectChange } = projectActions;
+  const { cancelPendingImport, cancelPendingProjectChange } = projectActions;
   const editorDispatch = useEditorDispatch();
   const { pickVideo, isRealPickerAvailable, isLoading } = useVideoPicker();
   const [savedProjects, setSavedProjects] = useState<SavedProjectListEntry[]>([]);
@@ -98,8 +101,9 @@ export default function HomeScreen() {
   // 记的是正在打开哪一个（作品 id，或 "file" = .dance 文件）：「正在打开」写在被点的那一个上，
   // 以前点作品卡，这四个字却出现在「打开 .dance 文件」按钮上（走查 A-2）。
   const [opening, setOpening] = useState<string | null>(null);
-  // 点了「导入舞蹈视频」到选完之间（先自动存盘、再开相册）：这段时间 isLoading 还没亮。
+  // 新建要先保存、读列表排号，视频还要等选片。删除期间也不能从旧列表重新打开作品。
   const [starting, setStarting] = useState(false);
+  const deleting = useRef(false);
   // 正在准备视频、正在打开：这时别的入口都先不能点。以前还能点，点了刚选的视频就被悄悄丢掉，
   // 没有任何提示（长视频要准备十几秒，很容易手痒去点别的；走查 A-9）。
   const busy = isLoading || starting || opening !== null;
@@ -107,6 +111,18 @@ export default function HomeScreen() {
   const projectRequest = useRef(0);
   const currentState = useRef(state);
   currentState.current = state;
+
+  // 同一次渲染里可能已经点了两个入口。让后一次作废前一次，包括还在选文件、读文件的请求。
+  const beginProjectRequest = () => {
+    cancelPendingImport();
+    return ++projectRequest.current;
+  };
+  // 保存确认之后再记下这份草稿。正常状态有版本号，不必反复序列化整段逐帧结果。
+  const guardDraft = () => {
+    const accepted = currentState.current;
+    const fingerprint = typeof accepted.revision === "number" ? undefined : projectDraftFingerprint(accepted);
+    return () => isSameDraftRevision(accepted, currentState.current, accepted.projectId, fingerprint);
+  };
 
   const refreshProjects = useCallback(async () => {
     const request = ++listRequest.current;
@@ -120,7 +136,10 @@ export default function HomeScreen() {
         setMigrationPending(getStorageMigrationStatus() === "pending-retry");
       }
       // 旧摘要里没有「还有几个待确认」：列表先照旧说法出来，读完存档再换上。
-      if (await fillPendingCounts() && request === listRequest.current) setSavedProjects(await getProjectList());
+      if (await fillPendingCounts() && request === listRequest.current) {
+        const updated = await getProjectList();
+        if (request === listRequest.current) setSavedProjects(updated);
+      }
     } catch {
       if (request === listRequest.current) setProjectsError(true);
     } finally {
@@ -136,9 +155,10 @@ export default function HomeScreen() {
       appState?.remove();
       listRequest.current += 1;
       projectRequest.current += 1;
+      cancelPendingImport();
       cancelPendingProjectChange();
     };
-  }, [refreshProjects, cancelPendingProjectChange]));
+  }, [refreshProjects, cancelPendingImport, cancelPendingProjectChange]));
 
   const resetProjectForVideo = (videoInfo: VideoInfo, title: string) => {
     dispatch({
@@ -165,19 +185,18 @@ export default function HomeScreen() {
   };
 
   const handleNewProject = async () => {
-    if (starting) return;
+    if (busy || deleting.current) return;
     setStarting(true);
-    try { await startNewProject(); } finally { setStarting(false); }
+    try { await startNewProject(); } finally { if (!deleting.current) setStarting(false); }
   };
   const startNewProject = async () => {
-    const request = ++projectRequest.current;
-    const fingerprint = projectDraftFingerprint(state);
+    const request = beginProjectRequest();
     if (!(await projectActions.confirmProjectChange()) || request !== projectRequest.current) return;
+    const unchanged = guardDraft();
     const title = await newProjectTitle();
+    if (request !== projectRequest.current || !unchanged()) return;
     const result = await pickVideo();
-    if (request !== projectRequest.current || currentState.current.projectId !== state.projectId ||
-      currentState.current.sourceRevision !== state.sourceRevision ||
-      projectDraftFingerprint(currentState.current) !== fingerprint) return;
+    if (request !== projectRequest.current || !unchanged()) return;
     if (result.status === "success") {
       resetProjectForVideo(result.videoInfo, title);
       // 选好视频就直接开始识别（先逐帧找人，找完问人数），不用到下一页再点一次。
@@ -190,6 +209,20 @@ export default function HomeScreen() {
 
   /** 删除一个存着的项目：先问清楚（删了找不回来），删完留在首页，列表当场更新。 */
   const handleDeleteProject = async (project: SavedProjectListEntry) => {
+    if (busy || deleting.current) return;
+    const request = beginProjectRequest();
+    // 原生读正文不排在删除写入后面。按钮变灰之前已经送来的点击也要拦住。
+    deleting.current = true;
+    setStarting(true);
+    try {
+      await confirmAndDelete(project, request);
+    } finally {
+      deleting.current = false;
+      setStarting(false);
+    }
+  };
+  const confirmAndDelete = async (project: SavedProjectListEntry, request: number) => {
+    const unchanged = guardDraft();
     const { title, detail } = deleteProjectQuestion(project, new Date());
     const confirmed = Platform.OS === "web"
       ? Boolean(globalThis.confirm?.(`${title}\n${detail}`))
@@ -197,57 +230,68 @@ export default function HomeScreen() {
           { text: tx("取消"), style: "cancel", onPress: () => resolve(false) },
           { text: tx("删除"), style: "destructive", onPress: () => resolve(true) },
         ], { cancelable: true, onDismiss: () => resolve(false) }));
-    if (!confirmed) return;
-    projectRequest.current += 1;
+    if (!confirmed || request !== projectRequest.current) return;
     try {
-      await deleteProject(project.id);
-      // 内存里还开着的正是这个项目：换成一个空的新项目，免得之后切换项目时又被自动存回去。
-      if (currentState.current.projectId === project.id) {
+      const active = currentState.current;
+      if (!unchanged() || (active.projectId === project.id && hasUnsavedProjectChanges(active))) {
+        throw new ProjectChangedError();
+      }
+      await deleteProject(project.id, project);
+      // 只清掉确认时那一版干净草稿。同 ID 重新打开、继续编辑后，不能让迟到的删除回调抹掉新内容。
+      if (active.projectId === project.id && unchanged()) {
         dispatch({ type: "RESTORE_PROJECT_DATA", payload: {
           isSaved: true, videoInfo: null, videoStatus: "none", calibration: null,
           formations: [],
           autoAnalysis: null, formationTransitions: [], selectedFormationId: null,
         } });
       }
-    } catch {
-      Alert.alert(tx("删除失败"), tx("项目没有删掉，请再试一次。"));
+    } catch (error) {
+      const detail = error instanceof ProjectChangedError
+        ? tx("作品已更新，没有删除。请核对最新内容后再决定。")
+        : tx("项目没有删掉，请再试一次。");
+      if (Platform.OS === "web") globalThis.alert?.(detail);
+      else Alert.alert(tx("删除失败"), detail);
     }
     await refreshProjects();
   };
 
-  const handleCreateEditableProject = (kind: "demo" | "manual") => {
-    const request = ++projectRequest.current;
-    const create = (title?: string) => {
+  const handleCreateEditableProject = async (kind: "demo" | "manual") => {
+    if (busy || deleting.current) return;
+    const request = beginProjectRequest();
+    setStarting(true);
+    try {
+      if (projectActions.hasUnsavedChanges && !(await projectActions.confirmProjectChange())) return;
       if (request !== projectRequest.current) return;
+      const unchanged = guardDraft();
+      const title = kind === "manual" ? await newProjectTitle() : undefined;
+      if (request !== projectRequest.current || !unchanged()) return;
       const restored = createEditableProject(kind, title);
       dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
       editorDispatch({ type: "RESTORE_EDITOR", payload: restored.editor });
       // 只推一次 /editor，由向导页挂载后再进编辑页（审查 C-07、D-01）。
       setPendingFormationOpen(restored.choreography.formations[0].formationId);
       router.push("/editor");
-    };
-    const start = () => kind === "demo" ? create() : newProjectTitle().then(create);
-    if (!projectActions.hasUnsavedChanges) return start();
-    return projectActions.confirmProjectChange().then((allowed) => allowed ? start() : undefined);
+    } finally { if (!deleting.current) setStarting(false); }
   };
 
   const handleLoadProject = async (id: string) => {
     if (busy) return;
+    if (deleting.current) return;
     setOpening(id);
     try { await loadProjectById(id); } finally { setOpening(null); }
   };
   const loadProjectById = async (id: string) => {
-    const request = ++projectRequest.current;
+    const request = beginProjectRequest();
     if (!(await projectActions.confirmProjectChange()) || request !== projectRequest.current) return;
-    const acceptedState = currentState.current;
-    const fingerprint = projectDraftFingerprint(acceptedState);
+    const unchanged = guardDraft();
     try {
-    const projectFile = await loadProject(id);
-    if (request !== projectRequest.current || currentState.current.projectId !== acceptedState.projectId ||
-      currentState.current.sourceRevision !== acceptedState.sourceRevision ||
-      projectDraftFingerprint(currentState.current) !== fingerprint) return;
+    let acceptOpen: (() => void) | undefined;
+    const projectFile = await loadProject(id, accept => { acceptOpen = accept; });
+    if (request !== projectRequest.current || !unchanged()) return;
     if (!projectFile) {
       Alert.alert(tx("错误"), tx("未找到项目"));
+      // 另一页可能刚删了作品。只按最新索引刷新，正文读不出的卡片仍然保留。
+      void refreshProjects();
       return;
     }
 
@@ -257,9 +301,7 @@ export default function HomeScreen() {
       projectFile.video?.format,
     );
     // 找视频（旧项目还要拷贝）可能要一会儿：这期间用户点了别的作品或新建了作品，就不要再用这个迟到的结果（审查 C-02）。
-    if (request !== projectRequest.current || currentState.current.projectId !== acceptedState.projectId ||
-      currentState.current.sourceRevision !== acceptedState.sourceRevision ||
-      projectDraftFingerprint(currentState.current) !== fingerprint) return;
+    if (request !== projectRequest.current || !unchanged()) return;
     const videoInfo = resolved.status === "ready" && projectFile.video
       ? {
           uri: resolved.uri,
@@ -283,13 +325,14 @@ export default function HomeScreen() {
         : undefined,
     });
 
+    acceptOpen?.();
     dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
     editorDispatch({ type: "RESTORE_EDITOR", payload: restored.editor });
     // 已经有队形的项目直接看编排谱；没有队形的进向导。
     setPendingWizardAction(restored.choreography.formations.length > 0 ? "open-score" : null);
     router.push("/editor");
     } catch {
-      if (request !== projectRequest.current) return;
+      if (request !== projectRequest.current || !unchanged()) return;
       Alert.alert(tx("项目读取失败"), tx("项目内容未更改，请返回首页重试。"));
     }
   };
@@ -376,11 +419,15 @@ export default function HomeScreen() {
             accessibilityState={{ disabled: busy, busy: opening === "file" }}
             disabled={busy}
             onPress={async () => {
-              if (busy) return;
+              if (busy || deleting.current) return;
+              const request = beginProjectRequest();
               setOpening("file");
               try {
                 // 和从作品库打开一样：有队形就直接看编排谱（向导页自己看有没有队形）。
-                if (await projectActions.importProject()) { setPendingWizardAction("open-score"); router.push("/editor"); }
+                if (await projectActions.importProject() && request === projectRequest.current) {
+                  setPendingWizardAction("open-score");
+                  router.push("/editor");
+                }
               } finally { setOpening(null); }
             }}
             style={[styles.manualButton, busy && opening !== "file" && styles.entryBusy]}

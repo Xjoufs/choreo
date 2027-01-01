@@ -79,7 +79,14 @@ test("片段 ITZY 26–44 秒：4 号被挡的两段整段排除法补上号（2
   const { report } = replayFixture("itzy5-26-44.json.gz");
   const card5 = report.segments.find((s) => s.startTime <= 37.6 && s.endTime >= 41.4);
   assert.equal(card5?.templateId, "rows-3-2", `卡 5：${JSON.stringify(report.segments.map((s) => [s.startTime, s.endTime, s.templateId]))}`);
-  assert.deepEqual((card5!.dancers ?? []).filter((d) => d.y > 50).map((d) => d.id).sort(), [1, 3, 4]);
+  // D10m 改（清单 #6，A 类）：旧期望按 d.y 完全相等分组得 [[1, 3, 4], [2, 5]]（模板拉平同排 y）。
+  // 与主人原则冲突：排内整理保留同排适度起伏，不再把同排人的 y 拉成完全相等。
+  // 新期望：templateId 仍 rows-3-2，成员仍 1–5，前排 1、3、4 每人 y 都严格大于后排 2、5 每人 y。
+  const dancers = card5!.dancers!;
+  assert.deepEqual(dancers.map(d => d.id).sort((a, b) => a - b), [1, 2, 3, 4, 5]);
+  const frontY = [1, 3, 4].map(id => dancers.find(d => d.id === id)!.y);
+  const backY = [2, 5].map(id => dancers.find(d => d.id === id)!.y);
+  assert.ok(Math.min(...frontY) > Math.max(...backY), `前排 [1,3,4] y=${JSON.stringify(frontY)} 应全部大于后排 [2,5] y=${JSON.stringify(backY)}`);
   assert.notEqual(card5!.dancers!.find((d) => d.id === 4)?.trackingState, "lost", "4 号有编号，不是旧位置");
   // 审查第 2 轮 B3：卡 5 待确认是因为 4 号的号是排除法补的（identity），原来没有原因行。
   assert.equal(card5!.needsReview, true);

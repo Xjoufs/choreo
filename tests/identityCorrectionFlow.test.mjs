@@ -210,6 +210,119 @@ function nameEveryone(api) {
   api().confirmNamings();
 }
 
+/** 重开已有结果的作品：第一次补点名才从磁盘读检测，可在读完前切走或替换结果。 */
+function pendingRepair() {
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  const reads = [];
+  const frames = [];
+  const opened = open((run) => ({ ...adopted(run),
+    analysisPreview: { ...run, processedAt: "2026-12-23T10:00:00Z", applicationStatus: "preview" } }), { stubs: {
+    detectionCache: { detectionCacheKey: (video) => video.uri, loadDetectionCache: (key) => {
+      reads.push(key);
+      return reads.length === 1 ? pending : Promise.resolve(detectionOf());
+    } },
+    "expo-modules-core": { requireNativeModule: () => ({
+      detectVideo() { assert.fail("no new scan"); },
+      async extractVideoFrame({ uri, time }) { frames.push(uri); return { uri: "file:///frame.jpg", timestamp: time }; },
+    }) },
+  } });
+  return { ...opened, reads, frames, reading: () => until(() => reads.length, "the detection cache read"),
+    release: (result = detectionOf()) => release(result) };
+}
+
+async function finishRepair(api, task) {
+  let outcome;
+  task.then((result) => { outcome = result; });
+  await until(() => api().anchorNaming || outcome, "the naming prompt or cancellation");
+  if (api().anchorNaming) nameEveryone(api);
+  return task;
+}
+
+test("补点名等缓存时已换成新的：旧的点名不能覆盖刚采用的结果", async () => {
+  const { h, api, reading, release, frames } = pendingRepair();
+  const task = api().addNamingAt(10);
+  await reading();
+  h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "preview" });
+  api().apply();
+  h.alerts.at(-1)[2].find((button) => button.style === "destructive").onPress();
+  const adopted = h.state;
+  assert.equal(adopted.autoAnalysis.processedAt, "2026-12-23T10:00:00Z");
+  api();
+  release();
+  const outcome = await finishRepair(api, task);
+  assert.equal(h.state.autoAnalysis.processedAt, adopted.autoAnalysis.processedAt);
+  assert.equal(h.state, adopted, "不改已采用的队形、编号和撤销历史");
+  assert.deepEqual(outcome, { kind: "cancelled" });
+  assert.deepEqual(frames, [], "不再提取旧结果的点名画面");
+  assert.equal(api().hasDetectionCache, false);
+});
+
+test("等缓存时离开再返回：原来的补点名和镜子线重算都作废，缓存缺失也不再提示", async () => {
+  for (const mode of ["repair", "missing", "mirror"]) {
+    const { h, api, reading, release, frames } = pendingRepair();
+    const before = h.state;
+    const task = mode === "mirror" ? api().setMirrorExclusion(null) : api().addNamingAt(10);
+    await reading();
+    h.blur();
+    h.focus();
+    release(mode === "missing" ? null : detectionOf());
+    if (mode === "mirror") assert.equal(await task, null);
+    else assert.deepEqual(await finishRepair(api, task), { kind: "cancelled" });
+    assert.equal(h.state, before);
+    assert.deepEqual(frames, []);
+    assert.equal(api().hasDetectionCache, false);
+    assert.equal(api().repairing, false);
+  }
+});
+
+test("补点名刚按下就取消：画出忙碌提示后不再去读缓存", async () => {
+  const { api, reads, release } = pendingRepair();
+  const task = api().addNamingAt(10);
+  api().cancel();
+  release(null);
+  assert.deepEqual(await task, { kind: "cancelled" });
+  assert.deepEqual(reads, []);
+});
+
+test("同一视频打开另一作品：迟到的补点名不能冲掉新作品已读回的扫描", async () => {
+  const { h, api, reading, release, reads, frames } = pendingRepair();
+  const task = api().addNamingAt(10);
+  await reading();
+  h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: {
+    projectId: "other", videoInfo: { ...VIDEO, scanned: true }, videoStatus: "loaded",
+    calibration: null, selectedFormationId: null, formations: [], formationTransitions: [], autoAnalysis: null,
+  } });
+  await until(() => api().hasDetectionCache, "the new project's own scan");
+  assert.deepEqual(reads, [VIDEO.uri, VIDEO.uri]);
+  release();
+  assert.deepEqual(await task, { kind: "cancelled" });
+  assert.equal(api().hasDetectionCache, true);
+  assert.deepEqual(frames, []);
+});
+
+test("补点名等缓存时确认、手摆，确认点名后只切页签：保留手摆位置，只更新原目标", async () => {
+  const { h, api, reading, release } = pendingRepair();
+  const preview = h.state.analysisPreview;
+  const card = h.state.choreography.formations[1];
+  const dancers = card.dancers.map((d) => ({ ...d, y: d.y + 7 }));
+  const task = api().addNamingAt(10);
+  await reading();
+  h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", payload: card.formationId });
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: card.formationId, dancers } });
+  api();
+  release();
+  await until(() => api().anchorNaming, "the naming prompt after an unrelated edit");
+  nameEveryone(api);
+  h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "preview" });
+  api();
+  assert.equal((await task).kind, "done");
+  assert.equal(h.state.autoAnalysis.identity.clicks.length, 2);
+  assert.equal(h.state.analysisPreview, preview);
+  const kept = h.state.choreography.formations.find((f) => f.formationId === card.formationId);
+  assert.deepEqual(kept.dancers.map((d) => [d.id, d.x, d.y]), dancers.map((d) => [d.id, d.x, d.y]));
+});
+
 test("补点名从点下去就显示在忙；准备画面时再点一次不说「旧版本」，点名页照常打开", async () => {
   const { h, api } = open(adopted);
   const { describeAddNaming } = h.load("src/components/workflow/addNamingText.ts");
@@ -240,4 +353,419 @@ test("停在视频放完之后点补点名：说没有画面，不说有人挡�
     assert.equal(api().repairing, false);
     assert.equal(api().anchorNaming, null);
   }
+});
+
+// 用三段真实计算出的站定段。先删中间一段，再对调编号，允许这次对调把它重新认出来。
+async function recoveredPiece(source, from = 7, end) {
+  const { h, api } = open((built) => ({ ...adopted(built), reviewSource: source,
+    analysisPreview: { ...built, applicationStatus: "preview", processedAt: "2026-12-23T10:00:00Z" } }));
+  const shown = () => source === "current" ? h.state.autoAnalysis : h.state.analysisPreview;
+  const id = shown().formations[1].formationId;
+  if (source === "preview") {
+    const { withoutFormation } = h.load("src/cv/runCorrections.ts");
+    h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: withoutFormation(shown(), id) });
+  } else h.dispatch({ type: "DELETE_FORMATION", payload: id });
+  assert.equal(shown().formations.length, 2);
+  assert.equal(api().swapDancersFrom(from, 1, 2, end), true);
+  await idle(api);
+  assert.equal(api().lastSwap.applied, true);
+  return { h, api, shown };
+}
+
+function reopenPiece(h) {
+  const { serializeProjectRecord, importProjectJSON } = h.load("src/services/projectStorage.ts");
+  const file = importProjectJSON(serializeProjectRecord(h.state, h.editor).json);
+  assert.ok(file);
+  // 合成视频由 open 按同一 URI 提供，作品数据从本机存档格式恢复。
+  return open(() => ({ formations: file.formations, formationTransitions: file.formationTransitions,
+    autoAnalysis: file.autoAnalysis, analysisPreview: file.analysisPreview, reviewSource: file.reviewSource }));
+}
+
+function adoptShownPreview({ h, api }) {
+  api().apply();
+  h.alerts.at(-1)[2].find((button) => button.style === "destructive").onPress();
+  assert.equal(h.state.analysisPreview, null);
+  assert.equal(h.state.reviewSource, "current");
+  api();
+}
+
+async function nameAsShown(api, swapped, time = 10) {
+  const task = api().addNamingAt(time);
+  const prompt = await until(() => api().anchorNaming, "the naming prompt after a swap");
+  const boxes = [...prompt.boxes].sort((a, b) => a.x1 - b.x1);
+  if (swapped) boxes.reverse();
+  for (const box of boxes) api().placeNaming({ x: (box.x1 + box.x2) / 2, y: (box.y1 + box.y2) / 2 });
+  api().confirmNamings();
+  const outcome = await task;
+  assert.equal(outcome.kind, "done");
+  assert.equal(outcome.withdrawnSwaps?.length ?? 0, 0, "这次点名不撤销之前的对调");
+}
+
+const inMiddle = (f) => f.videoTime >= 7.9 && f.videoTime <= 14.1;
+
+for (const source of ["current", "preview"]) {
+  test("对调后重新认出的卡，点过「正确」再重开补点名仍在 " + source, async () => {
+    const { h, api, shown } = await recoveredPiece(source);
+    // 换回去会让它待确认，界面才有「队形正确」可按。
+    assert.equal(api().swapDancersFrom(7, 1, 2), true);
+    await idle(api);
+    const visible = (state) => source === "current" ? state.choreography.formations : state.analysisPreview.formations;
+    const card = visible(h.state).find(inMiddle);
+    assert.ok(card?.needsReview);
+    const other = source === "current" ? h.state.analysisPreview : h.state.autoAnalysis;
+    h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target: { source, processedAt: shown().processedAt }, payload: card.formationId });
+    assert.equal(visible(h.state).find(inMiddle)?.confirmed, true);
+    assert.equal(source === "current" ? h.state.analysisPreview : h.state.autoAnalysis, other);
+    const reopened = reopenPiece(h);
+    await nameAsShown(reopened.api, false);
+    const run = source === "current" ? reopened.h.state.autoAnalysis : reopened.h.state.analysisPreview;
+    assert.equal(visible(reopened.h.state).find(inMiddle)?.confirmed, true);
+    assert.equal(run.segments.length, 3);
+  });
+}
+
+test("交换后重开并采用预览，撤销重做后补点名保留刚采用的卡", async () => {
+  const pending = await recoveredPiece("preview");
+  const p = reopenPiece(pending.h);
+  const oldPreview = p.h.state.analysisPreview;
+  const removed = oldPreview.identity.removedSpans;
+  assert.deepEqual(removed, [{ start: 7.9, end: 14.1 }]);
+  adoptShownPreview(p);
+  p.h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  assert.deepEqual(p.h.state.analysisPreview.identity.removedSpans, removed);
+  p.h.dispatch({ type: "REDO_FORMATION_EDIT" });
+  assert.deepEqual(oldPreview.identity.removedSpans, removed);
+  const { h, api } = reopenPiece(p.h);
+  await nameAsShown(api, true);
+  assert.deepEqual(h.state.choreography.formations.map((f) => f.videoTime), [0.3, 8.5, 16.5]);
+  assert.equal(h.state.autoAnalysis.segments.length, 3);
+  const card = h.state.choreography.formations.find(inMiddle);
+  h.dispatch({ type: "DELETE_FORMATION", payload: card.formationId });
+  await nameAsShown(api, true);
+  assert.equal(h.state.choreography.formations.some(inMiddle), false, "后来亲手删掉的仍按删除处理");
+});
+
+test("部分对调只恢复中间一段，左右未重生的旧时段仍受保护", async () => {
+  const p = await recoveredPiece("preview", 9, 12);
+  adoptShownPreview(p);
+  const { h, api } = reopenPiece(p.h);
+  const removed = h.state.autoAnalysis.identity.removedSpans ?? [];
+  const excluded = (time) => removed.some((s) => time >= s.start - 0.02 && time <= s.end + 0.02);
+  for (const time of [7.9, 8.5, 8.9, 12, 14.1]) assert.ok(excluded(time), String(time));
+  await nameAsShown(api, true);
+  const mid = h.state.choreography.formations.find(inMiddle);
+  assert.equal(mid?.videoTime, 9.5);
+  assert.ok(h.state.autoAnalysis.segments.some((s) => s.linkedFormationId === mid.formationId &&
+    s.startTime === 9 && s.endTime === 11.9));
+});
+
+test("只重算没接受，或只是分析里有段而没有对应卡，保存重开不擦掉删除", async () => {
+  const unaccepted = await recoveredPiece("preview");
+  const first = reopenPiece(unaccepted.h);
+  assert.ok(first.h.state.analysisPreview.formations.some(inMiddle));
+  assert.deepEqual(first.h.state.analysisPreview.identity.removedSpans, [{ start: 7.9, end: 14.1 }]);
+  const ghost = await recoveredPiece("preview", 10, 11);
+  assert.equal(ghost.shown().formations.some(inMiddle), false);
+  assert.ok(ghost.shown().segments.some((s) => s.representativeTime === 8.5));
+  adoptShownPreview(ghost);
+  assert.deepEqual(ghost.h.state.autoAnalysis.identity.removedSpans, [{ start: 7.9, end: 14.1 }]);
+});
+
+// 删除的是「存此刻」，只有与新采用的站定段代表冲突的单点记录才会失效。
+for (const time of [8.5, 8.6]) {
+  test("旧的「存此刻」删除在 " + time + "，采用代表为 8.5 的新站定段后补点名仍保留三张卡", async () => {
+    const { h, api } = open((built) => ({ ...adopted(built), reviewSource: "preview",
+      analysisPreview: { ...built, applicationStatus: "preview", processedAt: "2026-12-23T10:00:00Z" } }));
+    const preview = () => h.state.analysisPreview;
+    const put = (payload) => h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload });
+    const { withoutFormation, planMomentSave, withMomentInserted } = h.load("src/cv/runCorrections.ts");
+    put(withoutFormation(preview(), preview().formations[1].formationId));
+    const plan = planMomentSave(preview(), preview().formations, null, time, 0.5);
+    assert.equal(plan.kind, "insert");
+    const inserted = withMomentInserted(preview(), plan);
+    put(inserted.run);
+    put(withoutFormation(preview(), inserted.formationId));
+    assert.equal(api().swapDancersFrom(7, 1, 2), true);
+    await idle(api);
+    const restored = reopenPiece(h);
+    const pending = restored.h.state.analysisPreview;
+    const point = { start: time, end: time };
+    assert.deepEqual(pending.identity.removedSpans, [{ start: 7.9, end: 14.1 }, point]);
+    assert.equal(pending.formations[1].videoTime, 8.5);
+    assert.ok(pending.segments.some((s) => s.representativeTime === 8.5 && s.startTime < s.endTime));
+    adoptShownPreview(restored);
+    const reopened = reopenPiece(restored.h);
+    await nameAsShown(reopened.api, true);
+    assert.deepEqual(reopened.h.state.choreography.formations.map((f) => f.videoTime), [0.3, 8.5, 16.5]);
+    assert.deepEqual(reopened.h.state.autoAnalysis.identity.removedSpans ?? [], time === 8.5 ? [] : [point]);
+    assert.equal(reopened.h.state.choreography.formations.some((f) => f.formationId === inserted.formationId), false);
+  });
+}
+// 三张卡，原作品与等待采用的预览独立。点名按原编号从左向右 1、2。
+function scopedPiece(source, change = (card) => card) {
+  return open((built) => {
+    const run = { ...built, formations: built.formations.map((f, i) => i === 1 ? change(f) : f) };
+    return { ...adopted(run), reviewSource: source,
+      analysisPreview: { ...run, applicationStatus: "preview", processedAt: "2026-12-23T11:00:00Z" } };
+  });
+}
+const viewedRun = (h) => h.state.reviewSource === "preview" ? h.state.analysisPreview : h.state.autoAnalysis;
+const viewedCards = (h) => h.state.reviewSource === "preview" ? h.state.analysisPreview.formations : h.state.choreography.formations;
+
+for (const source of ["current", "preview", "adopt"]) {
+  test("只改这个队形后重开、补点名保留换过的站位，逐帧编号按新点名算 " + source, async () => {
+    const p = scopedPiece(source === "adopt" ? "preview" : source, card => ({
+      ...card, needsReview: false, reviewReasons: undefined, confirmed: true,
+    }));
+    const { h, api } = p;
+    const before = viewedCards(h);
+    const id = before[1].formationId;
+    const other = source === "current" ? h.state.analysisPreview : h.state.autoAnalysis;
+    assert.equal(api().swapDancersInFormation(id, 1, 2), true);
+    const edited = viewedCards(h)[1];
+    assert.equal(edited.confirmed, true, "眼前单卡对调保留本人确认");
+    assert.notDeepEqual(placesOf(edited), placesOf(before[1]));
+    assert.deepEqual(placesOf(viewedCards(h)[0]), placesOf(before[0]));
+    assert.deepEqual(placesOf(viewedCards(h)[2]), placesOf(before[2]));
+    assert.equal(viewedRun(h).identity.scopedSwaps.length, 1);
+    assert.equal(source === "current" ? h.state.analysisPreview : h.state.autoAnalysis, other);
+    if (source === "adopt") {
+      adoptShownPreview(p);
+      assert.equal(h.state.replacedWork.autoAnalysis, other);
+      assert.equal(api().canUndoSwap, false);
+    }
+    const reopened = reopenPiece(h);
+    assert.deepEqual(placesOf(viewedCards(reopened.h)[1]), placesOf(edited));
+    assert.equal(viewedRun(reopened.h).identity.scopedSwaps.length, 1);
+    await nameAsShown(reopened.api, false);
+    const result = viewedCards(reopened.h);
+    assert.equal(result.length, 3);
+    assert.equal(result[1].formationId, id);
+    assert.deepEqual(placesOf(result[1]), placesOf(edited));
+    assert.equal(result[1].isManuallyEdited, true);
+    assert.equal(result[1].needsReview, true);
+    assert.notEqual(result[1].confirmed, true, "补点名改变视频编号后请人复核手动站位");
+    assert.equal(viewedRun(reopened.h).identity.scopedSwaps?.length ?? 0, 0);
+    assert.equal(reopened.api().undoSwap(), true);
+    assert.deepEqual(placesOf(viewedCards(reopened.h)[1]), placesOf(edited));
+    assert.equal(viewedRun(reopened.h).identity.scopedSwaps.length, 1);
+  });
+}
+
+for (const source of ["current", "preview"]) {
+  test("单卡对调可撤销，匿名点不能被当真人换号 " + source, () => {
+    const p = scopedPiece(source, (card) => ({ ...card,
+      dancers: [...card.dancers, { ...card.dancers[1], id: -7, unidentified: true, x: 10, name: "?" }] }));
+    const { h, api } = p;
+    const before = h.state;
+    const old = viewedRun(h);
+    const card = viewedCards(h)[1];
+    const unknown = card.dancers.find((d) => d.unidentified).id;
+    for (const [a, b] of [[1, unknown], [unknown, 1], [1, 1], [1, 99]]) {
+      assert.equal(api().swapDancersInFormation(card.formationId, a, b), false);
+      assert.equal(h.state, before);
+      assert.equal(api().canUndoSwap, false);
+    }
+    assert.equal(api().swapDancersInFormation(card.formationId, 1, 2), true);
+    assert.equal(viewedCards(h)[1].isManuallyEdited, true);
+    assert.deepEqual(viewedCards(h)[1].dancers.find((d) => d.unidentified), card.dancers.find((d) => d.unidentified));
+    assert.equal(api().undoSwap(), true);
+    assert.equal(viewedRun(h), old);
+    assert.equal(viewedCards(h)[1], card);
+    assert.equal(api().canUndoSwap, false);
+  });
+}
+
+for (const path of ["current", "preview", "adopt-first", "swap-first"]) {
+  test("重生的一段里只改这个队形，重开补点名后站定范围和手动站位都保留 " + path, async () => {
+    const p = await recoveredPiece(path === "current" ? "current" : "preview");
+    if (path === "adopt-first") adoptShownPreview(p);
+    const { h, api } = p;
+    const before = viewedRun(h);
+    const id = viewedCards(h)[1].formationId;
+    assert.equal(api().swapDancersInFormation(id, 1, 2), true);
+    const positions = placesOf(viewedCards(h)[1]);
+    assert.equal(api().undoSwap(), true);
+    assert.equal(viewedRun(h), before, "撤销这次单卡交换时旧删除记录原样回来");
+    assert.equal(api().swapDancersInFormation(id, 1, 2), true);
+    if (path === "swap-first") adoptShownPreview(p);
+    const reopened = reopenPiece(h);
+    await nameAsShown(reopened.api, true, 19);
+    const run = viewedRun(reopened.h);
+    const cards = viewedCards(reopened.h);
+    const { buildFormationTimeline } = h.load("src/cv/formationTimeline.ts");
+    const blocks = buildFormationTimeline(cards, run.segments, VIDEO.duration, run.identity.removedSpans);
+    assert.deepEqual(placesOf(cards[1]), positions);
+    assert.equal(cards[1].isManuallyEdited, true);
+    assert.equal(blocks.length, 3);
+    assert.deepEqual([blocks[1].start, blocks[1].end, blocks[1].estimated], [7.9, 14.1, false]);
+    assert.ok(!blocks[1].afterDeleted && !blocks[2].afterDeleted);
+    assert.deepEqual(run.identity.removedSpans ?? [], []);
+  });
+}
+
+// 旧预览只更新识别记录，单卡交换没有写手动标记。用当时的底层操作生成同样的存档。
+function legacyScopedPiece() {
+  const { h, api } = scopedPiece("preview");
+  const { swapInFormation } = h.load("src/cv/runCorrections.ts");
+  const before = h.state.analysisPreview;
+  const swapped = swapInFormation(before, before.formations[1].formationId, 1, 2);
+  assert.equal(swapped.formations[1].isManuallyEdited, false);
+  assert.equal(swapped.identity.scopedSwaps.length, 1);
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: swapped });
+  api();
+  return { h, api };
+}
+
+for (const source of ["preview", "adopted"]) {
+  test("旧档缺手改标记的独立单卡交换，补点名后保位并可撤销 " + source, async () => {
+    const p = legacyScopedPiece();
+    if (source === "adopted") adoptShownPreview(p);
+    const { h, api } = reopenPiece(p.h);
+    const old = viewedRun(h);
+    const card = viewedCards(h)[1];
+    const other = source === "preview" ? h.state.autoAnalysis : h.state.analysisPreview;
+    assert.equal(card.isManuallyEdited, false, "打开时不改旧稿");
+    await nameAsShown(api, false);
+    const edited = viewedCards(h)[1];
+    assert.deepEqual(placesOf(edited), placesOf(card));
+    assert.equal(edited.isManuallyEdited, true);
+    assert.equal(edited.needsReview, true);
+    assert.equal(viewedRun(h).identity.scopedSwaps?.length ?? 0, 0);
+    assert.equal(source === "preview" ? h.state.autoAnalysis : h.state.analysisPreview, other);
+    assert.equal(card.isManuallyEdited, false);
+    const next = reopenPiece(h);
+    assert.deepEqual(placesOf(viewedCards(next.h)[1]), placesOf(card));
+    assert.equal(viewedCards(next.h)[1].isManuallyEdited, true);
+    assert.equal(api().undoSwap(), true);
+    assert.equal(viewedRun(h), old);
+    assert.equal(viewedCards(h)[1], card);
+  });
+}
+
+test("按镜子线重算同样保留旧预览里的独立单卡交换，并请人核对", async () => {
+  const { h, api } = reopenPiece(legacyScopedPiece().h);
+  const old = h.state.analysisPreview;
+  assert.notEqual(await api().setMirrorExclusion(null), null);
+  const edited = h.state.analysisPreview.formations[1];
+  assert.deepEqual(placesOf(edited), placesOf(old.formations[1]));
+  assert.equal(edited.needsReview, true);
+  assert.equal(edited.isManuallyEdited, true);
+  assert.equal(api().undoSwap(), true);
+  assert.equal(h.state.analysisPreview, old);
+});
+
+test("旧档单卡交换须闭合、孤立且原卡与站定段能一一对应", () => {
+  const { h } = legacyScopedPiece();
+  const { withLegacyScopedPlacements } = h.load("src/cv/runCorrections.ts");
+  const run = h.state.analysisPreview;
+  const [swap] = run.identity.scopedSwaps;
+  const cards = run.formations;
+  const restored = withLegacyScopedPlacements(run, cards);
+  assert.equal(restored[1].isManuallyEdited, true);
+  assert.equal(restored[0], cards[0]);
+  assert.equal(restored[2], cards[2]);
+  assert.equal(cards[1].isManuallyEdited, false);
+  const ambiguous = [
+    { scopedSwaps: [{ ...swap, endTime: undefined }] },
+    { scopedSwaps: [{ ...swap, endTime: swap.endTime - 0.1 }] },
+    { scopedSwaps: [swap, { ...swap, a: swap.b, b: swap.a }] },
+    { corrections: [{ time: 7, a: 1, b: 2 }] },
+    { corrections: [{ time: 2, endTime: swap.time, a: 1, b: 2 }] },
+    { corrections: [{ time: swap.endTime, a: 1, b: 2 }] },
+    { removedSpans: [{ start: cards[1].videoTime, end: cards[1].videoTime }] },
+  ];
+  for (const patch of ambiguous) {
+    assert.equal(withLegacyScopedPlacements({ ...run, identity: { ...run.identity, ...patch } }, cards), cards);
+  }
+  const different = cards.map((f, i) => i === 1 ? { ...f, dancers: f.dancers.map(d => ({ ...d, x: d.x + 1 })) } : f);
+  assert.equal(withLegacyScopedPlacements(run, different), different);
+  assert.equal(withLegacyScopedPlacements({ ...run, segments: [...run.segments, run.segments[1]] }, cards), cards);
+});
+
+/** 手改只记在作品卡上，分析保留原站定段。第二张原为 7.9–14.1 秒，移到段外验证不能靠移动后的时刻找旧卡。 */
+function editedMiddle({ range, moved = false } = {}) {
+  const { h } = open(adopted);
+  const card = h.state.choreography.formations[1];
+  const formationId = card.formationId;
+  h.dispatch({ type: "RENAME_FORMATION", payload: { formationId, name: "彩虹桥" } });
+  if (range) h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId, startTime: range[0], endTime: range[1] } });
+  if (moved) h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: {
+    formationId, dancers: card.dancers.map(d => d.id === 1 ? { ...d, y: d.y + 4 } : d),
+  } });
+  return reopenPiece(h);
+}
+
+for (const [label, options] of [
+  ["只改名", {}], ["改名并调整起止", { range: [9, 12] }], ["移到原段之后", { range: [14.5, 15.3] }],
+  ["移到原段之前", { range: [6.4, 7.4] }], ["另有亲手拖动的站位", { range: [14.5, 15.3], moved: true }],
+]) {
+  test("重开再对调，名称与时间独立保留，只有手摆站位不跟着换：" + label, async () => {
+    const { h, api } = editedMiddle(options);
+    const before = h.state.choreography.formations;
+    const card = before[1];
+    assert.equal(card.nameEdited, true);
+    assert.equal(card.isManuallyEdited, !!options.moved);
+    if (options.range) assert.deepEqual([card.startTime, card.endTime], options.range);
+    const positions = f => f.dancers.map(d => [d.id, d.x, d.y]);
+    assert.equal(api().swapDancersFrom(7, 1, 2), true);
+    await idle(api);
+    assert.equal(api().lastSwap.applied, true);
+    const after = h.state.choreography.formations;
+    assert.deepEqual(after.map(f => f.formationId), before.map(f => f.formationId), "不能在原站定段再多造一张");
+    const edited = after[1];
+    assert.equal(edited.name, "彩虹桥");
+    assert.deepEqual([edited.startTime, edited.endTime, edited.videoTime], [card.startTime, card.endTime, card.videoTime]);
+    if (options.moved) assert.deepEqual(positions(edited), positions(card));
+    else assert.deepEqual(positions(edited), card.dancers.map((d, i, all) => [d.id, all[1 - i].x, all[1 - i].y]));
+    assert.equal(edited.needsReview, true);
+    assert.equal(!!edited.reviewReasons.find(r => r.kind === "renumbered").updated, !options.moved);
+    const reopened = reopenPiece(h).h.state.choreography.formations[1];
+    assert.deepEqual(positions(reopened), positions(edited));
+    assert.equal(reopened.name, edited.name);
+    assert.equal(api().undoSwap(), true);
+    assert.deepEqual(h.state.choreography.formations, before);
+    h.dispatch({ type: "REDO_FORMATION_EDIT" });
+    assert.deepEqual(h.state.choreography.formations, after);
+  });
+}
+
+test("补点名保持移出原站定段的卡。拆分后重开再算仍优先手定起止，并撤回旧确认", async () => {
+  const { h, api } = editedMiddle({ range: [14.5, 15.3] });
+  const id = h.state.choreography.formations[1].formationId;
+  const check = state => {
+    assert.equal(state.choreography.formations.length, 3);
+    const card = state.choreography.formations[1];
+    assert.deepEqual([card.formationId, card.name, card.startTime, card.endTime, card.videoTime], [id, "彩虹桥", 14.5, 15.3, 14.5]);
+    return card;
+  };
+  await nameAsShown(api, false);
+  check(h.state);
+  const next = reopenPiece(h);
+  next.h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", payload: id });
+  assert.equal(check(next.h.state).confirmed, true);
+  await nameAsShown(next.api, true);
+  assert.equal(next.h.state.autoAnalysis.segments.filter(s => s.startTime < 14.1 && s.endTime > 7.9).length, 2);
+  const changed = check(next.h.state);
+  assert.equal(changed.needsReview, true);
+  assert.equal(changed.confirmed, undefined);
+  const again = reopenPiece(next.h);
+  await nameAsShown(again.api, true);
+  assert.equal(check(again.h.state).needsReview, true);
+  assert.equal(next.api().undoSwap(), true);
+  assert.equal(check(next.h.state).confirmed, true);
+});
+
+test("仅改名遇到拆段，名字跟随原代表时刻所在的新卡，仍用新站位", async () => {
+  const { h, api } = editedMiddle();
+  const originalTime = h.state.choreography.formations[1].videoTime;
+  await nameAsShown(api, true);
+  const next = reopenPiece(h).h.state;
+  const named = next.choreography.formations.filter(f => f.name === "彩虹桥");
+  assert.equal(named.length, 1);
+  assert.equal(next.choreography.formations.length, 4);
+  const hold = next.autoAnalysis.segments.find(s => s.linkedFormationId === named[0].formationId);
+  assert.ok(hold.startTime <= originalTime && hold.endTime >= originalTime);
+  assert.ok(named[0].dancers.every(d => d.unidentified), "原来的编号不能因为改名而盖过重算的匿名站位");
+  assert.equal(named[0].needsReview, true);
 });

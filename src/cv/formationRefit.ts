@@ -6,7 +6,7 @@
 
 import type { Formation, FormationDancer } from "../types/formation";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
-import { regularizeFormation, rowCandidatesOf } from "./formationShape";
+import { regularizeFormation, rowCandidatesOf, type RegularizedFormation, type ShapePoint } from "./formationShape";
 import {
   generateTemplate,
   hungarian,
@@ -80,7 +80,7 @@ const RELAXED_ORDER_DY = 12;
 const FORBIDDEN_COST = 1e9;
 const MAX_BNB_NODES = 16;
 const MAX_GREEDY_REPAIR_STEPS = 40;
-const DEFAULT_FREE_STEP = 20;
+export const DEFAULT_FREE_STEP = 20;
 
 const FREE_LABEL = () => templateInfo("free")!.label;
 
@@ -394,21 +394,14 @@ function computeTotalMove(
 function buildCostMatrix(
   kept: ReadonlyArray<{ x: number; y: number }>,
   slots: ReadonlyArray<TemplatePoint>,
-  forbidden?: ReadonlyArray<[number, number]>,
 ): number[][] {
   const m = slots.length;
   const k = kept.length;
-  const cost: number[][] = Array.from({ length: m }, (_, i) =>
+  return Array.from({ length: m }, (_, i) =>
     i < k
       ? slots.map((s) => Math.hypot(kept[i].x - s.x, kept[i].y - s.y))
       : new Array<number>(m).fill(0),
   );
-  if (forbidden) {
-    for (const [r, c] of forbidden) {
-      cost[r][c] = FORBIDDEN_COST;
-    }
-  }
-  return cost;
 }
 
 function greedyRepairAssignment(
@@ -502,7 +495,6 @@ function matchOrderPreserving(
   orderDx = ORDER_DX,
   orderDy = ORDER_DY,
 ): MatchedTemplateResult | null {
-  const k = kept.length;
   const baseCost = buildCostMatrix(kept, slots);
   const rootAssign = hungarian(baseCost);
   const rootMove = computeTotalMove(kept, slots, rootAssign);
@@ -513,64 +505,7 @@ function matchOrderPreserving(
     return { assignment: rootAssign, totalMove: rootMove };
   }
 
-  let bestValid = greedyRepairAssignment(kept, slots, rootAssign, orderDx, orderDy);
-  if (bestValid && bestValid.totalMove >= upperBound) {
-    bestValid = null;
-  }
-
-  interface BnbNode {
-    forbidden: Array<[number, number]>;
-    assign: number[];
-    cost: number;
-    viol: [number, number];
-  }
-
-  const queue: BnbNode[] = [{ forbidden: [], assign: rootAssign, cost: rootMove, viol: rootViol }];
-  let expanded = 0;
-
-  while (queue.length > 0 && expanded < MAX_BNB_NODES) {
-    let bestIdx = 0;
-    for (let i = 1; i < queue.length; i += 1) {
-      if (queue[i].cost < queue[bestIdx].cost) bestIdx = i;
-    }
-    const node = queue.splice(bestIdx, 1)[0];
-    const limit = bestValid ? Math.min(upperBound, bestValid.totalMove) : upperBound;
-    if (node.cost >= limit - 1e-6) break;
-
-    expanded += 1;
-    const [vi, vj] = node.viol;
-    const branches: Array<[number, number]> = [
-      [vi, node.assign[vi]],
-      [vj, node.assign[vj]],
-    ];
-
-    for (const edge of branches) {
-      if (node.forbidden.some(([r, c]) => r === edge[0] && c === edge[1])) continue;
-      const nextForbidden: Array<[number, number]> = [...node.forbidden, edge];
-      const costMatrix = buildCostMatrix(kept, slots, nextForbidden);
-      const nextAssign = hungarian(costMatrix);
-      let feasible = true;
-      for (let i = 0; i < k; i += 1) {
-        if (costMatrix[i][nextAssign[i]] >= FORBIDDEN_COST / 2) {
-          feasible = false;
-          break;
-        }
-      }
-      if (!feasible) continue;
-      const nextMove = computeTotalMove(kept, slots, nextAssign);
-      const curLimit = bestValid ? Math.min(upperBound, bestValid.totalMove) : upperBound;
-      if (nextMove >= curLimit - 1e-6) continue;
-
-      const nextViol = findOrderViolation(kept, slots, nextAssign, orderDx, orderDy);
-      if (!nextViol) {
-        bestValid = { assignment: nextAssign, totalMove: nextMove };
-      } else {
-        queue.push({ forbidden: nextForbidden, assign: nextAssign, cost: nextMove, viol: nextViol });
-      }
-    }
-  }
-
-  return bestValid;
+  return matchOrderPreservingFromRoot(kept, slots, rootAssign, rootMove, rootViol, upperBound, orderDx, orderDy, baseCost);
 }
 
 function buildDancersFromAssignment(
@@ -825,6 +760,7 @@ function matchOrderPreservingFromRoot(
   upperBound: number,
   orderDx: number,
   orderDy: number,
+  baseCost?: number[][],
 ): MatchedTemplateResult | null {
   const k = kept.length;
   let bestValid = greedyRepairAssignment(kept, slots, rootAssign, orderDx, orderDy);
@@ -841,6 +777,10 @@ function matchOrderPreservingFromRoot(
 
   const queue: BnbNode[] = [{ forbidden: [], assign: rootAssign, cost: rootMove, viol: rootViol }];
   let expanded = 0;
+  // 每个候选的距离固定。工作矩阵仅限这一次同步搜索，每个分支只改禁用的边，判定后还原。
+  // 预筛过的模板到这里再算一次距离，避免为所有待选模板同时保留整张矩阵。
+  const distances = baseCost ?? buildCostMatrix(kept, slots);
+  const costMatrix = distances.map(row => row.slice());
 
   while (queue.length > 0 && expanded < MAX_BNB_NODES) {
     let bestIdx = 0;
@@ -861,17 +801,20 @@ function matchOrderPreservingFromRoot(
     for (const edge of branches) {
       if (node.forbidden.some(([r, c]) => r === edge[0] && c === edge[1])) continue;
       const nextForbidden: Array<[number, number]> = [...node.forbidden, edge];
-      const costMatrix = buildCostMatrix(kept, slots, nextForbidden);
+      for (const [r, c] of nextForbidden) costMatrix[r][c] = FORBIDDEN_COST;
       const nextAssign = hungarian(costMatrix);
       let feasible = true;
+      let nextMove = 0;
       for (let i = 0; i < k; i += 1) {
-        if (costMatrix[i][nextAssign[i]] >= FORBIDDEN_COST / 2) {
+        const distance = costMatrix[i][nextAssign[i]];
+        if (distance >= FORBIDDEN_COST / 2) {
           feasible = false;
           break;
         }
+        nextMove += distance;
       }
+      for (const [r, c] of nextForbidden) costMatrix[r][c] = distances[r][c];
       if (!feasible) continue;
-      const nextMove = computeTotalMove(kept, slots, nextAssign);
       const curLimit = bestValid ? Math.min(upperBound, bestValid.totalMove) : upperBound;
       if (nextMove >= curLimit - 1e-6) continue;
 
@@ -1320,15 +1263,42 @@ function makeKeepGapOption(kept: ReadonlyArray<FormationDancer>): RefitOption {
   };
 }
 
-/** 加一个人。返回 1–3 个候选，第 0 个是默认（原有舞者总位移最小的那个"同一种队形"，见规则）。满 15 人或 id 已在场返回 []。0 人时返回一个候选：新人放 (50, 50)。 */
 /** 坐标不是有限数（读坏的数据）时三个入口都不算：配对算法遇到 NaN 会跳不出循环（审查 41-1b 建议 6）。 */
 function hasFinitePositions(dancers: ReadonlyArray<Pick<FormationDancer, "x" | "y">>): boolean {
   return dancers.every((d) => Number.isFinite(d.x) && Number.isFinite(d.y));
 }
 
+// 列出候选、选择和切换范围会反复询问同一张原卡。只记最近一份站位的匹配，
+// 用弱键避免留住作品。候选每次按当前舞者重建，不复用姓名、颜色或轨迹。
+type ShapeMatch = { input: ShapePoint[]; shape: RegularizedFormation<ShapePoint> };
+let lastMatch = new WeakMap<readonly FormationDancer[], ShapeMatch>();
+
+function recognizeShape(dancers: readonly FormationDancer[]) {
+  const last = lastMatch.get(dancers);
+  if (last && last.input.length === dancers.length && dancers.every((d, i) => {
+    const p = last.input[i];
+    return Object.is(d.id, p.id) && Object.is(d.x, p.x) && Object.is(d.y, p.y) && d.trackingState === p.trackingState;
+  })) return last.shape;
+
+  const input = dancers.map(({ id, x, y, trackingState }) => ({ id, x, y, trackingState }));
+  const shape = regularizeFormation(input);
+  lastMatch = new WeakMap();
+  if (input.length <= MAX_TEMPLATE_PEOPLE) lastMatch.set(dancers, { input, shape });
+  return shape;
+}
+
+/** 加一个人。返回 1–3 个候选，第 0 个是默认。满 15 人或 id 已在场返回 []。0 人时新人放在中心。 */
 export function refitAfterAdd(
   dancers: ReadonlyArray<FormationDancer>,
   added: Pick<FormationDancer, "id" | "name" | "color">,
+): RefitOption[] {
+  return addCandidates(dancers, added, recognizeShape);
+}
+
+function addCandidates(
+  dancers: ReadonlyArray<FormationDancer>,
+  added: Pick<FormationDancer, "id" | "name" | "color">,
+  recognize: typeof recognizeShape,
 ): RefitOption[] {
   if (dancers.length >= MAX_TEMPLATE_PEOPLE) return [];
   if (dancers.some((d) => d.id === added.id)) return [];
@@ -1353,7 +1323,7 @@ export function refitAfterAdd(
     ];
   }
 
-  const recognized = regularizeFormation(dancers.map((d) => ({ ...d })));
+  const recognized = recognize(dancers);
   if (recognized.confident && recognized.shape !== "free") {
     const curFamily = templateFamilyOf(recognized.templateId);
     let preferredRowTargets: PreferredRowTarget[] | undefined;
@@ -1385,21 +1355,34 @@ export function refitAfterAdd(
   return [refitFreeAdd(dancers, added)];
 }
 
+/** 留空位和重新排匀用同一份校验与站位，前者不用计算其余候选。 */
+function prepareRemoval(dancers: ReadonlyArray<FormationDancer>, removedIds: ReadonlyArray<number>) {
+  if (!dancers.length || !removedIds.length || !hasFinitePositions(dancers)) return null;
+  const removedSet = new Set(removedIds);
+  const kept = dancers.filter((d) => !removedSet.has(d.id));
+  if (kept.length === dancers.length) return null;
+  return { kept, removedSet, keepGap: makeKeepGapOption(kept) };
+}
+
 /** 去掉若干人。返回 0–2 个重排候选，再加最后一个 "keep-gap"（其余人原地不动）。removedIds 里不在场的忽略；一个都没去掉返回 []；剩 0 或 1 人时只返回 "keep-gap"。 */
 export function refitAfterRemove(
   dancers: ReadonlyArray<FormationDancer>,
   removedIds: ReadonlyArray<number>,
 ): RefitOption[] {
-  if (dancers.length === 0 || removedIds.length === 0) return [];
-  if (!hasFinitePositions(dancers)) return [];
-  const removedSet = new Set(removedIds);
-  const kept = dancers.filter((d) => !removedSet.has(d.id));
-  if (kept.length === dancers.length) return [];
+  return removeCandidates(dancers, removedIds, recognizeShape);
+}
 
-  const keepGap = makeKeepGapOption(kept);
+function removeCandidates(
+  dancers: ReadonlyArray<FormationDancer>,
+  removedIds: ReadonlyArray<number>,
+  recognize: typeof recognizeShape,
+): RefitOption[] {
+  const removal = prepareRemoval(dancers, removedIds);
+  if (!removal) return [];
+  const { kept, removedSet, keepGap } = removal;
   if (kept.length <= 1) return [keepGap];
 
-  const recognized = regularizeFormation(dancers.map((d) => ({ ...d })));
+  const recognized = recognize(dancers);
   if (
     recognized.confident &&
     recognized.shape !== "free" &&
@@ -1444,7 +1427,7 @@ export function rearrangeOptions(dancers: ReadonlyArray<FormationDancer>): Refit
   if (n < MIN_TEMPLATE_PEOPLE || n > MAX_TEMPLATE_PEOPLE) return [];
   if (!hasFinitePositions(dancers)) return [];
 
-  const recognized = regularizeFormation(dancers.map((d) => ({ ...d })));
+  const recognized = recognizeShape(dancers);
   const limit = 3;
 
   if (recognized.confident && recognized.shape !== "free") {
@@ -1631,6 +1614,10 @@ export function refitAcrossFormations(
   scope: RefitScope,
   change: RefitChange,
   chosenKey?: string,
+  /** 已经有空位可直接填时，用该站位，略过用不到的重排候选。 */
+  fillVacancy?: (formation: Formation) => RefitOption | undefined,
+  /** 编辑器还允许只放新人，站位以匿名点完成避号后的本卡为准。 */
+  addChoices?: (dancers: ReadonlyArray<FormationDancer>, options: RefitOption[]) => RefitOption[],
 ): RefitBatchResult {
   const ordered = formations
     .map((formation, index) => ({ formation, index }))
@@ -1656,19 +1643,30 @@ export function refitAcrossFormations(
     for (const f of formations) for (const d of f.dancers) nextAnonymousId = Math.min(nextAnonymousId, d.id - 1);
   }
   let skippedFull = 0;
+  // 只在这次同步批处理里复用，生成候选与判断同形状共用一次匹配。匿名位改号后是另一份输入。
+  const shapes = new Map<ReadonlyArray<FormationDancer>, ReturnType<typeof recognizeShape>>();
+  const recognize: typeof recognizeShape = (dancers) => {
+    const known = shapes.get(dancers);
+    if (known) return known;
+    const shape = recognizeShape(dancers);
+    shapes.set(dancers, shape);
+    return shape;
+  };
   const shapeOf = (formation: Formation): string | null => {
-    const recognized = regularizeFormation(formation.dancers.map((d) => ({ ...d })));
+    const recognized = recognize(formation.dancers);
     return recognized.confident && recognized.shape !== "free" ? `${recognized.templateId}/${formation.dancers.length}` : null;
   };
-  const chosenShape = chosenKey !== undefined && anchorIndex >= 0 && targets.length > 1 ? shapeOf(ordered[anchorIndex]) : null;
-  const pick = (formation: Formation, options: RefitOption[]): RefitOption => {
-    // 当前队形选了「留着空位」：别的队形也留空位，不自动收拢（审查 41-1b 建议 2）。
-    const follows = chosenKey === "keep-gap" || formation.formationId === formationId ||
+  const chosenShape = chosenKey !== undefined && chosenKey !== "keep-gap" && anchorIndex >= 0 && targets.length > 1
+    ? shapeOf(ordered[anchorIndex]) : null;
+  const pick = (formation: Formation, options: RefitOption[]): RefitOption | undefined => {
+    if (options.length === 0) return undefined;
+    const follows = formation.formationId === formationId ||
       (chosenShape !== null && shapeOf(formation) === chosenShape);
     return (follows ? options.find((o) => o.key === chosenKey) : undefined) ?? options[0];
   };
 
   for (const formation of targets) {
+    let picked: RefitOption | undefined;
     if (change.kind === "add") {
       if (formation.dancers.some((d) => !d.unidentified && d.id === change.dancer.id)) continue;
       if (formation.dancers.length >= MAX_TEMPLATE_PEOPLE) {
@@ -1676,29 +1674,26 @@ export function refitAcrossFormations(
         continue;
       }
       // 旧档的匿名位可能仍借用正编号；仅在此编号真的需要加入时解除冲突。
-      const dancers = formation.dancers.map(d => d.unidentified && d.id === change.dancer.id
-        ? { ...d, id: nextAnonymousId-- } : d);
-      const options = refitAfterAdd(dancers, change.dancer);
-      if (options.length === 0) continue;
-      const picked = pick(formation, options);
-      patches.push({
-        formationId: formation.formationId,
-        dancers: picked.dancers,
-        option: picked,
-      });
+      const conflict = (d: FormationDancer) => d.unidentified && d.id === change.dancer.id;
+      const dancers = formation.dancers.some(conflict)
+        ? formation.dancers.map(d => conflict(d) ? { ...d, id: nextAnonymousId-- } : d)
+        : formation.dancers;
+      if (!hasFinitePositions(dancers)) continue;
+      picked = fillVacancy?.(formation);
+      if (!picked) {
+        const options = addCandidates(dancers, change.dancer, recognize);
+        picked = pick(formation, addChoices ? addChoices(dancers, options) : options);
+      }
     } else {
       const ids = formation.formationId === formationId ? change.ids : change.ids.filter(id =>
         !ordered[anchorIndex]?.dancers.some(d => d.unidentified && d.id === id) &&
         formation.dancers.some(d => !d.unidentified && d.id === id));
-      const options = refitAfterRemove(formation.dancers, ids);
-      if (options.length === 0) continue;
-      const picked = pick(formation, options);
-      patches.push({
-        formationId: formation.formationId,
-        dancers: picked.dancers,
-        option: picked,
-      });
+      // 当前队形选了「留着空位」：别的队形也留空位，不自动收拢（审查 41-1b 建议 2）。
+      picked = chosenKey === "keep-gap"
+        ? prepareRemoval(formation.dancers, ids)?.keepGap
+        : pick(formation, removeCandidates(formation.dancers, ids, recognize));
     }
+    if (picked) patches.push({ formationId: formation.formationId, dancers: picked.dancers, option: picked });
   }
 
   return { patches, skippedFull };

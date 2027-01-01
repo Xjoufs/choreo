@@ -25,8 +25,10 @@ import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../se
 import { deriveIdentityHints, deriveIdentityPrecheckTier, isShortVideo, type IdentityPrecheckTier, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
 import { describeClickProblems, describeIdentityCoverage, describePrecheckReason, describeStagePositions } from "../text/identityText";
 import { clickFromMarks, followFirstNaming, marksFromClick } from "../cv/namingPages";
-import { canSwapDancers, swapInFormation, swapKeepingEdits, mergeRebuiltKeepingEdits, previewFromOutcome, type IdentityCorrectionOutcome, withDancerLooks, withoutRemovedSpans, withMergeEvents } from "../cv/runCorrections";
+import { canSwapDancers, swapKeepingEdits, mergeRebuiltKeepingEdits, previewFromOutcome, type IdentityCorrectionOutcome, withDancerLooks, withLegacyScopedPlacements, withRenumberedReason, withoutRemovedSpans } from "../cv/runCorrections";
+import { resolveRemovedSpans } from "../cv/slotOccupancy";
 import { namingsAsShown, recogniseAgain, type WithdrawnSwap } from "../cv/namingAfterSwaps";
+import { keepPendingSwap, type RepeatedNaming } from "../cv/repeatedNaming";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { setKeepScreenOn } from "../native/idleTimer";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
@@ -363,12 +365,29 @@ export function nativeEngineDisplayName(engine: NativePoseEngine): string {
   return engine === "coreml" ? "Core ML" : "Apple Vision 2D";
 }
 
-/**
- * 读本机存着的逐帧结果。2026-12-25 以前存的是按完整路径认的；按现在的认法找不到时，再按完整路径找一次。
- */
-async function loadStoredDetection(video: { uri: string; mediaPath?: string }): Promise<VideoDetectionResult | null> {
-  const key = detectionCacheKey(video);
-  return await loadDetectionCache(key) ?? (key === video.uri ? null : loadDetectionCache(video.uri));
+/** 检测属于这次视频和实际使用的模型，不能拿另一个模型的扫描给旧结果补点名。 */
+function cachePolicy(engine: NativePoseEngine, model?: string) {
+  return { engine, model, pad: Platform.OS === "ios" && Platform.isPad,
+    system: Platform.OS === "ios" && Platform.Version != null ? String(Platform.Version) : undefined };
+}
+
+async function loadStoredDetection(
+  video: { uri: string; mediaPath?: string; fileSize?: number },
+  run?: Pick<AutoFormationAnalysisRun, "engine" | "model">,
+): Promise<VideoDetectionResult | null> {
+  try {
+    const engine = getConfiguredNativePoseEngine();
+    if (run && run.engine !== engine) return null;
+    const policy = cachePolicy(engine, run?.model);
+    const key = detectionCacheKey(video);
+    const result = await loadDetectionCache(key, policy);
+    if (result || !video.mediaPath) return result;
+    // 保留完整路径兼容入口，但同样要求当前的模型、文件大小和来源标记。
+    const fallback = detectionCacheKey({ uri: video.uri, fileSize: video.fileSize });
+    return fallback === key ? null : loadDetectionCache(fallback, policy);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -788,7 +807,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 取消后迟到的结果、失败的空扫描都不能覆盖上次可用的缓存。
       if (detection !== cached?.detection) {
         detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: ticket.sourceRevision, detection };
-        if (detection.source === "native") void saveDetectionCache(detectionCacheKey(videoInfo), detection);
+        if (detection.source === "native") void saveDetectionCache(detectionCacheKey(videoInfo), detection, cachePolicy(engine));
         setCachedMeta({
           uri: videoInfo.uri,
           sourceRevision: ticket.sourceRevision,
@@ -1262,14 +1281,16 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         { colourFallback: colourVideo });
       if (!result || !isCurrent()) return;
       // 并框事件存进结果：对调终点、待确认原因要用（修串号第 2、3 步）。
-      const analysis = withMergeEvents(buildAnchoredAnalysisRun({
+      const analysis = buildAnchoredAnalysisRun({
+        mergeEvents: result.mergeEvents,
         mirrorExclusion: mirrorRef.current, detection, inputUri: videoInfo.uri, expectedPeople: expectedPeopleCount, labels: result.labels, excludedDetections: result.excludedDetections,
+        routeEvidence: result.routeEvidence,
         anchorTimes: result.anchorFrameTimes.length === clicks.length ? result.anchorFrameTimes : clicks.map((click) => click.pts),
         usableClicks: result.usableClicks, consistencyCuts: result.cuts, precheck, tier: verdict.tier, colourCues: usedColour, tracking,
         referenceTime, targetPoints: reference?.points.flatMap(p=>p ? [p] : []) ?? [],
         calibration: latestState.current.calibration,
         clicks,
-      }), result.mergeEvents);
+      });
       if (!isCurrent()) return;
 
       dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: analysis, ticket });
@@ -1482,13 +1503,15 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     }
 
     const isCurrent = () => latestState.current.sourceRevision === choreo.sourceRevision &&
-      latestState.current.analysisPreview === analysis;
-    const replace = () => { if (!isCurrent()) return false; dispatch({
+      latestState.current.analysisPreview === analysis && latestState.current.autoAnalysis === choreo.autoAnalysis &&
+      latestState.current.choreography.formations === choreo.choreography.formations;
+    const replace = (carryByNumber = false) => { if (!isCurrent()) return false; dispatch({
       type: "APPLY_AUTO_FORMATION_ANALYSIS",
       payload: analysis,
       replaceExisting: true,
       sourceRevision: choreo.sourceRevision,
       expectedPreview: analysis,
+      ...(carryByNumber ? { carryByNumber: true } : {}),
     }); return true; };
 
     const current = choreo.choreography.formations;
@@ -1501,40 +1524,44 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     // 里面有几个是人自己排的或改过的。换下来的那一份一直留着（replacedWork），不用在看到新的之前决定要不要换回来
     //（盲审第七轮 3.3 / 4.8：以前撤销只在换完那个弹窗里有，弹窗正好盖住新队形，点了「好」就再也没有了）。
     const byHand = current.filter((formation) => !formation.isAIGenerated).length;
-    const edited = current.filter((formation) => formation.isAIGenerated && formation.isManuallyEdited).length;
+    const edited = current.filter(f => f.isAIGenerated &&
+      (f.isManuallyEdited || f.nameEdited || (f.startTime !== undefined && f.endTime !== undefined))).length;
     const mine = byHand > 0 && edited > 0 ? tx("其中有你自己排的 {0} 个、改过的 {1} 个。", byHand, edited)
       : byHand > 0 ? tx("其中有你自己排的 {0} 个。", byHand)
       : edited > 0 ? tx("其中有你改过的 {0} 个。", edited) : "";
+    const roster = replacementRosterNote(current, choreo.autoAnalysis, analysis, choreo.videoInfo);
+    const confirmReplacement = (carryByNumber = false) => {
+      const depth = latestState.current.formationEditHistoryPast.length;
+      if (!replace(carryByNumber)) return;
+      // 当场点「换回原来的」是撤销这一步：新识别的那份也回到一边等着，和换之前一模一样。之后再换回来走 bringBackReplaced。
+      Alert.alert(
+        tx("已换成新识别的 {0} 个队形", analysis.formations.length),
+        tx("先看看新的。原来的 {0} 个队形留着，点右上角「···」随时能换回来。", current.length),
+        [{ text: tx("好"), style: "cancel" }, { text: tx("换回原来的"), onPress: () => {
+          if (latestState.current.formationEditHistoryPast.length !== depth + 1) { bringBackReplaced(); return; }
+          dispatch({ type: "UNDO_FORMATION_EDIT" });
+          // 撤销回到点「换成新的」那一刻，那时看的是「新识别的」。要的是原来的队形，就停在「现在的」，并说一声
+          //（盲审第八轮 2.11：标题还是「新识别的结果」，以为没换回来）。
+          dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
+          Alert.alert(tx("已换回之前的 {0} 个队形", current.length),
+            tx("新识别的 {0} 个还在「新识别的」里，想换随时能换。", analysis.formations.length));
+        } }],
+      );
+    };
     Alert.alert(
       tx("替换现有队形？"),
       tx("现在的 {0} 个队形会全部换成新识别的 {1} 个。", current.length, analysis.formations.length) + mine +
-        replacementRosterNote(current, choreo.autoAnalysis, analysis) +
+        roster.note +
         tx("换下来的会留着，随时能换回来。") + (choreo.replacedWork ? tx("只留最近一份：上次换下来的 {0} 个就不留了。", choreo.replacedWork.formations.length) : ""),
       [
         { text: tx("保留现在的"), style: "cancel", onPress: () => {
           if (isCurrent()) dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
         } },
-        { text: tx("换成新的"), style: "destructive", onPress: () => {
-          const depth = latestState.current.formationEditHistoryPast.length;
-          if (!replace()) return;
-          // 当场点「换回原来的」是撤销这一步：新识别的那份也回到一边等着，和换之前一模一样。之后再换回来走 bringBackReplaced。
-          Alert.alert(
-            tx("已换成新识别的 {0} 个队形", analysis.formations.length),
-            tx("先看看新的。原来的 {0} 个队形留着，点右上角「···」随时能换回来。", current.length),
-            [{ text: tx("好"), style: "cancel" }, { text: tx("换回原来的"), onPress: () => {
-              if (latestState.current.formationEditHistoryPast.length !== depth + 1) { bringBackReplaced(); return; }
-              dispatch({ type: "UNDO_FORMATION_EDIT" });
-              // 撤销回到点「换成新的」那一刻，那时看的是「新识别的」。要的是原来的队形，就停在「现在的」，并说一声
-              //（盲审第八轮 2.11：标题还是「新识别的结果」，以为没换回来）。
-              dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
-              Alert.alert(tx("已换回之前的 {0} 个队形", current.length),
-                tx("新识别的 {0} 个还在「新识别的」里，想换随时能换。", analysis.formations.length));
-            } }],
-          );
-        } },
+        { text: tx("换成新的"), style: "destructive", onPress: () => confirmReplacement() },
+        ...(roster.offerNumbers ? [{ text: tx("按同号沿用"), onPress: () => confirmReplacement(true) }] : []),
       ],
     );
-  }, [choreo.analysisPreview, choreo.autoAnalysis, choreo.sourceRevision, choreo.choreography.formations, choreo.replacedWork, bringBackReplaced, dispatch]);
+  }, [choreo.analysisPreview, choreo.autoAnalysis, choreo.videoInfo, choreo.sourceRevision, choreo.choreography.formations, choreo.replacedWork, bringBackReplaced, dispatch]);
 
   const retry = useCallback(async () => {
     const videoInfo = choreo.videoInfo;
@@ -1679,13 +1706,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const current = latestState.current;
     const target = correctionTargetOf(current);
     if (!target?.run.identity) return false;
-    if (target.source === "preview") {
-      const swapped = swapInFormation(target.run, formationId, a, b);
-      if (swapped === target.run) return false;
-      commitCorrection(target, { analysis: swapped, formations: swapped.formations, transitions: swapped.formationTransitions, keptManual: 0 });
-      return true;
-    }
-    // 这个队形站定时段里的逐帧编号也一起换，视频上的编号圆点跟着变。
+    // 预览和现有作品都要保留手动交换的站位。只在站定时段内改逐帧编号。
     const formation = target.current.formations.find((item) => item.formationId === formationId);
     const outcome = formation && swapKeepingEdits(target.run, current.calibration, target.current, formation.videoTime, a, b, { formationId });
     if (!outcome) return false;
@@ -1705,6 +1726,14 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     return true;
   }, [dispatch]);
 
+  // 点下去时记住这一次，不能等忙碌提示画完或磁盘读完才取令牌。离开又回来也算取消。
+  function captureRepair(uri: string) {
+    const token = runTokenRef.current;
+    const revision = latestState.current.sourceRevision;
+    return () => focused.current && runTokenRef.current === token &&
+      latestState.current.sourceRevision === revision && latestState.current.videoInfo?.uri === uri;
+  }
+
   /**
    * 复核页「此处补点名」（设计稿 2.4 / R-2）：在 time 附近（±3 秒内最近的、大家分得开的时刻）点一遍每个人，
    * 加上原来的点名重跑认人；这一刻前后的编号都会跟着变。手动改过的队形保留、编号变了的标待确认；可撤销（同对调）。
@@ -1719,7 +1748,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const videoEnd = latestState.current.videoInfo?.duration ?? 0;
     if (videoEnd > 0 && time > videoEnd + 0.05) return { kind: "video-over" };
     if (clicks.length >= maxNamingsFor(target.run.expectedPeople)) return { kind: "limit" };
-    return correcting(tx("正在准备补点名的画面…"), () => addNamingInner(time, target, clicks, uri));
+    const stillHere = captureRepair(uri);
+    const outcome = await correcting(tx("正在准备补点名的画面…"), () => addNamingInner(time, target, clicks, uri, stillHere));
+    return stillHere() ? outcome : { kind: "cancelled" };
   }, []);
   // 拆出来是为了让上面的锁（审查 41-8）包住整个过程，包括取帧和推断。
   const addNamingInner = async (
@@ -1727,6 +1758,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     target: CorrectionTarget,
     clicks: NonNullable<IdentityRunMeta["clicks"]>,
     uri: string,
+    stillHere: () => boolean,
     line = target.run.identity?.mirrorExclusion ?? null,
     mirrorOnly = false,
   ): Promise<AddNamingOutcome> => {
@@ -1734,12 +1766,23 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const videoInfo = { uri };
     if (!run.identity) return { kind: "unavailable" };
     const identityMeta = run.identity;
+    // 同一视频里也能「换成新的」或「换回原来的」。确认、删除和手摆会改队形，
+    // 但不换这次识别的逐帧编号和点名；这些修改在写回时从最新的作品里合并。
+    const sameResult = () => {
+      const current = latestState.current;
+      const active = target.source === "preview" ? current.analysisPreview : current.autoAnalysis;
+      return active !== null && active.processedAt === run.processedAt && active.frames === run.frames &&
+        active.identity?.clicks === identityMeta.clicks;
+    };
+    const canPrepare = () => stillHere() && viewedSource(latestState.current) === target.source && sameResult();
+    if (!canPrepare()) return { kind: "cancelled" };
     const revision = latestState.current.sourceRevision;
     const cachedNow = detectionCacheRef.current;
     const rawDetection = cachedNow && cachedNow.uri === videoInfo.uri && cachedNow.sourceRevision === revision
       ? cachedNow.detection
-      : await loadStoredDetection(latestState.current.videoInfo?.uri === uri ? latestState.current.videoInfo : videoInfo);
-    if (!rawDetection) return { kind: "no-cache" };
+      : await loadStoredDetection(latestState.current.videoInfo?.uri === uri ? latestState.current.videoInfo : videoInfo, run);
+    if (!canPrepare()) return { kind: "cancelled" };
+    if (!rawDetection || rawDetection.engine !== run.engine || rawDetection.model !== run.model) return { kind: "no-cache" };
     let detection = filterMirrorDetections(rawDetection, line);
     detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: revision, detection: rawDetection };
     if (cachedNow?.detection !== rawDetection) setCachedMeta({uri,sourceRevision:revision,typicalDetectedCount:computeTypicalDetectedCount(rawDetection)});
@@ -1754,8 +1797,6 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const removedMarks = initialMarks-clicks.reduce((n,c)=>n+c.points.length,0);
     const at = mirrorOnly ? time : nearestClickableTime(video, K, time, 3);
     if (at === null) return { kind: "no-moment" };
-    const token = runTokenRef.current;
-    const stillHere = () => focused.current && runTokenRef.current === token && latestState.current.sourceRevision === revision;
     const module = detectionModuleRef.current ?? loadVideoDetectionModule();
     const frameOf = async (pts: number) => {
       if (!module || !supportsVideoDetection(module)) return null;
@@ -1778,8 +1819,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       return point ? { x: point.x, y: point.y } : null;
     });
     const imageUri = mirrorOnly ? null : await frameOf(boxesAt?.pts ?? at);
+    if (!canPrepare()) return { kind: "cancelled" };
     const firstImage = mirrorOnly ? null : await frameOf(first.pts);
-    if (!stillHere()) return { kind: "cancelled" };
+    if (!canPrepare()) return { kind: "cancelled" };
     const answer = mirrorOnly ? [] : await new Promise<NamingAnswer>((resolve) => {
       const points: AnchorNamingState["points"] = Array.from({ length: K }, () => undefined);
       const state: AnchorNamingState = {
@@ -1814,6 +1856,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     });
     updatePrompt.current = null;
     if (!Array.isArray(answer) || !stillHere()) return { kind: "cancelled" };
+    if (!sameResult()) return { kind: "stale" };
     const added = { pts: at, points: answer.flatMap((point, index) => point ? [{ dancer: index + 1, x: point.x, y: point.y }] : []) };
     // 推断要几秒：这期间复核页上又改了东西（删、对调、确认、存此刻），结果就不再套上去（审查 42-1）。
     const started = latestState.current;
@@ -1833,26 +1876,34 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     if (!again || !stillHere()) return { kind: "cancelled" };
     const { result, asked, clicks: nextClicks, corrections, withdrawn } = again;
     const latest = latestState.current;
-    if (!untouchedSince(started, latest)) return { kind: "stale" };
+    if (!sameResult() || !untouchedSince(started, latest)) return { kind: "stale" };
     // 写回开始时看的那一份，其间切到另一页签也一样；点名期间确认、删掉的队形以现在的为准。
     const base = correctionTargetOf({ ...latest, reviewSource: target.source });
     if (!base || base.source !== target.source) return { kind: "cancelled" };
     const nextReference = nextClicks.find(c=>c.pts===first.pts && c.points.length) ?? nextClicks.find(c=>c.points.length);
-    const rebuilt = withMergeEvents(buildAnchoredAnalysisRun({
+    const mirrorChanged = mirrorOnly || line !== (identityMeta.mirrorExclusion ?? null);
+    const repeatedNaming: RepeatedNaming | undefined = !mirrorChanged && !withdrawn.length && corrections.length
+      ? { source: base.run, shown: base.current.formations, intervals: new Map() } : undefined;
+    const baseRemovedSpans = resolveRemovedSpans(base.run);
+    const rebuilt = buildAnchoredAnalysisRun({
+      mergeEvents: result.mergeEvents, corrections, sourceLabels:again.sourceLabels, repeatedNaming,
+      previousFrames: base.run.frames,
+      preserveBindings: !!(corrections.length || base.run.identity?.scopedSwaps?.length || baseRemovedSpans.length),
       mirrorExclusion: line, detection, inputUri: videoInfo.uri, expectedPeople: K, labels: result.labels, excludedDetections: result.excludedDetections,
+      routeEvidence: result.routeEvidence,
       anchorTimes: result.anchorFrameTimes.length === asked.length ? result.anchorFrameTimes : asked.map((click) => click.pts),
       usableClicks: result.usableClicks, consistencyCuts: result.cuts,
       precheck: identityMeta.precheck, tier: identityMeta.precheck.tier, colourCues: identityMeta.colourCues, tracking,
       referenceTime: nextReference?.pts, targetPoints: nextReference?.points.map(({x,y})=>({x,y})) ?? [], calibration: latest.calibration, clicks: nextClicks,
-    }), result.mergeEvents);
+    });
     // 用户删掉的队形不能因为补点名又回来；舞者名字和颜色带上（审查 41-3 / 41-5）。
-    const kept = rebuilt.identity ? { ...rebuilt, identity: { ...rebuilt.identity, corrections } } : rebuilt;
-    const spans = withoutRemovedSpans({ ...kept, processedAt: run.processedAt }, base.run.identity?.removedSpans ?? []);
+    const spans = withoutRemovedSpans({ ...rebuilt, processedAt: run.processedAt }, baseRemovedSpans);
     const withSpans: AutoFormationAnalysisRun = { ...spans, formations: withDancerLooks(spans.formations, latest.choreography.formations) };
     // 预览和作品用同一套合并：编号没变的已确认队形照旧算确认，变了的才退回（审查 42-3）。
-    const mirrorChanged = mirrorOnly || line !== (identityMeta.mirrorExclusion ?? null);
-    const outcome = mergeRebuiltKeepingEdits(base.run, withSpans, base.current, 0, { countChangedConfirmed: true, reviewAllManual: mirrorChanged });
-    commitCorrection(base, outcome);
+    const current = { ...base.current, formations: withLegacyScopedPlacements(base.run, base.current.formations) };
+    const outcome = mergeRebuiltKeepingEdits(base.run, withSpans, current, 0, { countChangedConfirmed: true, reviewAllManual: mirrorChanged });
+    const formations = keepPendingSwap(repeatedNaming, outcome.analysis, outcome.formations, withRenumberedReason);
+    commitCorrection(base, { ...outcome, formations });
     return { kind: "done", ...(mirrorOnly ? {removedMarks} : {}), time: at, moved: Math.abs(at - time) > 0.05, keptManual: outcome.keptManual, ...(withdrawn.length ? { withdrawnSwaps: withdrawn } : {}) };
   };
 
@@ -1885,8 +1936,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const target = correctionTargetOf(current);
       const clicks = target?.run.identity?.clicks;
       if (!target || !clicks?.length || correctingRef.current) return null;
-      const outcome = await correcting(tx("正在按镜子线重新认人…"), () => addNamingInner(clicks[0].pts, target, clicks, uri, line, true), true);
-      if (outcome.kind !== "done") return null;
+      const stillHere = captureRepair(uri);
+      const outcome = await correcting(tx("正在按镜子线重新认人…"), () => addNamingInner(clicks[0].pts, target, clicks, uri, stillHere, line, true), true);
+      if (outcome.kind !== "done" || !stillHere()) return null;
       removedMarks = outcome.removedMarks ?? 0;
     }
     mirrorRef.current = line;

@@ -31,6 +31,17 @@ const clicks = [0, 8].map(pts => ({
   pts, points: (pts ? [0.62, 0.18, 0.85] : [0.18, 0.62, 0.85]).map((x, i) => ({ x, y: 0.5, dancer: i + 1 })),
 }));
 
+test("遮挡复核不把被挡住的旧号借回本帧，其他人照常借，当前实框优先", () => {
+  const d = crossing();
+  const revised = { pos: 40, det: 0, dancer: 1, source: "hard" as const, frameOnly: true as const, mergeTime: 4, displacedDancer: 2 };
+  const nearby = [{ pos: 39, det: 1, dancer: 2, source: "hard" as const }, { pos: 39, det: 0, dancer: 3, source: "hard" as const }];
+  const frame = buildIdentityPoseFrames(d, [revised, ...nearby], 3, 10);
+  assert.deepEqual(frame[40].persons.map(p => [p.targetDancerId, p.identityConfidence]), [[1, INFERRED_IDENTITY_CONFIDENCE], [3, 1]]);
+  assert.equal(frame[39].persons.some(p => p.targetDancerId === 1), false);
+  const direct = buildIdentityPoseFrames(d, [revised, ...nearby, { ...nearby[0], pos: 40 }], 3, 10);
+  assert.deepEqual(direct[40].persons.map(p => p.targetDancerId), [1, 2, 3]);
+});
+
 test("交叉处两侧编号一致时用当前真框，保留推断标记，不给无法分辨的并框硬派号", async () => {
   const detection = crossing();
   const raw = toIdentityFrames(detection);

@@ -10,8 +10,8 @@ import { tx } from "../i18n/tx";
  */
 export function bringBackReplacedWork({ replacedWork, choreography }: Pick<ChoreographyState, "replacedWork" | "choreography">,
   dispatch: (action: { type: "SWAP_REPLACED_WORK" }) => void): void {
-  if (!replacedWork) return;
+  if (!replacedWork?.formations.length) return;
   dispatch({ type: "SWAP_REPLACED_WORK" });
   Alert.alert(tx("已换回之前的 {0} 个队形", replacedWork.formations.length),
-    tx("刚才的 {0} 个队形也留着，点右上角「···」能再换回去。", choreography.formations.length));
+    choreography.formations.length ? tx("刚才的 {0} 个队形也留着，点右上角「···」能再换回去。", choreography.formations.length) : undefined);
 }

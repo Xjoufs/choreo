@@ -319,7 +319,8 @@ const WEDGE_LABELS: Partial<Record<TemplateShape, string>> = { "inverted-v": "V 
  * 以前存下来的自动名，两种 V 写的是反的。光看名字分不出是哪一种，要拿形状对：读档时把自动名里的这一段换成现在的叫法，
  * 用户自己起的名字不动。
  */
-export function withPicturedWedgeName<T extends { name: string; shape?: string; templateId?: string }>(formation: T): T {
+export function withPicturedWedgeName<T extends { name: string; shape?: string; templateId?: string; nameEdited?: boolean }>(formation: T): T {
+  if (formation.nameEdited === true) return formation;
   const label = WEDGE_LABELS[(templateInfo(formation.templateId ?? "")?.shape ?? formation.shape) as TemplateShape];
   if (!label) return formation;
   const name = formation.name.replace(/^((?:队形 \d+|新队形 [^·]+) · )(?:倒 )?V 字形((?: \(副本\))*)$/, `$1${label}$2`);
@@ -705,11 +706,14 @@ export function hungarian(cost: number[][]): number[] {
   const v = new Array<number>(n + 1).fill(0);
   const p = new Array<number>(n + 1).fill(0);
   const way = new Array<number>(n + 1).fill(0);
+  // 每行重新找增广路。只复用本次配对的空间，距离和访问标记必须逐行清空。
+  const minv = new Array<number>(n + 1);
+  const used = new Array<boolean>(n + 1);
   for (let i = 1; i <= n; i += 1) {
     p[0] = i;
     let j0 = 0;
-    const minv = new Array<number>(n + 1).fill(INF);
-    const used = new Array<boolean>(n + 1).fill(false);
+    minv.fill(INF);
+    used.fill(false);
     do {
       used[j0] = true;
       const i0 = p[j0];

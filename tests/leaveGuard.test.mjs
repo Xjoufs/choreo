@@ -29,6 +29,7 @@ function harness({ saveResult = true, busyMessage = null, busyKind, state = dirt
   const react = {
     useRef: (value) => { const i = cursor++; slots[i] ??= { current: value }; return slots[i]; },
     useCallback: (callback) => callback,
+    useEffect: (callback) => { callback(); },
   };
   const stubs = {
     react,
@@ -45,6 +46,9 @@ function harness({ saveResult = true, busyMessage = null, busyKind, state = dirt
     useChoreography: { useChoreography: () => ({ state, dispatch: (action) => actions.push(action) }) },
     // 存盘服务会带进 AsyncStorage：这里只要它那份「保存状态」，换成同样行为的小替身。
     projectSaveService: {
+      isAwaitingSaveDecision: () => false,
+      beginSaveDecision: () => () => {},
+      isSavingProjectCopy: () => false, // 另存和返回的并发走 webProjectChangeDialog 里的真实存盘服务。
       discardProjectDraft: (target, dispatch) => {
         dispatch({ type: "DISCARD_UNSAVED_CHANGES", payload: { projectId: target.projectId, revision: target.revision } });
         if (status.projectId === target.projectId && status.value === "error") status.value = "idle";

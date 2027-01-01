@@ -84,9 +84,37 @@ export function defaultVideoToStage(
   };
 }
 
+type Quad = StageCalibration["corners"];
+function hasFourPoints(points: unknown): points is Quad {
+  return Array.isArray(points) && points.length === 4 &&
+    points.every(p => Number.isFinite(p?.x) && Number.isFinite(p?.y));
+}
+
+const fullStage: Quad = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+
+/** 旧作品可能把舞台目标区域存成矩形。缺省为整座舞台，损坏的显式目标不能当作有效标定。 */
+export function calibrationTarget(value: unknown): Quad | null {
+  if (value == null) return fullStage;
+  if (hasFourPoints(value)) return value;
+  if (typeof value !== "object" || Array.isArray(value)) return null;
+  const { x, y, width, height } = value as Record<string, number>;
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0 ||
+      !Number.isFinite(x + width) || !Number.isFinite(y + height)) return null;
+  return [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }];
+}
+
+export function readableCalibration(value: StageCalibration | null | undefined): StageCalibration | null {
+  if (!value || !hasFourPoints(value.corners) || !calibrationTarget(value.targetRect)) return null;
+  // 早期作品没写画面大小。保留几何关系，叠图层读到 0 时会跳过绘制。
+  if (!Number.isFinite(value.sourceSize?.width) || !Number.isFinite(value.sourceSize?.height)) {
+    return { ...value, sourceSize: { width: 0, height: 0 } };
+  }
+  return value;
+}
+
 /** Corners must describe one non-degenerate convex perimeter in tap order. */
 export function areValidCalibrationCorners(points: StagePoint[]): boolean {
-  if (points.length !== 4 || points.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) return false;
+  if (!hasFourPoints(points)) return false;
   const turns = points.map((a, i) => {
     const b = points[(i + 1) % 4];
     const c = points[(i + 2) % 4];
@@ -175,14 +203,8 @@ export function calibratedVideoToStage(
     return defaultVideoToStage(videoX, videoY, videoWidth, videoHeight);
   }
 
-  const target = calibration.targetRect ?? [
-    { x: 0, y: 0 },
-    { x: 100, y: 0 },
-    { x: 100, y: 100 },
-    { x: 0, y: 100 },
-  ];
-
-  const H = solveHomography(calibration.corners, target);
+  const target = calibrationTarget(calibration.targetRect);
+  const H = target && solveHomography(calibration.corners, target);
   if (!H) {
     // If homography fails, fall back to linear
     return defaultVideoToStage(videoX, videoY, videoWidth, videoHeight);
@@ -201,13 +223,8 @@ function projectionOf(calibration: StageCalibration): CalibrationProjection | nu
   if (cached && cached.key === key) return cached.made;
   let made: CalibrationProjection | null = null;
   if (calibration.calibrated && areValidCalibrationCorners(calibration.corners)) {
-    const target = calibration.targetRect ?? [
-      { x: 0, y: 0 },
-      { x: 100, y: 0 },
-      { x: 100, y: 100 },
-      { x: 0, y: 100 },
-    ];
-    const H = solveHomography(calibration.corners, target);
+    const target = calibrationTarget(calibration.targetRect);
+    const H = target && solveHomography(calibration.corners, target);
     if (H) {
       const ws = calibration.corners.map((corner) => H[6] * corner.x + H[7] * corner.y + H[8]);
       if (ws.every((w) => w > 1e-9)) made = { H, sign: 1 };

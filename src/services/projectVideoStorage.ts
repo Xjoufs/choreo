@@ -15,6 +15,7 @@ import {
   getCopyingMediaPaths,
   removeCopyingMediaPath,
 } from "./activeDraftMedia";
+import { projectVideoBackup } from "./projectMediaBackup";
 import { tx } from "../i18n/tx";
 
 export type ResolvedProjectVideo =
@@ -36,6 +37,7 @@ export async function preparePickedVideo(asset: ImagePickerAsset, selectedAt: nu
   const directory = new Directory(Paths.document, PROJECT_MEDIA_DIRECTORY);
   directory.create({ idempotent: true, intermediates: true });
 
+  if (Platform.OS === "ios") projectVideoBackup();
   const source = new File(asset.uri);
   const destination = new File(Paths.document, mediaPath);
   addCopyingMediaPath(mediaPath);
@@ -83,6 +85,7 @@ export async function resolveProjectVideo(
       const migratedMediaPath = createProjectVideoMediaPath(Date.now(), legacyExtension);
       const directory = new Directory(Paths.document, PROJECT_MEDIA_DIRECTORY);
       directory.create({ idempotent: true, intermediates: true });
+      if (Platform.OS === "ios") projectVideoBackup();
       const destination = new File(Paths.document, migratedMediaPath);
       addCopyingMediaPath(migratedMediaPath);
       try {
@@ -140,6 +143,7 @@ function extractEntryFileName(entry: { name?: unknown; uri?: unknown }): string 
  */
 export async function cleanupOrphanProjectVideos(
   referencedMediaPaths: Iterable<string>,
+  verifyRecords?: () => Promise<ReadonlySet<string>>,
 ): Promise<string[]> {
   if (Platform.OS === "web" || typeof Directory !== "function" || !Paths?.document) {
     return [];
@@ -169,6 +173,7 @@ export async function cleanupOrphanProjectVideos(
       return deleted;
     }
 
+    let records: ReadonlySet<string> | undefined;
     for (const entry of directory.list()) {
       if (!entry || entry instanceof Directory) continue;
       if (typeof (entry as { delete?: unknown }).delete !== "function") continue;
@@ -183,6 +188,12 @@ export async function cleanupOrphanProjectVideos(
       ) {
         continue;
       }
+      // 索引以外还有正文引用。第一笔删除前才查，读不全就由外层 catch 放弃整次清理。
+      if (verifyRecords && !records) {
+        records = await verifyRecords();
+        if (getActiveDraftMediaPaths().has(mediaPath) || getCopyingMediaPaths().has(mediaPath)) continue;
+      }
+      if (records?.has(mediaPath)) continue;
       try {
         await Promise.resolve((entry as File).delete());
         deleted.push(mediaPath);

@@ -20,9 +20,8 @@ const deferred = () => {
 };
 
 // Run the production hook, reducer, persistence and dialog; stub only platform APIs.
-function harness(t, platform = "web") {
+function harness(t, platform = "web", store = new Map()) {
   let state;
-  const store = new Map();
   let gate = null;
   let writes = 0;
   let failWrites = 1;
@@ -35,7 +34,7 @@ function harness(t, platform = "web") {
   const confirms = [];
   const routes = [];
   const oldWindow = globalThis.window;
-  globalThis.window = { confirm: (message) => { confirms.push(message); return false; } };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, confirm: (message) => { confirms.push(message); return false; } };
   const memo = (factory, deps) => {
     const index = cursor++;
     const prior = slots[index];
@@ -54,6 +53,7 @@ function harness(t, platform = "web") {
     useRef: (value) => memo(() => ({ current: value }), []),
     useMemo: memo,
     useCallback: (callback, deps) => memo(() => callback, deps),
+    useLayoutEffect: (callback, deps) => react.useEffect(callback, deps),
     useEffect(callback, deps) {
       const index = cursor++;
       const prior = slots[index];
@@ -88,7 +88,7 @@ function harness(t, platform = "web") {
       },
       async removeItem(key) { store.delete(key); },
     },
-    "expo-document-picker": {},
+    "expo-document-picker": { __esModule: true },
     "expo-file-system": { File: class {}, Paths: {} },
     "expo-sharing": {},
     "@expo/vector-icons": { Feather: "Feather" },
@@ -159,7 +159,55 @@ function harness(t, platform = "web") {
     get disk() { return store.size === 0 ? null : JSON.stringify(Object.fromEntries(store)); },
     focus() { blur?.(); blur = focus?.(); },
     blur() { blur?.(); blur = null; },
+    storage: stubs["@react-native-async-storage/async-storage"],
+    picker: stubs["expo-document-picker"],
     gateWrite() { gate = deferred(); return gate; },
+    // 浏览器历史返回走真实的路由守卫。这里只替代 expo-router 的拦截和放行回调。
+    guardHistory(busyMessage = null, withAutoSave = false) {
+      const { useLeaveGuard } = load("src/hooks/useLeaveGuard.ts");
+      const listeners = new Set();
+      if (withAutoSave) {
+        stubs["react-native"].AppState = {
+          addEventListener(_, listener) {
+            listeners.add(listener);
+            return { remove: () => listeners.delete(listener) };
+          },
+        };
+      }
+      const AutoSaver = withAutoSave && load("src/state/ProjectAutoSaver.tsx").default;
+      let onBack;
+      const history = { left: 0, back: () => onBack(), inactive: () => listeners.forEach(fn => fn("inactive")) };
+      const repeat = () => { history.left++; };
+      stubs["expo-router"].usePreventRemove = (prevent, handle) => {
+        onBack = prevent ? () => handle({ repeat }) : repeat;
+        return () => { onBack = repeat; };
+      };
+      render(() => {
+        const actions = hook();
+        if (AutoSaver) AutoSaver();
+        history.allow = useLeaveGuard({ save: actions.save, busyMessage });
+        return actions;
+      });
+      return history;
+    },
+    // 编排谱留在栈中，队形编辑页有自己的一份 hook。返回只卸载后者，两页共用真正的 reducer。
+    openEditor() {
+      let start, editor;
+      render(() => {
+        const score = hook();
+        start = cursor;
+        editor = hook();
+        return score;
+      });
+      return {
+        get actions() { return editor; },
+        back() {
+          slots.splice(start).forEach(slot => slot?.cleanup?.());
+          render(hook);
+        },
+      };
+    },
+    dispatch(action) { state = reducer(state, action); },
     dialog() {
       const actions = render();
       assert.equal(typeof actions.pendingProjectChange, "boolean", "hook must expose the actual pending confirmation state");
@@ -188,6 +236,664 @@ function button(h, label) {
 async function settled(promise) {
   return Promise.race([promise, tick().then(() => "pending")]);
 }
+
+async function conflictHarness(t) {
+  const prior = process.env.EXPO_OS;
+  process.env.EXPO_OS = "web";
+  t.after(() => { if (prior === undefined) delete process.env.EXPO_OS; else process.env.EXPO_OS = prior; });
+  const store = new Map();
+  const h = harness(t, "web", store);
+  const peer = harness(t, "web", store);
+  h.failWrites = peer.failWrites = 0;
+  const id = h.state.projectId;
+  const key = `choreostage.project.${id}.v2`;
+  assert.equal(await h.render().save(), true);
+  await peer.load("src/services/projectStorage.ts").loadProject(id);
+  peer.state = { ...h.state, revision: 2, choreography: { ...h.state.choreography, title: "Other tab" } };
+  assert.equal(await peer.render().save(), true);
+  h.state = { ...h.state, revision: 2, choreography: { ...h.state.choreography, title: "My tab" } };
+  return { h, key, id, store, original: store.get(key) };
+}
+
+test("a stale web draft can be saved as a separate local work, including a retry after storage was full", async t => {
+  const { h, key, id, store, original } = await conflictHarness(t);
+  assert.equal(await h.render().save({ silent: true }), false);
+  assert.match(text(h.dialog()), /另一页.*未保存/);
+  assert.equal(h.render().hasUnsavedChanges, true);
+  h.failWrites = 1;
+  button(h, "另存为新作品").props.onPress();
+  await settle();
+  assert.match(text(h.dialog()), /另存失败/);
+  assert.equal(h.state.projectId, id);
+  assert.equal(h.render().hasUnsavedChanges, true);
+  const saveCopy = button(h, "另存为新作品");
+  saveCopy.props.onPress();
+  saveCopy.props.onPress();
+  await settle();
+  const copyId = h.state.projectId;
+  assert.notEqual(copyId, id);
+  assert.equal(h.render().hasUnsavedChanges, false);
+  assert.match(h.state.choreography.title, /My tab.*副本/);
+  assert.equal(h.dialog(), null);
+  h.state = { ...h.state, revision: 3, choreography: { ...h.state.choreography, title: "Edited copy" } };
+  assert.equal(await h.render().save(), true);
+  assert.equal(store.get(key), original);
+  assert.equal(JSON.parse(store.get(`choreostage.project.${copyId}.v2`)).project.title, "Edited copy");
+  assert.equal(JSON.parse(store.get("choreostage.projects.index.v2")).entries.length, 2);
+});
+
+test("conflict dialog keeps the copy open and a newer edit stays dirty until the next save", async t => {
+  const { h, key, id, store, original } = await conflictHarness(t);
+  const request = h.render().confirmProjectChange();
+  await settle();
+  assert.match(text(h.dialog()), /另一页/);
+  const block = h.gateWrite();
+  button(h, "另存为新作品").props.onPress();
+  await settle();
+  h.state = { ...h.state, revision: 3, choreography: { ...h.state.choreography, title: "While saving" } };
+  h.render();
+  block.resolve();
+  await settle();
+  assert.equal(await request, false);
+  assert.notEqual(h.state.projectId, id);
+  assert.equal(h.state.savedRevision, 2);
+  assert.equal(h.state.choreography.title, "While saving");
+  assert.equal(h.render().hasUnsavedChanges, true);
+  assert.equal(await h.render().save(), true);
+  assert.equal(store.get(key), original);
+  assert.equal(h.render().hasUnsavedChanges, false);
+});
+
+test("older save success cannot label an edit made before or after completion as saved", async t => {
+  const store = new Map();
+  const h = harness(t, "web", store);
+  const key = `choreostage.project.${h.state.projectId}.v2`;
+  h.failWrites = 0;
+  const block = h.gateWrite();
+  const first = h.render().save();
+  await settle();
+  h.dispatch({ type: "RENAME_PROJECT", payload: "During write" });
+  h.render();
+  block.resolve();
+  assert.equal(await first, true);
+  assert.equal(JSON.parse(store.get(key)).project.title, "Unsaved project");
+  assert.equal(h.render().hasUnsavedChanges, true);
+  assert.notEqual(h.render().saveStatus, "saved");
+  assert.equal(await h.render().save(), true);
+  assert.equal(h.render().saveStatus, "saved");
+  h.dispatch({ type: "RENAME_PROJECT", payload: "After write" });
+  assert.equal(JSON.parse(store.get(key)).project.title, "During write");
+  assert.notEqual(h.render().saveStatus, "saved");
+  assert.equal(await h.render().save(), true);
+  assert.equal(JSON.parse(store.get(key)).project.title, "After write");
+  assert.equal(h.render().saveStatus, "saved");
+});
+
+for (const fail of [false, true]) {
+  test(`returning to the score during a copy keeps its ${fail ? "retry" : "identity"} and later edits`, async t => {
+    const { h, id, store, key, original } = await conflictHarness(t);
+    assert.equal(await h.render().save({ silent: true }), false);
+    const editor = h.openEditor();
+    const gate = h.gateWrite();
+    const copy = editor.actions.saveAsCopy();
+    await settle();
+    editor.back();
+    h.dispatch({ type: "RENAME_PROJECT", payload: "Newer title" });
+    h.render();
+    if (fail) gate.reject(new Error("disk full"));
+    else gate.resolve();
+    assert.equal(await copy, !fail);
+    if (fail) {
+      assert.equal(h.state.projectId, id);
+      assert.match(text(h.dialog()), /另存失败/);
+      assert.equal(await h.render().saveAsCopy(), true);
+    } else {
+      assert.notEqual(h.state.projectId, id);
+      assert.equal(h.state.savedRevision, 2);
+      assert.equal(h.state.choreography.title, "Newer title");
+      assert.equal(h.render().hasUnsavedChanges, true);
+      assert.notEqual(h.render().saveStatus, "saved");
+    }
+    const copyId = h.state.projectId;
+    assert.notEqual(copyId, id);
+    h.dispatch({ type: "RENAME_PROJECT", payload: "Final title" });
+    assert.equal(await h.render().save(), true);
+    assert.equal(h.state.projectId, copyId);
+    assert.equal(JSON.parse(store.get(`choreostage.project.${copyId}.v2`)).project.title, "Final title");
+    assert.equal(JSON.parse(store.get("choreostage.projects.index.v2")).entries.length, 2);
+    assert.equal(store.get(key), original);
+    assert.deepEqual(h.alerts, []);
+  });
+}
+
+for (const fail of [false, true]) {
+  test(`an ordinary save retried in the editor reports ${fail ? "failure" : "success"} on the score after going back`, async t => {
+    const h = harness(t);
+    assert.equal(await h.render().save({ silent: true }), false);
+    const editor = h.openEditor();
+    const gate = h.gateWrite();
+    const retry = editor.actions.save();
+    await settle();
+    editor.back();
+    if (fail) gate.reject(new Error("disk full"));
+    else gate.resolve();
+    assert.equal(await retry, !fail);
+    assert.equal(h.render().saveStatus, fail ? "error" : "saved");
+    assert.equal(h.render().hasUnsavedChanges, fail);
+    assert.deepEqual(h.alerts, [], "never pop an alert from an unmounted page");
+  });
+}
+
+for (const fail of [false, true]) {
+  test(`history back during an explicit copy keeps edits without a false failure before ${fail ? "retry" : "success"}`, async t => {
+    const { h, id, store, key, original } = await conflictHarness(t);
+    assert.equal(await h.render().save({ silent: true }), false);
+    const editor = h.openEditor();
+    const gate = h.gateWrite();
+    t.after(() => gate.resolve());
+    const copy = editor.actions.saveAsCopy();
+    await settle();
+    h.dispatch({ type: "RENAME_PROJECT", payload: "Later edit" });
+    editor.back();
+    const history = h.guardHistory();
+    const draft = h.state;
+    history.back();
+    await settle();
+    history.back();
+    await settle();
+    assert.equal(history.left, 0);
+    assert.equal(h.state, draft);
+    assert.equal(h.render().saveStatus, "saving");
+    assert.deepEqual(h.alerts, [], "the copy is still writing, so there is no failure or discard decision");
+    if (fail) gate.reject(new Error("disk full"));
+    else gate.resolve();
+    assert.equal(await copy, !fail);
+    h.render();
+    if (fail) {
+      assert.equal(h.state.projectId, id);
+      assert.match(text(h.dialog()), /另存失败/);
+      history.back();
+      await settle();
+      assert.deepEqual(h.alerts.map(([title]) => title), ["未能保存"], "a later real failure may ask again");
+      h.alerts.pop()[2].find(action => action.text === "留下").onPress();
+      await new Promise(resolve => setTimeout(resolve, 5));
+      assert.equal(h.render().hasUnsavedChanges, true);
+      assert.equal(await h.render().saveAsCopy(), true);
+    } else {
+      assert.equal(h.render().hasUnsavedChanges, true);
+      assert.equal(h.state.choreography.title, "Later edit");
+    }
+    assert.equal(history.left, 0, "a pending back request does not silently leave after the copy finishes");
+    assert.notEqual(h.state.projectId, id);
+    h.render();
+    history.back();
+    await settle();
+    assert.equal(history.left, 1);
+    assert.deepEqual(h.alerts, []);
+    assert.equal(h.render().hasUnsavedChanges, false);
+    assert.match(JSON.parse(store.get(`choreostage.project.${h.state.projectId}.v2`)).project.title, /^Later edit/);
+    assert.equal(JSON.parse(store.get("choreostage.projects.index.v2")).entries.length, 2);
+    assert.equal(store.get(key), original);
+  });
+}
+
+test("a copy started while history back waits for the original write supersedes its failure", async t => {
+  const { h, store, key, original } = await conflictHarness(t);
+  assert.equal(await h.render().save({ silent: true }), false);
+  const history = h.guardHistory();
+  const gate = h.gateWrite();
+  t.after(() => gate.resolve());
+  history.back();
+  const copy = h.render().saveAsCopy();
+  await settle();
+  assert.equal(h.render().saveStatus, "saving");
+  assert.deepEqual(h.alerts.map(([title]) => title), []);
+  gate.resolve();
+  assert.equal(await copy, true);
+  assert.equal(history.left, 0);
+  assert.equal(h.render().hasUnsavedChanges, false);
+  assert.equal(store.get(key), original);
+});
+
+test("choosing to keep a copy while a previous discard answer settles cannot discard that draft", async t => {
+  const { h, store, key, original } = await conflictHarness(t);
+  const history = h.guardHistory();
+  history.back();
+  await settle();
+  h.alerts[0][2].find(action => action.text === "仍然离开").onPress();
+  const gate = h.gateWrite();
+  t.after(() => gate.resolve());
+  const copy = h.render().saveAsCopy();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(history.left, 0);
+  assert.equal(h.render().hasUnsavedChanges, true);
+  gate.resolve();
+  assert.equal(await copy, true);
+  assert.equal(store.get(key), original);
+});
+
+test("history back rechecks pending copies after a busy-task confirmation", async t => {
+  const { h, store, key, original } = await conflictHarness(t);
+  const history = h.guardHistory("还在识别");
+  history.back();
+  const gate = h.gateWrite();
+  t.after(() => gate.resolve());
+  const copy = h.render().saveAsCopy();
+  await settle();
+  h.alerts[0][2].find(action => action.text === "放弃并离开").onPress();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  history.back();
+  await settle();
+  assert.deepEqual(h.alerts.map(([title]) => title), ["放弃这次识别？"]);
+  assert.equal(history.left, 0);
+  gate.resolve();
+  assert.equal(await copy, true);
+  assert.equal(store.get(key), original);
+});
+
+test("a different mounted page cannot replace a pending copy with a save or a leave request", async t => {
+  const { h, id, store, key, original } = await conflictHarness(t);
+  assert.equal(await h.render().save({ silent: true }), false);
+  const editor = h.openEditor();
+  const gate = h.gateWrite();
+  const copy = editor.actions.saveAsCopy();
+  await settle();
+  const score = h.render();
+  const attempts = await Promise.all([settled(score.save()), settled(score.confirmProjectChange()), settled(score.saveAsCopy())]);
+  gate.resolve();
+  assert.equal(await copy, true);
+  await settle();
+  assert.deepEqual(attempts, [false, false, false]);
+  assert.notEqual(h.state.projectId, id);
+  assert.equal(h.render().hasUnsavedChanges, false);
+  assert.equal(store.get(key), original);
+});
+
+for (const change of ["project", "reopen", "video"]) {
+  test(`a copy finishing after the editor closes cannot change the new ${change} or its save feedback`, async t => {
+    const { h, id, key, store, original } = await conflictHarness(t);
+    assert.equal(await h.render().save({ silent: true }), false);
+    const editor = h.openEditor();
+    const gate = h.gateWrite();
+    const copy = editor.actions.saveAsCopy();
+    await settle();
+    editor.back();
+    if (change === "video") h.dispatch({ type: "RELINK_VIDEO", payload: { uri: "file:///new.mov", format: "mov", duration: 20 } });
+    else h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: { projectId: change === "reopen" ? id : "other", isSaved: true,
+      project: { title: "Reopened" }, formations: [], videoStatus: "none", videoInfo: null } });
+    h.render();
+    h.dispatch({ type: "RENAME_PROJECT", payload: "New source" });
+    const service = h.load("src/state/projectSaveService.ts");
+    service.setProjectSaveStatus("error", h.state.projectId);
+    const before = h.state;
+    if (change === "project") gate.resolve();
+    else gate.reject(new Error("disk full"));
+    assert.equal(await copy, false, "an old request can finish on disk but must not report success on the new source");
+    assert.equal(h.state, before);
+    assert.equal(h.render().saveStatus, "error");
+    assert.equal(h.render().saveConflict, undefined);
+    assert.equal(service.getProjectSaveStatus(h.state.projectId), "error");
+    assert.equal(store.get(key), original);
+  });
+}
+
+async function queuedDemo(t, platform, automatic) {
+  const prior = process.env.EXPO_OS;
+  process.env.EXPO_OS = platform;
+  t.after(() => { if (prior === undefined) delete process.env.EXPO_OS; else process.env.EXPO_OS = prior; });
+  const store = new Map();
+  const h = harness(t, platform, store);
+  h.failWrites = 0;
+  const { createEditableProject } = h.load("src/services/projectRestore.ts");
+  h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: createEditableProject("demo").choreography });
+  const history = h.guardHistory(null, true);
+  const save = () => automatic ? history.inactive() : h.render().save({ silent: true });
+  const put = h.storage.setItem;
+  let indexes = 0;
+  h.storage.setItem = async (key, value) => {
+    if (key === "choreostage.projects.index.v2" && ++indexes === 2) throw new Error("disk full");
+    return put(key, value);
+  };
+  const gate = h.gateWrite();
+  t.after(() => gate.resolve());
+  h.dispatch({ type: "RENAME_PROJECT", payload: "First" });
+  h.render();
+  const first = save();
+  await settle();
+  h.dispatch({ type: "RENAME_PROJECT", payload: "Second" });
+  h.render();
+  const second = save();
+  gate.resolve();
+  await Promise.all([first, second]);
+  await settle();
+  const storage = h.load("src/services/projectStorage.ts");
+  const items = await storage.getProjectList();
+  assert.deepEqual(items.map(item => item.title), ["First"]);
+  assert.equal(h.render().saveStatus, "error");
+  assert.equal(h.render().hasUnsavedChanges, true);
+  assert.equal(h.state.choreography.title, "Second");
+  return { h, store, storage, history, id: items[0].id };
+}
+
+for (const platform of ["web", "ios"]) {
+  for (const automatic of [true, false]) {
+    test(platform + " queued demo failure retries its committed copy, automatic=" + automatic, async t => {
+      const { h, storage, id } = await queuedDemo(t, platform, automatic);
+      const createdAt = (await storage.loadProject(id)).createdAt;
+      h.dispatch({ type: "RENAME_PROJECT", payload: "Third" });
+      assert.equal(await h.render().save({ silent: true }), true);
+      assert.equal(h.state.projectId, id);
+      assert.equal(h.state.isDemo, false);
+      assert.equal(h.render().hasUnsavedChanges, false);
+      assert.deepEqual((await storage.getProjectList()).map(item => item.id), [id]);
+      const saved = await storage.loadProject(id);
+      assert.equal(saved.createdAt, createdAt);
+      assert.equal(saved.project.title, "Third");
+    });
+  }
+}
+
+test("relink before the first demo save finishes still uses its copy after the write settles", async t => {
+  const h = harness(t);
+  h.failWrites = 0;
+  const { createEditableProject } = h.load("src/services/projectRestore.ts");
+  h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: createEditableProject("demo").choreography });
+  h.dispatch({ type: "RENAME_PROJECT", payload: "Demo edit" });
+  const gate = h.gateWrite();
+  t.after(() => gate.resolve());
+  const first = h.render().save();
+  await settle();
+  h.dispatch({ type: "RELINK_VIDEO", payload: { uri: "file:///new.mov", format: "mov", duration: 10 } });
+  h.render();
+  gate.resolve();
+  assert.equal(await first, false);
+  assert.equal(h.render().hasUnsavedChanges, true);
+  const storage = h.load("src/services/projectStorage.ts");
+  const [original] = await storage.getProjectList();
+  assert.equal(await h.render().save(), true);
+  assert.deepEqual((await storage.getProjectList()).map(item => item.id), [original.id]);
+  assert.equal((await storage.loadProject(original.id)).video.duration, 10);
+});
+
+test("a newer tab edit of the demo copy requires an explicit independent copy", async t => {
+  const { h, store, id, history } = await queuedDemo(t, "web", true);
+  const peer = harness(t, "web", store);
+  peer.failWrites = 0;
+  const file = await peer.load("src/services/projectStorage.ts").loadProject(id);
+  const { projectFileToRestoreData } = peer.load("src/services/projectRestore.ts");
+  peer.dispatch({ type: "RESTORE_PROJECT_DATA", payload: projectFileToRestoreData(file, {
+    projectId: id, videoInfo: null, videoStatus: "none",
+  }).choreography });
+  peer.dispatch({ type: "RENAME_PROJECT", payload: "Other tab" });
+  assert.equal(await peer.render().save(), true);
+  const key = `choreostage.project.${id}.v2`;
+  const original = store.get(key);
+  assert.equal(await h.render().save({ silent: true }), false);
+  assert.equal(h.render().saveConflict, "conflict");
+  const gate = h.gateWrite();
+  t.after(() => gate.resolve());
+  const copy = h.render().saveAsCopy();
+  await settle();
+  history.inactive();
+  assert.equal(h.load("src/state/projectSaveService.ts").isSavingProjectCopy(h.state), true);
+  gate.resolve();
+  assert.equal(await copy, true);
+  await settle();
+  assert.notEqual(h.state.projectId, id);
+  assert.equal(store.get(key), original);
+  assert.equal(h.state.savedAsCopyEvent.conflict, true);
+  assert.equal(JSON.parse(store.get(`choreostage.project.${h.state.projectId}.v2`)).project.title, "Second（副本）");
+});
+
+test("a demo copy can leave after saving before the page has rendered its new id", async t => {
+  const h = harness(t);
+  h.failWrites = 0;
+  const { createEditableProject } = h.load("src/services/projectRestore.ts");
+  h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: createEditableProject("demo").choreography });
+  const original = h.state.projectId;
+  h.dispatch({ type: "RENAME_PROJECT", payload: "First copy" });
+  assert.equal(await h.render().confirmProjectChange(), true);
+  assert.notEqual(h.state.projectId, original);
+  assert.equal(h.render().hasUnsavedChanges, false);
+});
+
+for (const manualFirst of [false, true]) {
+  test(`a demo copy accepts the latest write across a redraw, manual first=${manualFirst}`, async t => {
+    const h = harness(t);
+    h.failWrites = 0;
+    h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: h.load("src/services/projectRestore.ts").createEditableProject("demo").choreography });
+    const history = h.guardHistory(null, true);
+    const first = h.gateWrite();
+    const later = deferred();
+    t.after(() => { first.resolve(); later.resolve(); });
+    const put = h.storage.setItem;
+    let writes = 0;
+    h.storage.setItem = async (key, value) => {
+      if (key === "choreostage.projects.pending.v2" && ++writes === 2) await later.promise;
+      return put(key, value);
+    };
+    h.dispatch({ type: "RENAME_PROJECT", payload: "First" });
+    const actions = h.render();
+    const older = manualFirst ? actions.save() : history.inactive();
+    await settle();
+    h.dispatch({ type: "RENAME_PROJECT", payload: "Second" });
+    const newer = h.render();
+    const latest = manualFirst ? history.inactive() : newer.confirmProjectChange();
+    first.resolve();
+    await settle();
+    assert.equal(writes, 2);
+    assert.equal(h.render().hasUnsavedChanges, true);
+    later.resolve();
+    if (manualFirst) assert.equal(await older, true);
+    else assert.equal(await latest, true);
+    await settle();
+    assert.equal(h.render().hasUnsavedChanges, false);
+    const rows = await h.load("src/services/projectStorage.ts").getProjectList();
+    assert.deepEqual(rows.map(row => [row.id, row.title]), [[h.state.projectId, "Second"]]);
+  });
+}
+
+for (const editAgain of [false, true]) {
+  test(`a demo copy finishes rendering during file selection, later edit=${editAgain}`, async t => {
+    const h = harness(t);
+    h.failWrites = 0;
+    h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: h.load("src/services/projectRestore.ts").createEditableProject("demo").choreography });
+    h.dispatch({ type: "RENAME_PROJECT", payload: "Saved first" });
+    const pick = deferred();
+    let picked = false;
+    h.picker.getDocumentAsync = () => { picked = true; return pick.promise; };
+    const importing = h.render().importProject();
+    await settle();
+    assert.equal(picked, true);
+    assert.equal(h.state.isDemo, false);
+    h.render().acknowledgeSaveCreatedCopy();
+    if (editAgain) h.dispatch({ type: "RENAME_PROJECT", payload: "Newer edit" });
+    h.render();
+    const file = { text: async () => JSON.stringify({ version: "1.0", project: { title: "Imported" },
+      formations: [{ formationId: "f", name: "Test", videoTime: 0, dancers: [{ id: 1, name: "Dancer 1", x: 36, y: 40 }] }] }) };
+    pick.resolve({ canceled: false, assets: [{ uri: "file:///sample.dance", file }] });
+    assert.equal(await importing, !editAgain, JSON.stringify(h.alerts));
+    assert.equal(h.state.choreography.title, editAgain ? "Newer edit" : "Imported");
+  });
+}
+
+test("the first demo save and a relink while writing still share one automatic copy", async t => {
+  const h = harness(t);
+  h.failWrites = 0;
+  const { createEditableProject } = h.load("src/services/projectRestore.ts");
+  h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: createEditableProject("demo").choreography });
+  h.dispatch({ type: "RENAME_PROJECT", payload: "Demo edit" });
+  const gate = h.gateWrite();
+  const first = h.render().save();
+  await settle();
+  h.dispatch({ type: "RELINK_VIDEO", payload: { uri: "file:///new.mov", format: "mov", duration: 10 } });
+  const next = h.render().save();
+  gate.resolve();
+  assert.equal(await first, false);
+  assert.equal(await next, true);
+  const storage = h.load("src/services/projectStorage.ts");
+  assert.deepEqual((await storage.getProjectList()).map(item => item.id), [h.state.projectId]);
+  assert.equal((await storage.loadProject(h.state.projectId)).video.duration, 10);
+});
+
+test("a manual success timer cannot clear a later autosave error", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = harness(t);
+  h.failWrites = 0;
+  assert.equal(await h.render().save(), true);
+  h.state = { ...h.state, revision: 2 };
+  const service = h.load("src/state/projectSaveService.ts");
+  service.setProjectSaveStatus("error", h.state.projectId);
+  t.mock.timers.tick(2100);
+  assert.equal(service.getProjectSaveStatus(h.state.projectId), "error");
+  assert.equal(h.render().saveStatus, "error");
+});
+
+test("leaving during an explicit copy cannot supersede it and the saved notice expires on the new ID", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h, key, id, store, original } = await conflictHarness(t);
+  assert.equal(await h.render().save({ silent: true }), false);
+  const block = h.gateWrite();
+  const saved = h.render().saveAsCopy();
+  await settle();
+  const leave = h.render().confirmProjectChange();
+  block.resolve();
+  await settle();
+  assert.equal(await saved, true);
+  assert.equal(await settled(leave), false);
+  assert.notEqual(h.state.projectId, id);
+  assert.equal(h.render().saveStatus, "saved");
+  assert.equal(store.get(key), original);
+  assert.equal(JSON.parse(store.get("choreostage.projects.index.v2")).entries.length, 2);
+  t.mock.timers.tick(2100);
+  assert.equal(h.render().saveStatus, "idle");
+});
+
+test("reloading the same ID clears stale conflict and saving states before the next edit", async t => {
+  const { h, id } = await conflictHarness(t);
+  assert.equal(await h.render().save({ silent: true }), false);
+  for (const status of ["conflict", "saving"]) {
+    const service = h.load("src/state/projectSaveService.ts");
+    service.setProjectSaveStatus(status, id);
+    h.state = { ...h.state, sourceRevision: h.state.sourceRevision + 1, revision: 0, savedRevision: 0 };
+    h.render();
+    h.state = { ...h.state, revision: 1 };
+    assert.equal(h.render().saveStatus, "idle");
+    assert.equal(service.getProjectSaveStatus(id), "idle");
+  }
+});
+
+test("a later background conflict cannot hide a failed explicit copy", async t => {
+  const { h, id } = await conflictHarness(t);
+  h.render();
+  const service = h.load("src/state/projectSaveService.ts");
+  const { ProjectChangedError } = h.load("src/services/projectStorage.ts");
+  service.setProjectSaveStatus("copy-error", id);
+  service.setProjectSaveStatus("error", id, new ProjectChangedError());
+  assert.match(text(h.dialog()), /另存失败/);
+});
+
+async function failedLeave(t, via) {
+  const h = harness(t);
+  h.failWrites = 0;
+  const history = h.guardHistory(null, true);
+  assert.equal(await h.render().save({ silent: true }), true);
+  h.render();
+  const original = h.disk;
+  h.dispatch({ type: "RENAME_PROJECT", payload: "Draft B" });
+  h.failWrites = 1;
+  const actions = h.render();
+  const request = via === "page" ? actions.confirmProjectChange() : history.back();
+  await settle();
+  assert.equal(h.render().saveStatus, "error");
+  if (via === "page") assert.equal(h.render().pendingProjectChange, true);
+  else assert.equal(h.alerts[0][0], "未能保存");
+  return { h, original, history, request };
+}
+
+for (const via of ["page", "history"]) {
+  test(`failed leave via ${via} cannot autosave before discard or after leaving`, async t => {
+    const { h, original, history, request } = await failedLeave(t, via);
+    history.inactive();
+    await settle();
+    assert.equal(h.disk, original);
+    if (via === "page") {
+      await h.render().resolveProjectChange("discard");
+      assert.equal(await request, true);
+      history.allow();
+    } else {
+      h.alerts[0][2].find(button => button.text === "仍然离开").onPress();
+      await new Promise(resolve => setTimeout(resolve, 5));
+      assert.equal(history.left, 1);
+    }
+    assert.equal(h.render().hasUnsavedChanges, false);
+    history.inactive();
+    await settle();
+    assert.equal(h.disk, original);
+  });
+}
+
+test("failed leave via page blocks history until cancelled, then background saves resume", async t => {
+  const { h, original, history, request } = await failedLeave(t, "page");
+  history.back();
+  await settle();
+  assert.equal(history.left, 0);
+  assert.equal(h.disk, original);
+  await h.render().resolveProjectChange("cancel");
+  assert.equal(await request, false);
+  history.inactive();
+  await settle();
+  assert.match(h.disk, /Draft B/);
+  assert.equal(h.render().hasUnsavedChanges, false);
+});
+
+test("failed leave via history blocks a second page request but never a newer edit", async t => {
+  const { h, original, history } = await failedLeave(t, "history");
+  assert.equal(await h.render().confirmProjectChange(), false);
+  assert.equal(h.disk, original);
+  h.dispatch({ type: "RENAME_PROJECT", payload: "Draft C" });
+  h.render();
+  history.inactive();
+  await settle();
+  assert.match(h.disk, /Draft C/);
+  h.alerts[0][2].find(button => button.text === "仍然离开").onPress();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(history.left, 0);
+});
+
+test("failed leave via simultaneous page and history shares one decision and releases it on cancel", async t => {
+  const h = harness(t);
+  const history = h.guardHistory(null, true);
+  const request = h.render().confirmProjectChange();
+  history.back();
+  await settle();
+  const page = h.render().pendingProjectChange;
+  assert.equal(Number(page) + h.alerts.length, 1);
+  history.inactive();
+  await settle();
+  assert.equal(h.writes, 0);
+  if (page) {
+    await h.render().resolveProjectChange("cancel");
+  } else {
+    h.alerts[0][2].find(button => button.style === "cancel").onPress();
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.equal(await request, false);
+  assert.equal(history.left, 0);
+  history.inactive();
+  await settle();
+  assert.equal(h.render().hasUnsavedChanges, false);
+  assert.ok(h.writes > 0);
+});
+
+test("failed leave via history cannot dispatch or navigate after unmount", async t => {
+  const { h, history } = await failedLeave(t, "history");
+  h.unmount();
+  h.alerts[0][2].find(button => button.text === "仍然离开").onPress();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(history.left, 0);
+  assert.notEqual(h.state.revision, h.state.savedRevision);
+});
 
 test("web dirty request stays pending without invoking either browser confirm", async (t) => {
   const h = harness(t);

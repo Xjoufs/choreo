@@ -12,6 +12,7 @@ import {
   type TemplateFamily,
 } from "../src/cv/formationRefit";
 import { regularizeFormation } from "../src/cv/formationShape";
+import * as templates from "../src/cv/formationTemplates";
 import {
   generateTemplate,
   MAX_TEMPLATE_PEOPLE,
@@ -815,6 +816,24 @@ test("不可变性与确定性：深冻结入参不抛错，同输入两次调�
   const b1 = refitAcrossFormations(formations, "a", "all", { kind: "add", dancer: added });
   const b2 = refitAcrossFormations(formations, "a", "all", { kind: "add", dancer: added });
   assert.deepEqual(b1, b2);
+});
+
+test("圆形减人和换摆法的分支搜索按模板复用距离矩阵，不把禁用位置带到其他分支", (t) => {
+  const solve = t.mock.method(templates, "hungarian");
+  const dancers = deepFreeze(makeTemplateDancers("circle-15", 15));
+  const remove = refitAfterRemove(dancers, [8]);
+  const rearrange = rearrangeOptions(dancers);
+  assert.deepEqual(remove.map(option => option.key), ["circle-14", "grid-7x2", "keep-gap"]);
+  assert.deepEqual(rearrange.map(option => option.key), ["rows-8-7", "row-15", "column-15"]);
+  const matrices = new Set(solve.mock.calls.map(call => call.arguments[0]));
+  // 预筛和受限求解各可用一份，给不同次序限制的回退再留一份。搜索分支不应每次都重建。
+  const limit = 3 * (templateLibrary(14).length + templateLibrary(15).length);
+  assert.ok(matrices.size <= limit, `两种操作共建了 ${matrices.size} 份距离矩阵，上限 ${limit}`);
+  for (const matrix of matrices) {
+    assert.ok(matrix.every(row => row.every(distance => distance <= Math.hypot(100, 100))), "搜索结束后不能留下禁用标记");
+  }
+  assert.deepEqual(refitAfterRemove(dancers, [8]), remove);
+  assert.deepEqual(rearrangeOptions(dancers), rearrange);
 });
 
 test("性能：15 人规模下 refitAfterAdd(14->15)、refitAfterRemove(15->14)、rearrangeOptions(15) 单次中位数 ≤ 150ms", () => {
