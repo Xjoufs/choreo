@@ -122,7 +122,7 @@ function stageHelp({ page, timeline, mirrored, tidied, realPaths, fullPaths = fa
       <Text key="s" style={[styles.sample, styles.question]}>?</Text>, tx("换位说明后面的「?」：走到这个队形的那段过渡还等你确认。")]);
   }
   if (some((dancer) => dancer.trackingState === "lost" && !dancer.unidentified)) stage.push(["lost", <Sample key="s"><Dot opacity={LOST_OPACITY} /></Sample>,
-    tx("半透明的人：这一段没认出他，先放在上次的位置。")]);
+    tx("半透明表示这张队形里的人物编号或位置待核对")]);
   if (some((dancer) => dancer.unidentified === true)) stage.push(["unknown", <Sample key="s"><Dot mark="?" colour={UNIDENTIFIED_DANCER_COLOR} /></Sample>,
     tx("灰色的「?」：有人站在这里，还不知道是几号。")]);
   // 小图上不画这个圈。

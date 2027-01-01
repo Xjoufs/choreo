@@ -7,14 +7,16 @@ import Svg, { Circle, G, Line, Rect, Text as SvgText } from "react-native-svg";
 
 import { STAGE_COLORS, STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../constants/theme";
 import {
-  assignLabelLanes, isTimeJump, legendTrackKinds, snapTimeToBlock, spreadDancers, timelineSegments, trackPointerX, trackTimeAt,
+  assignLabelLanes, isTimeJump, legendTrackKinds, snapTimeToBlock, stageBadges, timelineSegments, trackPointerX, trackTimeAt,
   type StageMoment, type TimelineBlock,
-  MOVE_EPSILON,
 } from "../cv/formationTimeline";
 import type { FormationDancer } from "../types/formation";
+import type { ShapeFormationHint } from "../types/nativePose";
 import { dancerDisplayColor, dancerInkColor, dancerMarkerLabel, routeColorKey, routeColorPicker } from "../utils/dancerAppearance";
+import { GUESSED_IDENTITY_CONFIDENCE } from "../cv/identityFrames";
 import { formatTime } from "../utils/formatTime";
-import { summarizeCastChange } from "../cv/transitionSummary";
+import { summarizeCastChange, summarizeDancerMove } from "../cv/transitionSummary";
+import { miniSpacing } from "./miniSpacing";
 import { nextStepText } from "../text/nextStepText";
 import type { NextStep, StageRoutes } from "../cv/nextStep";
 import type { TrajectoryMap } from "../cv/realTrajectories";
@@ -52,30 +54,38 @@ export const AHEAD_STRENGTH = 0.45;
 
 interface StageDancerProps {
   dancer: FormationDancer;
+  suggested: boolean;
   position: Animated.ValueXY;
   side: number;
+  badge?: { x: number; y: number; radius: number };
   dim: boolean;
   /** 圆点外一圈细实线描边的颜色：和这个人的走位线、终点圈同色，一眼连上（圆点填色不变）。没有画着他的走位线时是 null，不套圈。 */
   ring: string | null;
 }
 
 /** 舞台上的一个人：位置由 Animated 驱动，时间每跳一格只改动画目标，圆点本身不重画。 */
-const StageDancer = memo(function StageDancer({ dancer, position, side, dim, ring }: StageDancerProps) {
-  const radius = side * DOT_RADIUS_RATIO;
-  const border = Math.max(1, side * 0.012);
+const StageDancer = memo(function StageDancer({ dancer, position, side, dim, ring, badge, suggested }: StageDancerProps) {
+  const radius = badge?.radius ?? side * DOT_RADIUS_RATIO;
+  const compact = badge && radius < 9;
+  const border = compact ? 1 : Math.max(1, radius * (badge ? 0.22 : 0.3));
+  const inset = side * DOT_RADIUS_RATIO - radius;
   // 描边圈：贴着圆点外面一小圈，比前后不确定的橙色虚线环（直径 3.5 个半径）小得多，实线，两者一眼分得开。
   const ringGap = Math.max(1.5, radius * 0.3);
   const ringWidth = Math.max(1, side * 0.006);
   const ringSize = radius * 2 + ringGap * 2;
   const transform = useMemo(() => {
-    const range = { inputRange: [0, 100], outputRange: [onCanvas(0), onCanvas(100)].map((at) => (at / 100) * side - radius) };
+    // 插值区间只随画布变。跨帧修改区间时旧的动画回调可能用上一帧的避让量。
+    const range = { inputRange: [0, 100], outputRange: [onCanvas(0), onCanvas(100)].map((at) => (at / 100) * side - side * DOT_RADIUS_RATIO) };
     return [{ translateX: position.x.interpolate(range) }, { translateY: position.y.interpolate(range) }];
-  }, [position, radius, side]);
+  }, [position, side]);
   const lost = dancer.trackingState === "lost";
   const label = dancerMarkerLabel(dancer);
+  const text = suggested ? label.inside + "?" : label.inside;
+  const fontSize = suggested ? Math.max(8, radius * (label.inside.length > 1 ? .73 : .93))
+    : badge ? Math.max(10, radius * 1.15) : Math.max(9, radius);
   return (
     <Animated.View pointerEvents="none" style={[styles.dancer, {
-      width: radius * 2, height: radius * 2, borderRadius: radius, borderWidth: border,
+      left: inset, top: inset, width: radius * 2, height: radius * 2, borderRadius: radius, borderWidth: border,
       backgroundColor: dancerDisplayColor(dancer), opacity: (lost ? LOST_OPACITY : 1) * (dim ? 0.45 : 1), transform,
     }]}>
       {/* 绝对定位的子视图从边框内侧算起：圈心对准圆点中心（radius − border）。橙色虚线圈也一样，以前少减了边框，偏右下 3 点（盲审第七轮 3.13）。 */}
@@ -88,8 +98,11 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim, rin
       ) : null}
       {/* 和编辑页一样：圆点里是编号（或一两个字符的名字），起的名字写在圆点下面。 */}
       <Text numberOfLines={1} allowFontScaling={false}
-        style={[styles.dancerText, { color: dancerInkColor(dancerDisplayColor(dancer)), fontSize: Math.max(9, radius), width: radius * 8, marginHorizontal: -radius * 3 }]}>
-        {label.inside}
+        style={[styles.dancerText, { color: dancerInkColor(dancerDisplayColor(dancer)), fontSize, width: radius * 8, marginHorizontal: -radius * 3 },
+          // 窄屏仍用完整行高居中。单行文本的默认最大宽度会把 10 显示成 1…。
+          compact && { flexShrink: 0, lineHeight: fontSize, maxWidth: radius * 8,
+            transform: [{ scaleX: Math.min(1, (radius - border) * 2 / (fontSize * text.length * .75)) }] }]}>
+        {text}
       </Text>
       {label.below ? (
         <Text numberOfLines={1} allowFontScaling={false}
@@ -103,7 +116,7 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim, rin
     </Animated.View>
   );
 }, (a, b) => a.position === b.position && a.side === b.side && a.dim === b.dim && a.ring === b.ring && a.dancer.id === b.dancer.id &&
-  a.dancer.name === b.dancer.name && a.dancer.color === b.dancer.color &&
+  a.badge?.radius === b.badge?.radius && a.suggested === b.suggested && a.dancer.name === b.dancer.name && a.dancer.color === b.dancer.color &&
   a.dancer.trackingState === b.dancer.trackingState && a.dancer.depthUncertain === b.dancer.depthUncertain);
 
 /** 舞台上的字（「0:19.3 走」「观众」）多大：平板上舞台大一倍多，人也离得远，字跟着舞台长大一点。 */
@@ -171,11 +184,14 @@ function placeStepLabel(text: string, target: { x: number; y: number } | null, s
  * 舞台是正方形，取所在区域里放得下的最大边长。
  * 走位线、终点圈和圆点外的细描边用同一个「走位颜色」（routeColorPicker：设了颜色用设的，没设的按编号从 8 色里取）。
  */
-export function FormationMotionStage({ moment, time, focusId = null, onFocus, allDancers, nextStep = null, routes = null, children }: {
+export function FormationMotionStage({ moment, time, focusId = null, focusUncertain = false, onFocus, allDancers, nextStep = null, routes = null, positionsOnly = false, children }: {
   moment: StageMoment;
+  /** 同步播放默认突出此刻位置。选中舞者才画他的路线，打开完整路线可显示所有人。 */
+  positionsOnly?: boolean;
   time: number;
   /** 只看这个人的走位线（点舞台上的人选中，点空白恢复）。 */
   focusId?: number | null;
+  focusUncertain?: boolean;
   onFocus?: (id: number | null) => void;
   /** 这支舞里所有出现过的舞者：没设颜色的人取色时跳过其中手动选用的颜色。不给时只看此刻台上的人。 */
   allDancers?: FormationDancer[];
@@ -192,16 +208,16 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const routeColor = useMemo(() => routeColorPicker(colorSource), [colorKey]);
   // 只看一个人：从一览带过来的选择一直有效，他站定时也调淡别人（.workflow/dec-delivery/20-design.md 2.3）。
   // 这一刻台上没有他（未上场、已下场）时不调淡，标签留着、写明他不在台上：以前标签也没了，看不出还在只看他，也没处取消（第七轮复查 b）。
-  const focusDancer = focusId !== null ? moment.dancers.find((dancer) => dancer.id === focusId) : undefined;
+  const focusDancer = focusId !== null ? moment.dancers.find((dancer) => !dancer.unidentified && dancer.id === focusId) : undefined;
   const focusMoving = focusDancer !== undefined;
   const focusKnown = focusDancer ?? allDancers?.find((dancer) => dancer.id === focusId);
   const focusNames = focusId === null ? null : stageNames(focusKnown ?? { id: focusId, name: "", x: 0, y: 0 });
   // 有没认出来的人时，名单里没有他不等于他不在台上：只写「只看」。
-  const focusOffStage = !focusMoving && !moment.dancers.some((dancer) => dancer.unidentified);
+  const focusOffStage = !focusMoving && !focusUncertain && !moment.dancers.some((dancer) => dancer.unidentified);
   // 靠近观众的画在上面，正在只看的那个人最上面；路线和要去的位置按去的地方排，也是他的最上面。
   const followed = ({ id, unidentified }: { id: number; unidentified?: boolean }) => id === focusId && !unidentified;
   const drawn = backToFront(moment.dancers, followed);
-  const moves = backToFront(moment.moves, followed);
+  const moves = backToFront(positionsOnly ? moment.moves.filter(followed) : moment.moves, followed);
   const laterStrength = (id: number) => (focusMoving && focusId !== id ? FOCUS_FADED : AHEAD_STRENGTH);
   /** 某个要挪的人的走位颜色：按此刻台上的他取（设了颜色用他的）；还没上场的按他在别的队形里的取，都找不到时按编号取。 */
   const moveColour = (id: number) => {
@@ -211,6 +227,14 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [badges, setBadges] = useState({ width: 0, height: 0 });
   const side = Math.floor(Math.min(box.width, box.height));
+  // 只排布编号。动画和命中共用同一组圆心，走位线与前后层次始终取实测坐标。
+  const spreadBadges = positionsOnly || (moment.opening === "observed" && moment.dancers.some(d => d.unidentified));
+  const badgesByDancer = useMemo(() => {
+    const full = side * DOT_RADIUS_RATIO;
+    const radius = spreadBadges ? Math.min(full, Math.max(9, side * .03)) : full;
+    const places = stageBadges(moment.dancers, side * SPREAD / 100, radius, spreadBadges);
+    return places && new Map(moment.dancers.map((d, i) => [d, places[i]]));
+  }, [spreadBadges, side, moment.dancers]);
   const reduceMotion = useReducedMotion();
   const positions = useRef(new Map<number | string, Animated.ValueXY>()).current;
   // "?"位的 id 只是占位：用负号单独记它的动画位置，不能从同号真舞者的位置滑过来（等于暗示"?"是他）。
@@ -219,7 +243,10 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const tick = useRef({ from: time, fromAt: 0, to: time, toAt: 0 });
   // 新出现的人直接放在自己的位置上。
   moment.dancers.forEach((dancer) => {
-    if (!positions.has(keyOf(dancer))) positions.set(keyOf(dancer), new Animated.ValueXY({ x: dancer.x, y: dancer.y }));
+    if (!positions.has(keyOf(dancer))) {
+      const { x, y } = badgesByDancer?.get(dancer) ?? dancer;
+      positions.set(keyOf(dancer), new Animated.ValueXY({ x, y }));
+    }
   });
 
   useEffect(() => {
@@ -236,10 +263,11 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
     moment.dancers.forEach((dancer) => {
       const value = positions.get(keyOf(dancer));
       if (!value) return;
-      if (duration <= 0) { value.stopAnimation(); value.setValue({ x: dancer.x, y: dancer.y }); return; }
-      Animated.timing(value, { toValue: { x: dancer.x, y: dancer.y }, duration, easing, useNativeDriver: USE_NATIVE_DRIVER }).start();
+      const { x, y } = badgesByDancer?.get(dancer) ?? dancer;
+      if (duration <= 0) { value.stopAnimation(); value.setValue({ x, y }); return; }
+      Animated.timing(value, { toValue: { x, y }, duration, easing, useNativeDriver: USE_NATIVE_DRIVER }).start();
     });
-  }, [moment.dancers, positions, reduceMotion]);
+  }, [moment.dancers, positions, reduceMotion, badgesByDancer]);
 
   useEffect(() => () => { positions.forEach((value) => value.stopAnimation()); }, [positions]);
 
@@ -252,7 +280,7 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const entering = backToFront(routes?.enters?.filter((dancer) => dancer.id !== ahead?.id) ?? [], followed);
   // 彩圈只套给此刻画着走位线的人，和那条线、那个终点圈对得上。以前站着不动也套着，看着像衣服的颜色：
   // 4 号穿蓝衣套着黄圈，被认成穿黄衣的人（盲审第八轮 1.17）。
-  const routed = new Set([...moment.moves, ...later, ...(ahead ? [ahead] : [])].map((move) => move.id));
+  const routed = new Set([...moves, ...later, ...(ahead ? [ahead] : [])].map((move) => move.id));
   // 右上角的牌子。名字写全放不下（起了长名字、小手机）时写「只看 4 号 亚历山…」，截的是名字，× 总在。
   const calling = (name: string) => (focusOffStage ? tx("{0}不在台上", name) : tx("只看 {0}", name));
   const widthOf = (text: string) => textWidth(text, CHIP_TEXT_SIZE) + 2 * CHIP_PADDING;
@@ -297,7 +325,7 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
             </G>
             {allUnknown ? (
               <SvgText x="50" y="90" fontSize="3.2" fill={STUDIO_COLORS.muted} textAnchor="middle" fontWeight="600">
-                {tx("这段还没编号，暂不画走位线")}
+                {moment.observed ? tx("这一帧暂时认不出编号") : tx("这段还没编号，暂不画走位线")}
               </SvgText>
             ) : null}
             {moment.phase === "empty" ? (
@@ -326,7 +354,10 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
           {/* 换了先后也还是同一个圆点（key 不变），正在走的动画不断。 */}
           {drawn.map((dancer) => (
             <StageDancer key={keyOf(dancer)} dancer={dancer} position={positions.get(keyOf(dancer))!} side={side} ring={!dancer.unidentified && routed.has(dancer.id) ? routeColor(dancer) : null}
-              dim={moment.phase === "before" || (focusMoving && dancer.id !== focusId)} />
+              badge={badgesByDancer?.get(dancer)}
+              suggested={dancer.identityConfidence === GUESSED_IDENTITY_CONFIDENCE && !dancer.unidentified &&
+                (!!moment.observed || !!moment.block?.needsReview)}
+              dim={(moment.phase === "before" && !moment.opening) || (focusMoving && dancer.id !== focusId)} />
           ))}
           {stepLabel ? (
             <View pointerEvents="none" style={[styles.stepLabelBox, { left: stepLabel.left, top: stepLabel.top, width: stepLabel.width }]}>
@@ -343,8 +374,11 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
                 const point = pressPoint(event);
                 if (!point || !(side > 0)) return;
                 const { x, y } = stagePointAt(point.x, point.y, side, INSET);
-                // "?"位不能"只看他的走位"：没有编号，也没有走位线。
-                const hit = dancerAtPoint(drawn.filter((dancer) => !dancer.unidentified), x, y, side * SPREAD, DOT_RADIUS_RATIO * 100 / SPREAD);
+                // 与显示共用编号中心和半径。点问号不穿透到旁人。
+                const targets = badgesByDancer ? drawn.map(d => ({ ...d, ...badgesByDancer.get(d) })) : drawn;
+                const radius = badgesByDancer?.get(drawn[0])?.radius ?? side * DOT_RADIUS_RATIO;
+                const hit = dancerAtPoint(targets, x, y, side * SPREAD, radius * 100 / (side * SPREAD));
+                if (hit !== null && targets.some(d => d.id === hit && d.unidentified)) return;
                 // 点谁就只看谁（别人调淡，所以站定时也看得出选中了谁）；再点他或点空白恢复。
                 onFocus(hit === null || hit === focusId ? null : hit);
               }} />
@@ -379,28 +413,34 @@ const MINI_DOT_RADIUS = 6;
  * 只看一个人：画他从上一个队形的位置到这里的整条线，起点画一个空心圈。
  */
 export function miniMoveMarks(shown: ReadonlyArray<FormationDancer>, previous: ReadonlyArray<FormationDancer> | undefined,
-  focusId: number | null): MiniMoveMark[] {
+  focusId: number | null, current = shown, zoom = 1, radius = MINI_DOT_RADIUS): MiniMoveMark[] {
   if (!previous) return [];
   // "?"位（没认出来的人）不和任何人配对：两头都不画"从哪来"（审查第 1 轮必须改 4）。
   const before = new Map(previous.filter((dancer) => !dancer.unidentified).map((dancer) => [dancer.id, dancer]));
+  const now = new Map(current.filter(dancer => !dancer.unidentified).map(dancer => [dancer.id, dancer]));
   return shown.flatMap((dancer): MiniMoveMark[] => {
-    const from = dancer.unidentified ? undefined : before.get(dancer.id);
-    if (!from || (focusId !== null && dancer.id !== focusId)) return [];
-    const dx = from.x - dancer.x;
-    const dy = from.y - dancer.y;
+    if (dancer.unidentified || (focusId !== null && dancer.id !== focusId)) return [];
+    const start = before.get(dancer.id), end = now.get(dancer.id);
+    if (!start || !end || summarizeDancerMove(previous, current, dancer.id).kind !== "move") return [];
+    // 只看一人的线和说明使用同一对站位。圆点避让和整张卡放大都不能制造一步。
+    const [from, to] = zoomedSpots([start, end], zoom);
+    const dx = from.x - to.x;
+    const dy = from.y - to.y;
     const distance = Math.hypot(dx, dy);
-    if (distance < MOVE_EPSILON) return [];
-    if (focusId !== null) return [{ id: dancer.id, ...insideMini(from, dancer), x2: dancer.x, y2: dancer.y, full: true }];
+    if (focusId !== null) {
+      const badge = Math.hypot(to.x - dancer.x, to.y - dancer.y) > radius ? dancer : undefined;
+      return [{ id: dancer.id, ...insideMini(from, to), x2: to.x, y2: to.y, full: true, badge }];
+    }
     // 尾巴从圆点边上起，最长 MINI_TAIL，不超过实际走的距离。
-    const length = Math.min(MINI_TAIL, distance - MINI_DOT_RADIUS);
+    const length = Math.min(MINI_TAIL, distance - radius);
     if (length <= 1) return [];
     const ux = dx / distance;
     const uy = dy / distance;
-    return [{ id: dancer.id, x1: dancer.x + ux * (MINI_DOT_RADIUS + length), y1: dancer.y + uy * (MINI_DOT_RADIUS + length),
-      x2: dancer.x + ux * MINI_DOT_RADIUS, y2: dancer.y + uy * MINI_DOT_RADIUS, full: false }];
+    return [{ id: dancer.id, x1: dancer.x + ux * (radius + length), y1: dancer.y + uy * (radius + length),
+      x2: dancer.x + ux * radius, y2: dancer.y + uy * radius, full: false }];
   });
 }
-export interface MiniMoveMark { id: number; x1: number; y1: number; x2: number; y2: number; full: boolean }
+export interface MiniMoveMark { id: number; x1: number; y1: number; x2: number; y2: number; full: boolean; badge?: { x: number; y: number } }
 /** 这张卡按这个队形自己放大，他上一个队形可能站到画外去了：起点停在画的边上，线还是朝那个方向，空心圈看得见。 */
 function insideMini(from: { x: number; y: number }, to: { x: number; y: number }): { x1: number; y1: number } {
   const [low, high] = [MINI_DOT_RADIUS, 100 - MINI_DOT_RADIUS];
@@ -422,8 +462,9 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers, pr
   /** 这张卡画几倍（cardZoom）；「从哪来」的上一个队形也用这个倍数。 */
   zoom?: number;
 }) {
-  const shown = useMemo(() => backToFront(spreadDancers(zoomedSpots(dancers, zoom), MINI_DOT_RADIUS * 2), (dancer) => dancer.id === focusId && !dancer.unidentified), [dancers, zoom, focusId]);
-  const marks = useMemo(() => miniMoveMarks(shown, previous && zoomedSpots(previous, zoom), focusId), [shown, previous, focusId, zoom]);
+  const { spots, radius } = useMemo(() => miniSpacing(zoomedSpots(dancers, zoom), MINI_DOT_RADIUS), [dancers, zoom]);
+  const shown = useMemo(() => backToFront(spots, dancer => dancer.id === focusId && !dancer.unidentified), [spots, focusId]);
+  const marks = useMemo(() => miniMoveMarks(shown, previous, focusId, dancers, zoom, radius), [shown, previous, focusId, dancers, zoom, radius]);
   // 谁刚上场，和卡片下面那行「2 号上场」同一个算法。只看一个人时只给他画，和尾巴一样；第一张卡那行写的是「上场：左侧」，也画。
   const entered = useMemo(() => (focusId === null ? summarizeCastChange(previous ?? null, dancers).entered
     : summarizeCastChange(previous ?? [], dancers).entered.filter((id) => id === focusId)), [dancers, previous, focusId]);
@@ -444,6 +485,11 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers, pr
           <Line key={`m-${mark.id}`} x1={mark.x1} y1={mark.y1} x2={mark.x2} y2={mark.y2} stroke={colours.get(mark.id)}
             strokeWidth={mark.full ? "2" : "2.4"} strokeLinecap="round" strokeDasharray={mark.full ? "4 3" : undefined} opacity={0.85} />
         ))}
+        {/* 密集时编号可能离开原位。虚线止于站位，再用细实线指到它的编号。 */}
+        {marks.map(mark => mark.badge && (
+          <Line key={`a-${mark.id}`} testID={`mini-anchor-${mark.id}`} x1={mark.x2} y1={mark.y2} x2={mark.badge.x} y2={mark.badge.y}
+            stroke={colours.get(mark.id)} strokeWidth="1" opacity={0.85} />
+        ))}
         {marks.filter((mark) => mark.full).map((mark) => (
           <Circle key={`o-${mark.id}`} cx={mark.x1} cy={mark.y1} r={MINI_DOT_RADIUS - 1} fill="none" stroke={colours.get(mark.id)}
             strokeWidth="1.4" opacity={0.85} />
@@ -454,7 +500,7 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers, pr
             strokeWidth="1.4" opacity={0.85} />
         ))}
         {shown.map((dancer) => (
-          <Circle key={dancer.id} cx={dancer.x} cy={dancer.y} r={MINI_DOT_RADIUS} fill={dancerDisplayColor(dancer)}
+          <Circle key={dancer.id} cx={dancer.x} cy={dancer.y} r={radius} fill={dancerDisplayColor(dancer)}
             opacity={(dancer.trackingState === "lost" ? LOST_OPACITY : 1) * fade(dancer.id)} />
         ))}
         {shown.map((dancer) => (
@@ -476,6 +522,8 @@ export const TRACK_SWATCH = StyleSheet.create({
   moveReview: { height: 4, backgroundColor: STUDIO_COLORS.warning, opacity: 1 },
   still: { height: 2, backgroundColor: STUDIO_COLORS.muted, opacity: 0.35 },
   gap: { backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  // 形状队形标记（D10o）：虚线空心感色块，一眼看出「还不是卡」（站定是实心蓝、待确认是实心黄）。
+  shapeHint: { backgroundColor: STUDIO_COLORS.accentSoft, borderWidth: 1, borderStyle: "dashed", borderColor: STUDIO_COLORS.accent },
 });
 
 /**
@@ -483,11 +531,13 @@ export const TRACK_SWATCH = StyleSheet.create({
  * 真实轨迹时「原地」「空档」按时间条同一套时段判断（legendTrackKinds）：只把真正走动的几秒画成换位，
  * 其余画成"原地"；没人有走动段的过渡照样有空档（审查第 2 轮 A6）。
  */
-export function FormationLegend({ timeline, realPaths = false, trajectories, pendingMoves }: {
+export function FormationLegend({ timeline, realPaths = false, trajectories, pendingMoves, shapeHints }: {
   timeline: TimelineBlock[];
   realPaths?: boolean;
   trajectories?: TrajectoryMap;
   pendingMoves?: ReadonlySet<string>;
+  /** 时间条上画着的形状队形标记（D10o）：有就多列一项。 */
+  shapeHints?: readonly ShapeFormationHint[];
 }) {
   const kinds = useMemo(() => legendTrackKinds(timeline, { realPaths, trajectories }), [realPaths, timeline, trajectories]);
   const items: Array<[string, object]> = [[tx("站定"), TRACK_SWATCH.hold]];
@@ -497,6 +547,7 @@ export function FormationLegend({ timeline, realPaths = false, trajectories, pen
   if (pendingMoves?.size) items.push([tx("过渡待确认"), TRACK_SWATCH.moveReview]);
   if (kinds.still) items.push([tx("原地：这几秒没人在走"), TRACK_SWATCH.still]);
   if (kinds.gap) items.push([tx("空档：没有识别到站定的队形"), TRACK_SWATCH.gap]);
+  if (shapeHints?.length) items.push([tx("可能是队形（点选添加）"), TRACK_SWATCH.shapeHint]);
   const hasLost = timeline.some((block) => block.dancers.some((dancer) => dancer.trackingState === "lost"));
   return (
     <View style={styles.legend}>
@@ -509,7 +560,7 @@ export function FormationLegend({ timeline, realPaths = false, trajectories, pen
       {hasLost ? (
         <View style={styles.legendItem}>
           <View style={[styles.legendDot, { opacity: LOST_OPACITY }]} />
-          <Text style={styles.legendText}>{tx("半透明的人：这一段没认出来，沿用上次的位置")}</Text>
+          <Text style={styles.legendText}>{tx("半透明表示这张队形里的人物编号或位置待核对")}</Text>
         </View>
       ) : null}
     </View>
@@ -538,6 +589,12 @@ export interface FormationTrackProps {
   initialWidth?: number;
   /** 开始拖、拖完各通知一次：放在能上下滚的页面里时，拖着的这段时间那一页先别滚。 */
   onDragChange?: (dragging: boolean) => void;
+  /** 形状队形标记（D10o，visibleShapeHints 已筛过）：画成虚线块，还不是卡。 */
+  shapeHints?: readonly ShapeFormationHint[];
+  /** 选中的那条标记加粗边框。 */
+  activeHintId?: string | null;
+  /** 轻点（不是拖）点中一条标记：跳到它的代表时刻并通知（由页面出「加为队形」条）。点在已有卡的吸附范围里照旧落到卡上。 */
+  onSelectShapeHint?: (hint: ShapeFormationHint) => void;
 }
 
 /** 队形块在屏幕上至少这么宽，再短的站定也看得见。 */
@@ -557,7 +614,7 @@ const LABEL_LANES = 3;
  * 深色空白是没有识别到站定队形的空档；竖线是当前时刻。
  * 点一下跳到那里（点在块旁边会落到那个队形上；点在换位线上就停在那里），也可以按住拖动。
  */
-export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条"), trajectories, pendingMoves, initialWidth = 0, onDragChange }: FormationTrackProps) {
+export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条"), trajectories, pendingMoves, initialWidth = 0, onDragChange, shapeHints, activeHintId, onSelectShapeHint }: FormationTrackProps) {
   const [width, setWidth] = useState(initialWidth);
   const [held, setHeld] = useState(false);
   const trackRef = useRef<ViewInstance | null>(null);
@@ -598,7 +655,11 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
   };
   const handleRelease = (event: GestureResponderEvent) => {
     const target = trackTimeAt(pointerX(event), width, duration);
-    if (target !== null) onSeek?.(drag.current.moved ? target : snapTimeToBlock(timeline, target, (SNAP_PX / width) * duration, segments));
+    const hint = target !== null && !drag.current.moved ? shapeHintAt(timeline, shapeHints, target, SNAP_PX / width * duration, MIN_BLOCK_PX / width * duration) : undefined;
+    if (hint && onSelectShapeHint) {
+      onSeek?.(hint.representativeTime);
+      onSelectShapeHint(hint);
+    } else if (target !== null) onSeek?.(drag.current.moved ? target : snapTimeToBlock(timeline, target, (SNAP_PX / width) * duration, segments));
     letGo();
   };
   const handleAccessibilityAction = (event: AccessibilityActionEvent) => {
@@ -641,8 +702,19 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
               style={[segment.kind === "move" ? styles.moveBar : styles.stillBar, pending && TRACK_SWATCH.moveReview,
                 { left: px(segment.start), width: Math.max(pending ? MIN_BLOCK_PX : 1, px(segment.end) - px(segment.start)) }]} />;
           }
-          if (segment.kind !== "hold" || !segment.block) return null;
-          const block = segment.block;
+          return null;
+        }) : null}
+        {/* 形状队形标记（D10o）：画在空档层之上、实心卡之下。 */}
+        {width > 0 ? (shapeHints ?? []).map((hint) => {
+          if (hint.startTime >= duration) return null;
+          const hintWidth = Math.max(MIN_BLOCK_PX, px(hint.endTime) - px(hint.startTime));
+          return <View key={hint.hintId} testID={`track-shape-hint-${hint.hintId}`} pointerEvents="none" style={[
+            styles.block, TRACK_SWATCH.shapeHint, hint.hintId === activeHintId && styles.shapeHintActive,
+            { left: Math.min(px(hint.startTime), Math.max(0, width - hintWidth)), width: hintWidth }]} />;
+        }) : null}
+        {/* 一个造型可以跨过走动段，队形标记始终按卡片画一次。 */}
+        {width > 0 ? timeline.map((block) => {
+          if (block.start >= duration || !(block.end > block.start)) return null;
           const blockWidth = Math.max(MIN_BLOCK_PX, px(block.end) - px(block.start));
           return <View key={block.formationId} pointerEvents="none" style={[
             styles.block, block.estimated && TRACK_SWATCH.estimated, block.needsReview && TRACK_SWATCH.review,
@@ -659,7 +731,21 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
   );
 }
 
+/**
+ * 轻点落在哪条形状队形标记上（D10o）：已有卡的吸附范围（snap）优先，不抢；标记本身再短也按 minSpan 宽算命中。
+ */
+export function shapeHintAt(timeline: readonly TimelineBlock[], hints: readonly ShapeFormationHint[] | undefined, time: number,
+  snap: number, minSpan: number): ShapeFormationHint | undefined {
+  if (!hints?.length || !Number.isFinite(time)) return;
+  if (timeline.some((block) => time >= block.start - snap && time <= block.end + snap)) return;
+  return hints.find((hint) => {
+    const pad = Math.max(0, (minSpan - (hint.endTime - hint.startTime)) / 2);
+    return time >= hint.startTime - pad && time <= hint.endTime + pad;
+  });
+}
+
 const styles = StyleSheet.create({
+  shapeHintActive: { borderWidth: 1.5 },
   stageFit: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
   trackUnmeasured: { opacity: 0 },
   dancer: {

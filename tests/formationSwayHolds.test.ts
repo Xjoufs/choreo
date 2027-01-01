@@ -4,8 +4,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { mergeSimilarNeighbours, neighbourMergeLocks } from "../src/cv/autoFormationAnalysis";
+import { buildAutoFormationAnalysisRun, mergeSimilarNeighbours, neighbourMergeLocks } from "../src/cv/autoFormationAnalysis";
 import { frameMotionOf } from "../src/cv/holdSegmentation";
+import { planMomentSave, rebuildWithSwap, swapKeepingEdits } from "../src/cv/runCorrections";
 import { assembleFormationRunFromFrames, assembleFormationRunStages } from "../src/cv/identityAnalysis";
 import type { FormationDancer } from "../src/types/formation";
 import type {
@@ -45,6 +46,122 @@ function makePoseFrame(timestamp: number, people: Person[]): NativePoseFrameDete
     needsReview: false,
   };
 }
+
+function borrowedWindow(count: number, mirrored: boolean, direction: -1 | 1) {
+  const frames = Array.from({ length: 21 }, (_, k) => {
+    const f = makePoseFrame(k / 10, Array.from({ length: count }, (_, i) => {
+      const offset = i === 1 ? 20 * Math.max(-3, Math.min(3, k - 10)) : 0;
+      const x = WIDTH / 2 + (i - (count - 1) / 2) * 225 + offset;
+      return { id: i + 1, x: mirrored ? WIDTH - x : x, y: 740 };
+    }));
+    f.rawDetectionCount = f.detectionCount = count;
+    for (const [i, p] of f.persons.entries()) {
+      const { x, y } = p.footPoint!;
+      p.keypoints = ["left_hip", "right_hip", "left_ankle", "right_ankle"].map((name, j) =>
+        ({ name, x: x + (j % 2 ? 12 : -12), y: y - (j < 2 ? 180 : 0), score: 0.96 }));
+      f.detectionCandidates![i].keypoints = p.keypoints;
+    }
+    return f;
+  });
+  const original = frames[10].persons[1];
+  const donor = frames[10 + direction * 2].persons[1];
+  // 两侧有连续观测，只有一侧能核实借框的来源。换掉 persons，保留检测器给的实框。
+  for (const k of [9, 10, 11, 10 - direction * 2]) frames[k].persons[1] = { ...donor };
+  const project = (stageLateral: "body" | "foot" = "body") => buildAutoFormationAnalysisRun({
+    frames, expectedPeople: count, sampleFps: 10, maxFormations: 5, minStableSeconds: 1.5, calibration: null,
+    platform: "ios", model: "pose-960-coreml", engine: "coreml", targetPoints: [], stageLateral,
+    frameMotion: t => ({ hold: 1, calmness: Math.abs(t - 1), loose: t !== 1, standing: t === 1 }),
+  }).segments[0].dancers.find(d => d.id === 2)!;
+  return { frames, original, project };
+}
+
+test("借框定位只用当前独占实框，不重写身份或脚点切段，前后借和镜像均可", () => {
+  for (const count of [3, 5, 8]) for (const mirrored of [false, true]) for (const direction of [-1, 1] as const) {
+    const { frames, original, project } = borrowedWindow(count, mirrored, direction);
+    const before = JSON.stringify(frames);
+    const foot = project("foot"), actual = project();
+    assert.equal(JSON.stringify(frames), before);
+    frames[10].persons[1] = original;
+    const expected = project();
+    assert.notEqual(foot.x, expected.x);
+    assert.deepEqual(actual, expected);
+  }
+});
+
+test("借框定位遇到邻帧另一处同号实框或不同来源的借框时保留原位", () => {
+  for (const at of [11, 12]) {
+    const { frames, project } = borrowedWindow(5, false, -1);
+    const other = frames[12].persons[1] = { ...frames[12].persons[1], ...frames[12].detectionCandidates![4] };
+    frames[12].persons.pop();
+    if (at === 11) {
+      frames[11].persons[1] = { ...other };
+      frames[12].persons[1] = { ...frames[10].persons[1] };
+    }
+    assert.equal(project().x, project("foot").x);
+  }
+});
+
+test("借框定位存此刻仍核实原始前后帧，插入和替换与实框独立重算一致", () => {
+  const { frames, original } = borrowedWindow(5, false, -1);
+  const make = () => buildAutoFormationAnalysisRun({
+    frames, expectedPeople: 5, sampleFps: 10, maxFormations: 5, minStableSeconds: 1.5, calibration: null,
+    platform: "ios", model: "pose-960-coreml", engine: "coreml", targetPoints: [],
+    identity: {
+      method: "anchored-offline-colour-v1", detectionSource: "native", detectionFps: 10, tracking: "auto",
+      anchorTimes: [0], usableClicks: [5], labelsBySource: {}, consistencyCuts: 0, corrections: [],
+      precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0, tier: "fair" },
+    },
+    frameMotion: t => ({ hold: 1, calmness: Math.abs(t - 1), loose: t !== 1, standing: t === 1 }),
+  });
+  const snapshot = () => {
+    const run = make();
+    const replace = planMomentSave(run, run.formations, null, 1, 0.5);
+    const insert = planMomentSave({ ...run, formations: [], segments: [] }, [], null, 1, 0.5);
+    assert.ok("kind" in replace && replace.kind === "replace");
+    assert.ok("kind" in insert && insert.kind === "insert");
+    return [replace.dancers, insert.formation.rawDancers, insert.formation.dancers];
+  };
+  const before = JSON.stringify(frames);
+  const result = snapshot();
+  assert.equal(JSON.stringify(frames), before);
+  frames[10].persons[1] = original;
+  assert.deepEqual(result, snapshot());
+});
+
+test("借框定位遇到来源冲突、缺采、多余框、弱髋和未被证实的邻居仍用旧位置", () => {
+  for (const change of [
+    (f: NativePoseFrameDetection[]) => {
+      f[12].persons[1] = { ...f[12].persons[1], ...f[12].detectionCandidates![2] };
+      f[12].persons[2] = { ...f[12].persons[2], ...f[12].detectionCandidates![1] };
+    },
+    (f: NativePoseFrameDetection[]) => { f[11].detectionCandidates = []; },
+    (f: NativePoseFrameDetection[]) => { f[10].detectionCandidates!.push(f[10].detectionCandidates![1]); },
+    (f: NativePoseFrameDetection[]) => { f[9].detectionCandidates![1].keypoints[0].score = 0.1; },
+    (f: NativePoseFrameDetection[]) => { f[8].persons[1].identityConfidence = 0.6; },
+    (f: NativePoseFrameDetection[]) => { delete f[8].rawDetectionCount; },
+    (f: NativePoseFrameDetection[]) => { f[12].detectionCount = 0; },
+    (f: NativePoseFrameDetection[]) => { f[10].persons[0].identityConfidence = NaN; },
+    (f: NativePoseFrameDetection[]) => { f[10].persons[0].targetDancerId = 99; },
+      (f: NativePoseFrameDetection[]) => { f[9].persons[1].trackId = "dancer-4"; },
+      (f: NativePoseFrameDetection[]) => { f[11].persons[1].identityConfidence = .6; },
+      (f: NativePoseFrameDetection[]) => { f[9].persons[1].needsReview = true; },
+      (f: NativePoseFrameDetection[]) => { f[9].rawDetectionCount = 6; },
+      (f: NativePoseFrameDetection[]) => { f[11].detectionCount = 4; },
+      (f: NativePoseFrameDetection[]) => {
+        f[8].detectionCandidates!.pop();
+        f[8].rawDetectionCount = f[8].detectionCount = 4;
+      },
+      (f: NativePoseFrameDetection[]) => {
+        f[12].detectionCandidates!.push(f[12].detectionCandidates![4]);
+        f[12].rawDetectionCount = f[12].detectionCount = 6;
+      },
+    (f: NativePoseFrameDetection[]) => { f[10].persons[2] = { ...f[10].persons[2], ...f[10].detectionCandidates![1] }; },
+  ]) {
+    const { frames, project } = borrowedWindow(5, false, -1);
+    change(frames);
+    assert.equal(project().x, project("foot").x);
+  }
+});
 
 /** 5 人一排（间距 0.75 人高），1 号最左。 */
 const BASE_X = [560, 860, 1160, 1460, 1760].map((x) => x - 200);
@@ -88,6 +205,294 @@ function swayFrames(
   return frames;
 }
 
+/** 左边一对先换，大家原地跳 1.6 秒，右边一对再换。期间 2、4 在前，3 居中。 */
+function betweenCrossings(travel: "none" | "group" | "solo" = "none"): NativePoseFrameDetection[] {
+  const ramp = (u: number) => Math.max(0, Math.min(1, u));
+  return Array.from({ length: 97 }, (_, k) => {
+    const t = k / 10;
+    const moving = Math.max(0, Math.min(1.6, t - 4));
+    return makePoseFrame(t, BASE_X.map((x, i) => {
+      const id = i + 1;
+      const first = (id === 1 ? 1 : id === 2 ? -1 : 0) * 300 * (1 - ramp(t - 3));
+      const last = (id === 4 ? 1 : id === 5 ? -1 : 0) * 300 * ramp(t - 5.6);
+      const depth = id === 2 || id === 4 ? 80 : id === 3 ? 40 : 0;
+      return {
+        id,
+        x: x + first + last + jitter(id, k) + (travel === "group" ? 95 * moving : 0),
+        y: 700 + depth + jitter(id, k) * 0.2 + (travel === "solo" && id === 3 ? 72 * moving : 0),
+      };
+    }));
+  });
+}
+
+/** 连续三次换位。前两次各自站定，第二次离前一段的边界不到一秒。 */
+function quickChanges(mirrored = false, travel: "none" | "group" | "solo" | "sidestep" = "none",
+  { step = 0.4, span = 1.8, noise = 1 } = {}) {
+  const ramp = (t: number) => Math.min(1, Math.max(0, t));
+  const start = 5.6 + step;
+  const end = start + span;
+  const swap = (slot: number, start: number) => slot < start ? slot
+    : (slot - start) % 2 ? slot - 1 : Math.min(slot + 1, 4);
+  return Array.from({ length: Math.round((end + step + 3) * 10) + 1 }, (_, k) => {
+    const t = k / 10;
+    const walking = Math.max(0, Math.min(span, t - start));
+    return makePoseFrame(t, BASE_X.map((_, i) => {
+      const prev = travel === "sidestep" ? i : swap(i, 0);
+      const slot = i + (swap(prev, 1) - prev) * (1 - ramp(t - 3))
+        + (prev - i) * (1 - ramp((t - 5.6) / step)) + (swap(i, 1) - i) * ramp((t - end) / step);
+      const drift = travel === "sidestep" ? 120 * ramp((t - 5.6) / step) : travel === "group" ? 95 * walking : 0;
+      const offset = noise * jitter(i + 1, k);
+      const x = WIDTH / 2 + 228 * (slot - 2) + offset + drift;
+      return {
+        id: i + 1, x: mirrored ? WIDTH - x : x,
+        y: 700 + (i % 3) * 40 + offset * 0.2 + (travel === "solo" && i === 2 ? 72 * walking : 0),
+      };
+    }));
+  });
+}
+
+test("紧邻两次站定分别保留，锁定时段不吞两侧换位，镜像同样适用", () => {
+  for (const mirrored of [false, true]) {
+    const result = run(quickChanges(mirrored));
+    const { segments, formations, formationTransitions } = result;
+    assert.equal(segments.length, 4, JSON.stringify(segments.map(s => [s.startTime, s.representativeTime, s.endTime])));
+    assert.deepEqual(formations.map(f => [...f.rawDancers!].sort((a, b) => a.x - b.x)
+      .map(d => d.id).join("")), ["24153", "21435", "12345", "13254"].map(order =>
+        mirrored ? [...order].reverse().join("") : order));
+    const middle = segments[2];
+    assert.ok(middle.startTime >= 6 && middle.startTime < middle.endTime && middle.endTime <= 7.8);
+    assert.ok(middle.startTime <= middle.representativeTime && middle.representativeTime <= middle.endTime);
+    assert.ok(middle.sourceFrameTimestamps.length >= 16);
+    const samples = middle.sourceFrameTimestamps;
+    assert.ok(middle.startTime > samples[0] && middle.endTime < samples[samples.length - 1]);
+    assert.equal(formationTransitions.length, 3);
+    for (const [i, transition] of formationTransitions.entries()) {
+      assert.equal(transition.startTime, segments[i].endTime);
+      assert.equal(transition.endTime, segments[i + 1].startTime);
+      assert.equal(transition.duration, Number((transition.endTime - transition.startTime).toFixed(2)));
+    }
+  }
+});
+
+test("慢换位后紧邻段的播放从连续站稳的首个半窗中点开始，起步时不锁卡", () => {
+  for (const mirrored of [false, true]) {
+    const frames = quickChanges(mirrored, "none", { step: 1.2, span: 1.5, noise: 0.5 });
+    const moved = run(frames).segments.find(s => s.representativeTime >= 6.8 && s.representativeTime <= 8.3);
+    assert.ok(moved);
+    assert.equal(moved.startTime, 7.3);
+    assert.ok(moved.endTime <= 8.3 && moved.endTime > moved.startTime);
+  }
+});
+
+test("队形上限只够原有三张时，紧邻段不能挤掉片尾", () => {
+  const { run: result } = assembleFormationRunStages({
+    frames: quickChanges(), expectedPeople: 5, sampleFps: 10, calibration: null,
+    platform: "ios", engine: "coreml", model: "pose-960-coreml", targetPoints: [], maxFormations: 3,
+  });
+  assert.deepEqual(result.segments.map(s => s.representativeTime), [0.6, 5.1, 10.9]);
+  assert.deepEqual(result.formationTransitions.map(t => [t.startTime, t.endTime]), [[2.7, 3.8], [5.8, 8.6]]);
+});
+
+test("紧邻段名额只扣实际成卡，兼容毫秒采样和没有成卡的短窗", () => {
+  const sequence = [quickChanges(), quickChanges(true, "none", { span: 2.2 }), quickChanges(false, "none", { span: 2.2 })].flat();
+  for (const minStableSeconds of [1.5, 1.7]) {
+    const frames = sequence.map((f, i) => ({ ...f, timestamp: minStableSeconds === 1.5 ? Math.round(100.1 * i) / 1000 : i / 10 }));
+    const options = { frames, expectedPeople: 5, sampleFps: 10, minStableSeconds, calibration: null,
+      platform: "ios" as const, engine: "coreml" as const, model: "pose-960-coreml", targetPoints: [] };
+    const reps = (maxFormations: number) => assembleFormationRunFromFrames({ ...options, maxFormations }).segments.map(s => s.representativeTime);
+    const original = reps(9);
+    const extra = reps(12).filter(t => !original.includes(t));
+    assert.equal(original.length, 9);
+    assert.ok(original[8] > 32);
+    assert.equal(extra.length, minStableSeconds === 1.5 ? 3 : 2);
+    assert.deepEqual(reps(10), [...original, extra[0]].sort((a, b) => a - b));
+  }
+});
+
+test("紧邻同序侧移不向远处借换位，保留原卡的代表时刻和终点", () => {
+  for (const mirrored of [false, true]) {
+    const { segments } = run(quickChanges(mirrored, "sidestep"));
+    assert.equal(segments.length, 3);
+    assert.deepEqual([segments[1].startTime, segments[1].representativeTime, segments[1].endTime], [3.8, 4.9, 5.7]);
+  }
+});
+
+test("紧邻段仍在移位、弱号、缺采或借框时不补", () => {
+  const weak = quickChanges();
+  weak[69].persons[2].identityConfidence = 0;
+  const borrowed = quickChanges();
+  borrowed[69].detectionCandidates!.pop();
+  const gap = quickChanges().filter(f => f.timestamp !== 6.9);
+  for (const frames of [weak, borrowed, gap, quickChanges(false, "group"), quickChanges(false, "solo")]) {
+    assert.ok(!run(frames).segments.some(s => s.representativeTime >= 6 && s.representativeTime <= 7.8));
+  }
+});
+
+/** 全组原地摆，左右两端各一对用 0.4 秒交换，短暂停一下再前后散开。 */
+function crossingAtTail(start: number, mirrored = false, turnBack = false): NativePoseFrameDetection[] {
+  const ramp = (u: number) => Math.max(0, Math.min(1, u));
+  return Array.from({ length: start + 20 }, (_, k) => {
+    const step = k - start;
+    const crossing = ramp(step / 4) - (turnBack ? ramp((step - 5) / 2) : 0);
+    const sway = 100 * Math.sin(k * Math.PI * 2 / 16);
+    const spread = 125 * (ramp((10 - k) / 8) + ramp((step - 7) / 6));
+    return makePoseFrame(k / 10, [1, -1, 0, 1, -1].map((direction, i) => ({
+      id: i + 1,
+      x: WIDTH / 2 + (mirrored ? -1 : 1) * (120 * (i - 2 + direction * crossing) + sway),
+      y: 700 + (i % 2 === 0 ? spread : -spread),
+    })));
+  });
+}
+
+function beforeCrossing(frames = crossingAtTail(34)): AutoFormationAnalysisRun {
+  return { ...run(frames), identity: {
+    method: "anchored-offline-colour-v1", detectionSource: "mock", detectionFps: 10, tracking: "auto",
+    anchorTimes: [], usableClicks: [], labelsBySource: {}, consistencyCuts: 0, corrections: [],
+    precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0, tier: "good" },
+  } };
+}
+
+test("区间改号不丢原地摆动，未剪短采样，不改实框，镜像也成立", () => {
+  for (const mirror of [false, true]) {
+    const old = beforeCrossing(crossingAtTail(34, mirror));
+    const before = JSON.stringify(old);
+    const next = rebuildWithSwap(old, null, 1.2, 1, 2, { endTime: 4 });
+    assert.equal(JSON.stringify(old), before);
+    assert.equal(next.formations.length, 1);
+    const [s] = next.segments;
+    assert.equal(s.representativeTime, 2.8);
+    assert.deepEqual(s.sourceFrameTimestamps, old.segments[0].sourceFrameTimestamps);
+    assert.deepEqual(s.positionFrameTimestamps, old.segments[0].positionFrameTimestamps);
+    for (const [i,f] of next.frames.entries()) {
+      assert.equal(f.detectionCandidates, old.frames[i].detectionCandidates);
+      assert.equal(f.persons[0].targetDancerId, i >= 12 && i < 40 ? 2 : 1);
+    }
+    assert.equal(s.dancers.find(p => p.id === 2)?.x, old.segments[0].dancers.find(p => p.id === 1)?.x);
+  }
+});
+
+test("原卡本身错号时按改后的号重算，不能把旧位置和旧号一起带回", () => {
+  const right = beforeCrossing();
+  const wrong = rebuildWithSwap(right, null, 0, 1, 2);
+  const fixed = rebuildWithSwap(wrong, null, 1.2, 1, 2, { endTime: 4 });
+  const x = (r: AutoFormationAnalysisRun) => r.formations[0]?.dancers.find(p => p.id === 1)?.x;
+  assert.notEqual(x(wrong), x(right));
+  assert.equal(x(fixed), x(right));
+  assert.equal(fixed.frames[28].persons[0].targetDancerId, 1);
+  assert.equal(fixed.frames[40].persons[0].targetDancerId, 2);
+});
+
+test("旧段中途改号、旧段不完整、删段或无实测来源均不借旧段", () => {
+  const old = beforeCrossing();
+  const [s] = old.segments;
+  const count = (r: AutoFormationAnalysisRun, at = 1.2) => rebuildWithSwap(r, null, at, 1, 2, { endTime: 4 }).formations.length;
+  assert.equal(count(old, 1.3), 0);
+  assert.equal(count({ ...old, segments: [{ ...s, sourceFrameTimestamps: s.sourceFrameTimestamps.filter(t => t !== 2) }] }), 0);
+  assert.equal(count({ ...old, segments: [{ ...s, positionFrameTimestamps: undefined }] }), 0);
+  assert.equal(count({ ...old, identity: { ...old.identity!, removedSpans: [{ start: 2.5, end: 3 }] } }), 0);
+  assert.equal(count({ ...old, frames: old.frames.map(f => f.timestamp === 2 ? { ...f, detectionCandidates: [] } : f) }), 0);
+});
+
+test("原有手摆与人工起止均保留，附近不再补一张", () => {
+  const old = beforeCrossing();
+  const [f] = old.formations;
+  for (const form of [
+    { ...f, isManuallyEdited: true, dancers: f.dancers.map(d => ({ ...d, y: d.y + 6 })) },
+    { ...f, startTime: 1.1, endTime: 3.7 },
+  ]) {
+    const next = swapKeepingEdits(old, null, { formations: [form], transitions: [] }, 1.2, 1, 2, undefined, { endTime: 4 })!;
+    assert.equal(next.analysis.formations.length, 0);
+    assert.equal(next.formations.length, 1);
+    assert.equal(next.keptManual, 1);
+    assert.deepEqual(next.formations[0].dancers, form.dancers);
+    assert.equal(next.formations[0].startTime, form.startTime);
+    assert.equal(next.formations[0].endTime, form.endTime);
+  }
+});
+
+test("两个不相交区间的改号与先后无关，第二次全曲重算不丢前一次复验的段", () => {
+  const run = beforeCrossing();
+  const state = { analysis: run, formations: run.formations, transitions: run.formationTransitions };
+  const earlier = (q: typeof state) => swapKeepingEdits(q.analysis, null, q, 0.1, 3, 4, undefined, { endTime: 0.2 })!;
+  const later = (q: typeof state) => swapKeepingEdits(q.analysis, null, q, 1.2, 1, 2, undefined, { endTime: 4 })!;
+  const a = earlier(later(state)), b = later(earlier(state));
+  assert.deepEqual(a.analysis.frames, b.analysis.frames);
+  assert.equal(a.formations.length, 1);
+  assert.equal(b.formations.length, 1);
+  assert.deepEqual(a.formations[0].dancers, b.formations[0].dancers);
+  assert.deepEqual(a.analysis.segments[0].sourceFrameTimestamps, b.analysis.segments[0].sourceFrameTimestamps);
+});
+
+test("原段重验不能挤掉后面已合格的卡", () => {
+  const first = crossingAtTail(34);
+  const tail = crossingAtTail(34, true).map((f,i) => ({ ...f, timestamp: (first.length + i) / 10 }));
+  const old = beforeCrossing([...first, ...tail]);
+  const times = (maxFormations: number) => rebuildWithSwap(old, null, 1.2, 1, 2, { endTime: 4, maxFormations })
+    .formations.map(f => f.videoTime);
+  assert.deepEqual(times(1), [7.4]);
+  assert.deepEqual(times(2), [2.8, 7.4]);
+});
+
+test("半窗补出的站定段在两对换位前结束，镜像也把换位过程留给走位", () => {
+  for (const mirrored of [false, true]) {
+    const frames = crossingAtTail(34, mirrored);
+    const result = run(frames);
+    assert.deepEqual(result.segments.map(s => [s.startTime, s.representativeTime, s.endTime]), [[1.2, 2.8, 3.4]]);
+    const motion = frameMotionOf(frames, 5);
+    assert.ok(motion.get(3.4)?.sway);
+    assert.ok(!motion.get(3.8)?.sway);
+  }
+});
+
+test("半窗尾部短暂交叉又换回，或截短后不足两秒时保留原卡", () => {
+  const span = (frames: NativePoseFrameDetection[]) => run(frames).segments.map(s => [s.startTime, s.endTime]);
+  assert.deepEqual(span(crossingAtTail(32)), [[1.2, 3.2]]);
+  assert.deepEqual(span(crossingAtTail(32, false, true)), [[1.2, 3.7]]);
+  assert.deepEqual(span(crossingAtTail(30)), [[1.2, 3.5]]);
+});
+
+test("两次换位之间短暂停稳也有自己的卡，代表帧和前后排来自这段原地舞步", () => {
+  const result = run(betweenCrossings());
+  assert.equal(result.segments.length, 3, JSON.stringify(result.segments.map(s => [s.startTime, s.endTime])));
+  const [first, middle, last] = result.segments;
+  assert.ok(first.endTime <= 3 && last.startTime >= 6.6);
+  assert.ok(middle.startTime >= 4 && middle.endTime <= 5.6 && middle.endTime - middle.startTime >= 1.5 - 1e-6);
+  assert.ok(middle.representativeTime >= 4.5 && middle.representativeTime <= 5.1);
+  const dancers = result.formations[1].rawDancers!;
+  assert.deepEqual([...dancers].sort((a, b) => a.x - b.x).map(d => d.id), [1, 2, 3, 4, 5]);
+  const y = (id: number) => dancers.find(d => d.id === id)!.y;
+  assert.ok(Math.min(y(2), y(4)) > y(3) && y(3) > Math.max(y(1), y(5)));
+});
+
+test("短停里多出的框和推断号只支持取位，播放只锁住站稳的核心，保留两侧换位", () => {
+  const frames = betweenCrossings(), f = frames[48];
+  const reference = run(frames).segments[1];
+  f.persons[1].identityConfidence = .8;
+  f.detectionCandidates!.push({...f.detectionCandidates![1], confidence:.35});
+  f.rawDetectionCount = f.detectionCount = f.detectionCandidates!.length;
+  const s = run(frames).segments[1];
+  assert.deepEqual(s.positionFrameTimestamps,reference.positionFrameTimestamps);
+  assert.equal(s.representativeTime,reference.representativeTime);
+  assert.ok(s.startTime > reference.startTime && s.endTime < reference.endTime);
+  assert.ok(s.startTime <= s.representativeTime && s.endTime >= s.representativeTime);
+});
+
+test("两次换位间仍在横移、向前走、漏采或靠邻帧借人时不拼出短队形", () => {
+  const gap = betweenCrossings().filter(frame => frame.timestamp !== 4.8);
+  const borrowed = betweenCrossings();
+  borrowed[48].detectionCandidates!.pop();
+  const doubtful = betweenCrossings();
+  doubtful[48].persons[2].identityConfidence = 0;
+  const weak = betweenCrossings();
+  weak[48].persons[2].confidence = 0;
+  for (const frames of [betweenCrossings("group"), betweenCrossings("solo"), gap, borrowed, doubtful, weak]) {
+    assert.ok(!frameMotionOf(frames, 5).get(4.7)?.sway);
+    const segments = run(frames).segments;
+    assert.equal(segments.length, 2, JSON.stringify(segments.map(s => [s.startTime, s.endTime])));
+    assert.ok(segments[0].endTime <= 3 && segments[1].startTime >= 6.6);
+  }
+});
+
 test("规则抽样的毫秒抖动不改变站定段或站位，回放仍用原始时间戳", () => {
   const frames = swayFrames(8, () => [1, 2, 3, 4, 5]);
   const jittered = frames.map((frame, i) => ({
@@ -107,6 +512,50 @@ test("规则抽样的毫秒抖动不改变站定段或站位，回放仍用原�
   }
   assert.deepEqual([...result.motion.keys()], timestamps);
   assert.deepEqual(jittered.map(f => f.timestamp), timestamps);
+});
+
+test("固定偏移的连续采样遇到毫秒抖动，保留两次换位之间的卡和原始帧", () => {
+  const source = betweenCrossings().map((f, i) => ({ ...f, frameIndex: i, timestamp: (10 * i + 1) / 100 }));
+  const empty = { ...source[0], timestamp: 0, rawDetectionCount: 0, detectionCount: 0, detectionCandidates: [] };
+  for (const first of [source[0], { ...empty, persons: [] }, { ...empty, persons: structuredClone(source[1].persons) }]) {
+    const exact = [first, ...source.slice(1)];
+    const frames = exact.map((f, i) => ({ ...f, timestamp: f.timestamp + 0.003 * Math.sin(i) }));
+    const times = frames.map(f => f.timestamp);
+    const reference = run(exact);
+    const actual = run(frames);
+    assert.equal(reference.formations.length, 3);
+    assert.deepEqual(actual.segments.map(s => [s.startTime, s.endTime, s.representativeTime]),
+      reference.segments.map(s => [s.startTime, s.endTime, s.representativeTime]));
+    assert.deepEqual(actual.formations, reference.formations);
+    assert.deepEqual(actual.frames.map(f => f.timestamp), times);
+    assert.deepEqual(frames.map(f => f.timestamp), times);
+  }
+});
+
+test("片头有真框、人物来源不明或采样中断时不套用后续帧的固定偏移", () => {
+  const source = betweenCrossings().map((f, i) => ({
+    ...f, frameIndex: i, timestamp: (10 * i + 1) / 100 + 0.003 * Math.sin(i),
+  }));
+  const first = { ...source[0], timestamp: 0, rawDetectionCount: 0, detectionCount: 0 };
+  const empty = { ...first, persons: [], detectionCandidates: [] };
+  const borrowed = { ...empty, persons: source[1].persons };
+  for (const frames of [
+    [first, ...source.slice(1)],
+    [{ ...first, detectionCandidates: [] }, ...source.slice(1)],
+    [{ ...empty, rawDetectionCount: 1 }, ...source.slice(1)],
+    [{ ...empty, detectionCount: 1 }, ...source.slice(1)],
+    [borrowed, { ...source[1], detectionCandidates: [] }, ...source.slice(2)],
+    [empty, ...source.slice(2)].map(({ frameIndex: _, ...f }) => f),
+    source.filter((_, i) => i !== 48),
+    source.map((f, i) => i === 48 ? { ...f, frameIndex: i + 1 } : f),
+    source.map((f, i) => i === 48 ? { ...f, timestamp: f.timestamp + 0.02 } : f),
+  ]) {
+    const result = assembleFormationRunStages({
+      frames, sampleFps: 10, expectedPeople: 5, calibration: null,
+      platform: "ios", model: "pose-960-coreml", engine: "coreml", targetPoints: [],
+    });
+    assert.deepEqual(result.motion, frameMotionOf(frames, 5));
+  }
 });
 
 test("不等间隔、漏采和非整数帧率按原始时间判站定", () => {

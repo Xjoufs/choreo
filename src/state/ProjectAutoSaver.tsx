@@ -5,12 +5,11 @@ import { setActiveDraftMediaPaths } from "../services/activeDraftMedia";
 import { cleanupUnusedProjectVideos } from "../services/projectStorage";
 import { hasWatchableVideo } from "../utils/addFormation";
 import { hasProjectContent, hasUnsavedProjectChanges } from "./projectDraft";
-import { persistProjectDraft, setProjectSaveStatus } from "./projectSaveService";
+import { isAwaitingSaveDecision, persistProjectDraft, setProjectSaveStatus } from "./projectSaveService";
 import { useChoreography } from "./useChoreography";
 import { useEditorStateRef } from "./useEditor";
 
 export const AUTO_SAVE_DELAY_MS = 1500;
-const SAVED_STATUS_RESET_MS = 2000;
 
 /**
  * 全局唯一的自动保存器：挂在根布局的 ChoreographyProvider + EditorProvider 之内。
@@ -28,10 +27,8 @@ export default function ProjectAutoSaver() {
   const latest = useRef({ choreography });
   latest.current = { choreography };
   const currentProject = useRef(choreography.projectId);
-  const lastSavedProjectId = useRef<string | null>(null);
   const saveRequest = useRef(0);
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previousMediaPath = useRef<string | undefined>(choreography.videoInfo?.mediaPath);
   const lastVideoSource = useRef<number | null>(null);
 
@@ -62,8 +59,6 @@ export default function ProjectAutoSaver() {
       saveRequest.current += 1;
       if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
       autoSaveTimer.current = null;
-      if (resetTimer.current) clearTimeout(resetTimer.current);
-      resetTimer.current = null;
       setActiveDraftMediaPaths([]);
     };
   }, []);
@@ -71,55 +66,59 @@ export default function ProjectAutoSaver() {
   useEffect(() => () => {
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     autoSaveTimer.current = null;
-    if (lastSavedProjectId.current === currentProject.current) {
-      lastSavedProjectId.current = null;
-      return;
-    }
-    if (resetTimer.current) clearTimeout(resetTimer.current);
-    resetTimer.current = null;
   }, [choreography.projectId]);
+
+  // 网页刷新会丢掉内存里的编辑，尤其是尚未另存的跨页冲突稿。
+  const dirty = hasUnsavedChanges && hasProjectContent(choreography);
+  useEffect(() => {
+    if (process.env.EXPO_OS !== "web" || !dirty || typeof window === "undefined") return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   const flushAutoSave = useCallback(() => {
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     autoSaveTimer.current = null;
     const state = latest.current.choreography;
-    if (!mounted.current || !hasUnsavedProjectChanges(state) || !hasProjectContent(state)) {
+    if (!mounted.current || !hasUnsavedProjectChanges(state) || !hasProjectContent(state) || isAwaitingSaveDecision(state)) {
       return;
     }
 
     const request = ++saveRequest.current;
     const projectId = state.projectId;
     const editor = editorState.current;
-    if (resetTimer.current) clearTimeout(resetTimer.current);
 
     const isStillCurrent = () =>
-      mounted.current && saveRequest.current === request && currentProject.current === projectId;
+      mounted.current && saveRequest.current === request && currentProject.current === projectId &&
+      latest.current.choreography.sourceRevision === state.sourceRevision;
 
     void (async () => {
       try {
         const result = await persistProjectDraft(state, editor);
         if (!isStillCurrent()) return;
+        // 较新的修订可能已从页面发起保存。此时切换示例的项目号会让它的成功回执被当作另一作品。
+        // 副本身份仍属于这次打开的示例，由最新修订接收。
+        if (state.isDemo && latest.current.choreography.revision !== state.revision) return;
         if (result.savedProjectId !== projectId) {
           currentProject.current = result.savedProjectId;
-          lastSavedProjectId.current = result.savedProjectId;
         }
         dispatch({
           type: "MARK_PROJECT_SAVED",
           payload: {
             projectId: result.originalProjectId,
+            sourceRevision: state.sourceRevision,
             revision: result.revision,
             savedAsCopy: result.savedAsCopy,
           },
         });
         setProjectSaveStatus("saved", result.savedProjectId);
-        resetTimer.current = setTimeout(() => {
-          if (mounted.current && saveRequest.current === request && currentProject.current === result.savedProjectId) {
-            setProjectSaveStatus("idle", result.savedProjectId);
-          }
-        }, SAVED_STATUS_RESET_MS);
-      } catch {
+      } catch (error) {
         if (!isStillCurrent()) return;
-        setProjectSaveStatus("error", projectId);
+        setProjectSaveStatus("error", projectId, error);
       }
     })();
   }, [dispatch, editorState]);

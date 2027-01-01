@@ -16,7 +16,8 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function pickerHarness({ permissionGranted = true, pickerResult = null, copyGate = null, copyError = null, platform = "ios" } = {}) {
+function pickerHarness({ permissionGranted = true, pickerResult = null, copyGate = null, copyError = null, platform = "ios",
+  prepareVideoBackup = () => false } = {}) {
   let cursor = 0;
   const slots = [];
   let effects = [];
@@ -91,6 +92,10 @@ function pickerHarness({ permissionGranted = true, pickerResult = null, copyGate
       },
     },
     "expo-file-system": { File, Directory, Paths },
+    "expo-modules-core": { requireNativeModule: name => {
+      assert.equal(name, "ChoreoPose");
+      return { prepareVideoBackup };
+    } },
   };
 
   const cache = new Map();
@@ -145,6 +150,19 @@ test("useVideoPicker keeps isLoading true until async copy completes and uses Fi
   assert.equal(result.status, "success");
   assert.equal(h.disk.get(result.videoInfo.uri), "bytes");
   assert.equal(h.render().isLoading, false, "isLoading resets after copy finishes");
+});
+
+test("iOS blocks the copy when the video backup policy cannot be verified", async () => {
+  for (const prepareVideoBackup of [() => undefined, () => { throw new Error("unavailable"); }]) {
+    const h = pickerHarness({ prepareVideoBackup });
+    h.disk.set("file:///picker/clip.mov", "bytes");
+    const result = await h.render().pickVideo();
+    assert.equal(result.status, "load_failed");
+    assert.equal(result.kind, "copy-failed");
+    assert.equal(h.copyCalls, 0);
+    assert.equal(h.disk.size, 1);
+    assert.equal(h.render().isLoading, false);
+  }
 });
 
 test("useVideoPicker returns distinguishable copy-failed error when async copy throws", async () => {

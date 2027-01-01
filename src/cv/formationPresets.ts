@@ -13,8 +13,8 @@ const SMALL_RING_RADIUS = 25;
 const FULL_FROM = 20;
 const FULL_TO = 80;
 /** 只选了一部分人时：离舞台边至少这么远（和模板库最宽的一排一样），相邻两个人至少隔这么远（圆点不叠在一起）。 */
-const EDGE = 8;
-const MIN_STEP = 10;
+export const EDGE = 8;
+export const MIN_STEP = 10;
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;

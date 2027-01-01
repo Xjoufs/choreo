@@ -98,6 +98,7 @@ function createHarness({ platform = "ios" } = {}) {
     react,
     "react/jsx-runtime": { jsx: (t, p) => ({ type: t, props: p ?? {} }), jsxs: (t, p) => ({ type: t, props: p ?? {} }), Fragment: "Fragment" },
     "@react-native-async-storage/async-storage": {
+      async getAllKeys() { return [...store.keys()]; },
       async getItem(key) { return store.has(key) ? store.get(key) : null; },
       async setItem(key, value) { store.set(key, value); },
       async removeItem(key) { store.delete(key); },
@@ -114,6 +115,10 @@ function createHarness({ platform = "ios" } = {}) {
       },
     },
     "expo-file-system": { File: FakeFile, Directory: FakeDirectory, Paths },
+    "expo-modules-core": { requireNativeModule: name => {
+      assert.equal(name, "ChoreoPose");
+      return { prepareVideoBackup: () => false };
+    } },
     "expo-document-picker": { getDocumentAsync: async () => ({ canceled: true }) },
     "expo-sharing": {},
     useChoreography: {
@@ -166,6 +171,7 @@ function createHarness({ platform = "ios" } = {}) {
   return {
     store,
     disk,
+    asyncStorage: stubs["@react-native-async-storage/async-storage"],
     alerts,
     dispatched,
     load,
@@ -202,6 +208,49 @@ function makeFormation(id, time = 0) {
     isManuallyEdited: true,
     dancers: [{ id: 1, name: "1", x: 30, y: 50 }],
   };
+}
+
+for (const [label, reference] of [
+  ["同名本机视频", { mediaPath: "choreostage-media/video-123.mov" }],
+  ["旧设备 URI", { uri: "file:///cache/source.mov" }],
+  ["损坏的路径", { mediaPath: 17 }],
+]) {
+  test(`外部 .dance 不能带入${label}，保存重开后仍需用户重新关联`, async (t) => {
+    const h = createHarness();
+    t.after(() => h.unmount());
+    const storage = h.load("src/services/projectStorage.ts");
+    const { resolveProjectVideo } = h.load("src/services/projectVideoStorage.ts");
+    const { useProjectFileActions } = h.load("src/hooks/useProjectFileActions.ts");
+    const editor = { currentTime: 0, playbackSpeed: 1, isPlaying: false };
+    const mediaPath = "choreostage-media/video-123.mov";
+    const local = { mediaPath, uri: `file:///documents/${mediaPath}`, duration: 12, format: "mov", scanned: true };
+    h.disk.set(local.uri, "another work");
+    h.disk.set("file:///cache/source.mov", "unrelated video");
+    const originalId = await storage.saveProject({ ...h.state, videoInfo: local }, editor);
+
+    const metadata = { duration: 48, format: "mov", fileSize: 12345, width: 1280, height: 720, selectedAt: "2026-01-01T00:00:00.000Z" };
+    const uri = "file:///Inbox/shared.dance";
+    h.disk.set(uri, JSON.stringify({
+      version: "0.1.0", project: { title: "Guest" }, formations: [makeFormation("part", 3)],
+      video: { ...metadata, ...reference, requiresRelink: false, scanned: true },
+    }));
+    assert.equal(await h.render(useProjectFileActions).importProjectFromUri(uri), true);
+    assert.equal(h.state.videoStatus, "error");
+    const id = await storage.saveProject(h.state, editor);
+    assert.notEqual(id, originalId);
+    const { video, formations } = await storage.loadProject(id);
+    assert.equal((await resolveProjectVideo(video.mediaPath, video.uri, video.format)).status, "relink");
+    assert.deepEqual(video, { ...metadata, requiresRelink: true });
+    assert.equal(formations[0].videoTime, 3);
+    assert.equal(h.state.videoMetadata.mediaPath, undefined);
+    assert.equal(h.state.videoMetadata.uri, undefined);
+    assert.equal(h.state.videoMetadata.scanned, undefined);
+
+    const original = await storage.loadProject(originalId);
+    assert.equal(original.video.scanned, true);
+    assert.equal((await resolveProjectVideo(original.video.mediaPath)).uri, local.uri);
+    assert.equal(h.disk.get(local.uri), "another work");
+  });
 }
 
 test("B2 reducer increments revision on content edits only and hasUnsavedProjectChanges never calls JSON.stringify", () => {
@@ -410,6 +459,261 @@ test("连续换两次视频，最后一次写索引失败时，上一次成功�
   h.unmount();
   await storage.deleteProject(id);
   assert.equal(h.disk.size, 0, "失败的写入不能永久占用视频");
+});
+
+function mediaLibrary(previous) {
+  const h = createHarness();
+  if (previous) {
+    for (const [key, value] of previous.store) h.store.set(key, value);
+    for (const [uri, bytes] of previous.disk) h.disk.set(uri, bytes);
+  }
+  const storage = h.load("src/services/projectStorage.ts");
+  const video = n => {
+    const mediaPath = `choreostage-media/video-${n}.mov`;
+    return { mediaPath, uri: `file:///documents/${mediaPath}`, duration: 30, format: "mov" };
+  };
+  const save = (projectId, n) => {
+    h.disk.set(video(n).uri, `video-${n}`);
+    return storage.saveProject({ ...h.state, projectId, videoInfo: video(n) }, { currentTime: 0, playbackSpeed: 1 });
+  };
+  return { ...h, storage, video, save };
+}
+
+test("清理视频：写索引和回滚都失败后，当场清理和重启后删除别的作品都保留正文引用", async () => {
+  const h = mediaLibrary();
+  await h.save("other", 7);
+  await h.save("mine", 1);
+  const put = h.asyncStorage.setItem;
+  let full = false;
+  h.asyncStorage.setItem = async (key, value) => {
+    if (key === "choreostage.projects.index.v2") full = true;
+    if (full) throw new Error("disk full");
+    await put(key, value);
+  };
+  await assert.rejects(h.save("mine", 2), /disk full/);
+  h.asyncStorage.setItem = put;
+  assert.equal((await h.storage.loadProject("mine")).video.mediaPath, h.video(2).mediaPath);
+  const restarted = mediaLibrary(h);
+  await h.storage.cleanupUnusedProjectVideos();
+  assert.equal(h.disk.get(h.video(2).uri), "video-2");
+  await restarted.storage.deleteProject("other");
+  assert.equal(restarted.disk.get(h.video(2).uri), "video-2");
+  assert.equal(restarted.disk.get(h.video(1).uri), "video-1", "索引和正文不一致时两份都保留");
+  assert.deepEqual(await restarted.storage.getAllReferencedVideoMediaPaths(), new Set([h.video(1).mediaPath, h.video(2).mediaPath]));
+  assert.equal(restarted.disk.has(h.video(7).uri), false);
+  await restarted.save("mine", 3);
+  assert.deepEqual([...restarted.disk.keys()], [h.video(3).uri], "重试成功后旧视频能正常清理");
+});
+
+test("清理视频：首次保存写完正文即中断，新版恢复索引，旧版没有标记时同样保护正文引用", async () => {
+  const h = mediaLibrary();
+  const put = h.asyncStorage.setItem;
+  let restarted;
+  h.asyncStorage.setItem = async (key, value) => {
+    if (key === "choreostage.projects.index.v2") restarted = mediaLibrary(h);
+    await put(key, value);
+  };
+  await h.save("new", 4);
+  const legacy = mediaLibrary(restarted);
+  assert.equal(legacy.store.delete("choreostage.projects.pending.v2"), true);
+  assert.deepEqual(await legacy.storage.getProjectList(), []);
+  assert.deepEqual((await restarted.storage.getProjectList()).map(row => row.id), ["new"]);
+  for (const copy of [legacy, restarted]) {
+    copy.disk.set(h.video(5).uri, "orphan");
+    assert.deepEqual(await copy.storage.cleanupUnusedProjectVideos(), [h.video(5).mediaPath]);
+    assert.equal(copy.disk.get(h.video(4).uri), "video-4");
+  }
+});
+
+test("清理视频：核查失败先不删，随后重试。无候选不读正文，已核查的长记录不重复读取", async () => {
+  const h = mediaLibrary();
+  await h.save("mine", 1);
+  const key = "choreostage.project.mine.v2";
+  const record = JSON.parse(h.store.get(key));
+  h.store.set(key, JSON.stringify({ padding: "x".repeat(1024 * 1024), ...record }));
+  const restarted = mediaLibrary(h);
+  const { storage, asyncStorage } = restarted;
+  const get = asyncStorage.getItem;
+  let reads = 0;
+  asyncStorage.getItem = async requested => {
+    if (requested === key && ++reads === 1) throw new Error("disk unavailable");
+    return get(requested);
+  };
+  await storage.cleanupUnusedProjectVideos();
+  assert.equal(reads, 0);
+  restarted.disk.set(h.video(2).uri, "orphan");
+  assert.deepEqual(await storage.cleanupUnusedProjectVideos(), []);
+  assert.equal(restarted.disk.has(h.video(2).uri), true);
+  assert.deepEqual(await storage.cleanupUnusedProjectVideos(), [h.video(2).mediaPath]);
+  restarted.disk.set(h.video(3).uri, "another orphan");
+  assert.deepEqual(await storage.cleanupUnusedProjectVideos(), [h.video(3).mediaPath]);
+  assert.equal(reads, 2);
+});
+
+test("清理视频：列举存档失败或正文受损时不猜路径，恢复后能读转义过的引用", async () => {
+  const h = mediaLibrary();
+  const { storage, asyncStorage, disk, store, video } = h;
+  const keys = asyncStorage.getAllKeys;
+  const record = "choreostage.project.unlisted.v2";
+  disk.set(video(1).uri, "video-1");
+  disk.set(video(2).uri, "orphan");
+  asyncStorage.getAllKeys = async () => { throw new Error("storage unavailable"); };
+  assert.deepEqual(await storage.cleanupUnusedProjectVideos(), []);
+  asyncStorage.getAllKeys = keys;
+  store.set(record, "{broken");
+  assert.deepEqual(await storage.cleanupUnusedProjectVideos(), []);
+  store.set(record, JSON.stringify({ version: "0.1.0", project: { title: "Guest" },
+    video: { mediaPath: video(1).mediaPath } }).replace("/", "\\/"));
+  assert.deepEqual(await storage.cleanupUnusedProjectVideos(), [video(2).mediaPath]);
+  assert.equal(disk.get(video(1).uri), "video-1");
+});
+
+test("清理视频：核查期间新增的草稿和拷贝仍受保护", async () => {
+  const h = mediaLibrary();
+  const { setActiveDraftMediaPaths, addCopyingMediaPath } = h.load("src/services/activeDraftMedia.ts");
+  for (const n of [1, 2, 3]) h.disk.set(h.video(n).uri, "bytes");
+  const keys = h.asyncStorage.getAllKeys;
+  h.asyncStorage.getAllKeys = async () => {
+    setActiveDraftMediaPaths([h.video(1).mediaPath]);
+    addCopyingMediaPath(h.video(2).mediaPath);
+    return keys();
+  };
+  assert.deepEqual(await h.storage.cleanupUnusedProjectVideos(), [h.video(3).mediaPath]);
+});
+
+function pendingLegacyLibrary(records) {
+  const h = mediaLibrary();
+  h.store.set("choreostage.projects.v1", JSON.stringify({ entries: [], records }));
+  const put = h.asyncStorage.setItem;
+  h.asyncStorage.setItem = async (key, value) => {
+    if (key.endsWith(".v2")) throw new Error("disk full");
+    await put(key, value);
+  };
+  return { ...h, restoreWrites() { h.asyncStorage.setItem = put; } };
+}
+
+test("旧存档清理：迁移失败时保留 v1 未列入索引的正文引用，仍可清理、改存和重试迁移", async () => {
+  const h = pendingLegacyLibrary({
+    mine: JSON.stringify({ version: "0.1.0", project: { title: "旧作" },
+      video: { duration: 30, format: "mov", mediaPath: "choreostage-media/video-1.mov" } }),
+  });
+  const { storage, disk, video } = h;
+  disk.set(video(1).uri, "mine");
+  disk.set(video(2).uri, "orphan");
+  assert.deepEqual(await storage.getProjectList(), []);
+  assert.equal(storage.getStorageMigrationStatus(), "pending-retry");
+  assert.equal((await storage.loadProject("mine")).video.mediaPath, video(1).mediaPath);
+  assert.deepEqual(await storage.cleanupUnusedProjectVideos(), [video(2).mediaPath]);
+  assert.deepEqual(await storage.getAllReferencedVideoMediaPaths(), new Set([video(1).mediaPath]));
+  assert.equal(await storage.retryStorageMigration(), false);
+  await h.save("mine", 3);
+  await storage.cleanupUnusedProjectVideos();
+  assert.deepEqual([...disk.keys()], [video(3).uri]);
+  h.restoreWrites();
+  assert.equal(await storage.retryStorageMigration(), true);
+  assert.equal(storage.getStorageMigrationStatus(), "migrated");
+  assert.deepEqual(await storage.getAllReferencedVideoMediaPaths(), new Set([video(3).mediaPath]));
+  assert.equal((await storage.loadProject("mine")).video.mediaPath, video(3).mediaPath);
+  await storage.deleteProject("mine");
+  assert.equal(disk.size, 0);
+});
+
+test("旧存档清理：迁移失败且 v1 正文受损时暂停删除，移除损坏记录后恢复", async () => {
+  const { storage, disk, video } = pendingLegacyLibrary({ damaged: "{broken" });
+  disk.set(video(1).uri, "unknown");
+  assert.deepEqual(await storage.cleanupUnusedProjectVideos(), []);
+  assert.equal(storage.getStorageMigrationStatus(), "pending-retry");
+  assert.equal(disk.size, 1);
+  await storage.deleteProject("damaged");
+  assert.equal(disk.size, 0);
+});
+
+test("旧存档清理：仅存本机 URI 时排队、保存和重启都保留原件，不补写可播放路径或导出本机信息", async () => {
+  const h = mediaLibrary();
+  const { storage, disk, video } = h;
+  const state = { ...h.state, projectId: "mine", videoInfo: null,
+    videoMetadata: { uri: video(1).uri, duration: 30, format: "mov" } };
+  disk.set(video(1).uri, "mine");
+  disk.set(video(2).uri, "orphan");
+  const queued = storage.cleanupUnusedProjectVideos();
+  await storage.saveProject(state, {});
+  assert.deepEqual(await queued, [video(2).mediaPath]);
+  const index = JSON.parse(h.store.get("choreostage.projects.index.v2"));
+  assert.equal(index.entries[0].mediaPath, null);
+  const portable = JSON.parse(storage.exportProjectJSON(state, {}));
+  assert.equal(portable.video.uri, undefined);
+  assert.equal(portable.video.mediaPath, undefined);
+  assert.equal(portable.video.requiresRelink, true);
+  for (const lib of [h, mediaLibrary(h)]) {
+    const { video: saved } = await lib.storage.loadProject("mine");
+    assert.equal(saved.mediaPath, undefined);
+    assert.equal(saved.uri, video(1).uri);
+    assert.equal(saved.requiresRelink, true);
+    const get = lib.asyncStorage.getItem;
+    let reads = 0;
+    lib.asyncStorage.getItem = async key => {
+      if (key === "choreostage.project.mine.v2") reads++;
+      return get(key);
+    };
+    assert.deepEqual(await lib.storage.getAllReferencedVideoMediaPaths(), new Set([video(1).mediaPath]));
+    lib.disk.set(video(3).uri, "orphan");
+    assert.deepEqual(await lib.storage.cleanupUnusedProjectVideos(), [video(3).mediaPath]);
+    assert.equal(reads, lib === h ? 0 : 1, "保存后用原有缓存，重启后只核查一次");
+    assert.equal(lib.disk.get(video(1).uri), "mine");
+    await lib.storage.deleteProject("mine");
+    assert.equal(lib.disk.size, 0);
+  }
+});
+
+test("旧存档清理：迁移前后均保留本机 URI，外部链接、主机名和查询参数不占用同名视频", async () => {
+  const make = uri => JSON.stringify({ version: "0.1.0", project: { title: "旧作" },
+    video: { uri, duration: 30, format: "mov" } });
+  const h = pendingLegacyLibrary({
+    mine: make("file:///documents/choreostage-media/video-1.mov"),
+    remote: make("https://remote/choreostage-media/video-2.mov"),
+    host: make("file://remote/choreostage-media/video-3.mov"),
+    query: make("file:///documents/a.mov?uri=/choreostage-media/video-4.mov"),
+  });
+  const { storage, disk, video } = h;
+  for (const n of [1, 2, 3, 4]) disk.set(video(n).uri, "bytes");
+  assert.deepEqual(await storage.cleanupUnusedProjectVideos(), [2, 3, 4].map(n => video(n).mediaPath));
+  assert.equal(storage.getStorageMigrationStatus(), "pending-retry");
+  h.restoreWrites();
+  assert.equal(await storage.retryStorageMigration(), true);
+  assert.deepEqual(await storage.getAllReferencedVideoMediaPaths(), new Set([video(1).mediaPath]));
+  const { video: saved } = await storage.loadProject("mine");
+  const resolved = await h.load("src/services/projectVideoStorage.ts")
+    .resolveProjectVideo(saved.mediaPath, saved.uri, saved.format);
+  assert.equal(resolved.status, "ready");
+  assert.notEqual(resolved.uri, saved.uri, "旧版本机视频仍由原有流程复制迁移");
+  assert.equal(disk.get(resolved.uri), "bytes");
+});
+
+test("旧存档清理：合规文件名不要求数字，按本机文件名保护编码的空格，不误认查询参数和越界路径", async () => {
+  const h = mediaLibrary();
+  const dir = "file:///documents/choreostage-media/";
+  const sources = {
+    old: { uri: dir + "video-a.mov" },
+    space: { uri: dir + "%E8%88%9E%20A.MOV?asset=1#preview" },
+    dotted: { mediaPath: "choreostage-media/./clip.m4v" },
+    double: { mediaPath: "choreostage-media//dance.mp4" },
+    query: { uri: dir + "video-a.mov?uri=/choreostage-media/unused.mov" },
+    fragment: { uri: "file:///documents/a.mov#/choreostage-media/unused.mov" },
+    traversal: { uri: dir + "%2e%2e/choreostage-media/unused.mov" },
+    separator: { uri: dir + "nested%2Funused.mov" },
+    malformed: { uri: dir + "%xy.mov" },
+  };
+  for (const [id, video] of Object.entries(sources)) {
+    h.store.set(`choreostage.project.${id}.v2`, JSON.stringify({ version: "0.1.0", project: { title: id }, video }));
+  }
+  const kept = ["video-a.mov", "舞 A.MOV", "clip.m4v", "dance.mp4"];
+  for (const name of [...kept, "unused.mov"]) h.disk.set(dir + name, name);
+  assert.deepEqual(await h.storage.cleanupUnusedProjectVideos(), ["choreostage-media/unused.mov"]);
+  assert.deepEqual(await h.storage.getAllReferencedVideoMediaPaths(), new Set(kept.map(name => "choreostage-media/" + name)));
+  const { video } = await h.storage.loadProject("old");
+  const resolved = await h.load("src/services/projectVideoStorage.ts").resolveProjectVideo(video.mediaPath, video.uri);
+  assert.equal(resolved.status, "ready");
+  assert.equal(h.disk.get(resolved.uri), "video-a.mov");
 });
 
 test("同一视频有多笔排队的存档，前一笔写完不提前解除后一笔的保护", async () => {

@@ -5,6 +5,8 @@
 import type { Formation } from "../types/formation";
 import { dancerMarkerLabel, dancerNames } from "../utils/dancerAppearance";
 import type { AutoFormationAnalysisRun } from "../types/nativePose";
+import type { VideoInfo } from "../types/video";
+import { replacementRoster } from "../cv/rosterTransfer";
 import { tx, txList } from "../i18n/tx";
 
 /** 编号 → 自己起的名字。没起名字的（名字就是编号）不在里面。 */
@@ -14,11 +16,14 @@ export const NO_DANCER_NAMES: DancerNames = new Map();
 export { dancerNames };
 
 /** 「换成新的」和预览点「编辑」都会替换整份作品。 */
-export function replacementRosterNote(current: Formation[], applied: AutoFormationAnalysisRun | null, preview: AutoFormationAnalysisRun): string {
-  if (applied?.applicationStatus !== "applied") return "";
-  const names = dancerNames(current);
-  const carry = preview.formations.some(f => f.dancers.some(d => !d.unidentified && names.has(d.id)));
-  return (carry ? tx("名字按编号保留，请核对是否对应原来的人。") : "") + tx("之前去掉的人可能会重新出现。");
+export function replacementRosterNote(current: Formation[], applied: AutoFormationAnalysisRun | null, preview: AutoFormationAnalysisRun, video: VideoInfo | null) {
+  const roster = replacementRoster(current, applied, preview, video);
+  const note = roster.offerNumbers
+    ? tx("默认不沿用原名单。如果同号都是同一个人，可选「按同号沿用」，保留姓名、颜色和整支舞的删人记录。")
+    : roster.changed
+    ? tx("只为能对应上的舞者保留姓名和颜色，整支舞去掉的人也按对应关系去掉。")
+    : applied?.applicationStatus === "applied" ? tx("之前去掉的人可能会重新出现。") : "";
+  return { note, offerNumbers: roster.offerNumbers };
 }
 
 /** 句子里：「大伟（4 号）」；几个人都没起名字时并着写「1、6 号」。join：几个人之间怎么连。 */

@@ -52,6 +52,14 @@ export function describeReviewReason(reasons: FormationReviewReason[] | undefine
       ? tx("编号改过，这个手动改的队形没有自动更新，请核对 {0}。", who)
       : tx("编号重新认过，这个手动改的队形没有自动更新，请核对各人编号。");
   }
+  // 点选形状队形标记升成的卡（D10o）：站定判断没收它，整张卡都要核对；同时说出没认准、卡上没标号的几号（identity 原因）。
+  if (reasons.some((reason) => reason.kind === "relative")) {
+    const missing = reasons.find((reason) => reason.kind === "identity" && reason.dancerIds.length > 0);
+    const who = missing ? whoText(missing.dancerIds, names) : "";
+    return who
+      ? tx("这一段大家可能在一起移动、律动或跳，这个队形是按舞者之间的相对站位找出来的；{0}没认准，卡上没标号，请核对一下。", who)
+      : tx("这一段大家可能在一起移动、律动或跳，这个队形是按舞者之间的相对站位找出来的，请核对一下。");
+  }
   const occluded = reasons.find((reason) => reason.kind === "occluded" && reason.dancerIds.length > 0);
   if (occluded) {
     // 有人整段都被挡（whole）时绝不说"按相邻时刻补的"（审查 D-02）：只说整段被挡的那几位。

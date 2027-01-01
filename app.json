@@ -25,6 +25,7 @@
       "bundleIdentifier": "com.choreostage.app",
       "infoPlist": {
         "NSSupportsLiveActivities": true,
+        "RCTAsyncStorageExcludeFromBackup": false,
         "NSPhotoLibraryUsageDescription": "ChoreoStage needs access to your photo library to select dance videos",
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleDocumentTypes": [

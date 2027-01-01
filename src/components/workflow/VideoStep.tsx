@@ -150,6 +150,8 @@ export default function VideoStep({
   const hasCalibration = state.calibration?.calibrated === true;
   const hasFormations = state.choreography.formations.length > 0;
   const hasVideoError = state.videoStatus === "error";
+  // 缺片时只显示下面的重新选卡片。有地址的播放错误仍要留着播放器，才能点「重试」。
+  const missingVideo = hasVideoError && !state.videoInfo?.uri;
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const { width: windowWidth } = useWindowDimensions();
   // 宽屏（iPad）底部一行放得下三个按钮；手机上只钉主按钮。
@@ -351,15 +353,17 @@ export default function VideoStep({
         </View>
       )}
 
-      <View style={styles.videoCard}>
-        <VideoPanel
-          calibrationMode={calibrationMode}
-          calibrationPoints={calibrationPoints}
-          markedFloor={hasCalibration && state.calibration ? { corners: state.calibration.corners, sourceSize: state.calibration.sourceSize } : null}
-          onCalibrationPoint={onCalibrationPoint}
-          onRelinkVideo={onRelinkVideo}
-        />
-      </View>
+      {missingVideo ? null : (
+        <View style={styles.videoCard}>
+          <VideoPanel
+            calibrationMode={calibrationMode}
+            calibrationPoints={calibrationPoints}
+            markedFloor={hasCalibration && state.calibration ? { corners: state.calibration.corners, sourceSize: state.calibration.sourceSize } : null}
+            onCalibrationPoint={onCalibrationPoint}
+            onRelinkVideo={onRelinkVideo}
+          />
+        </View>
+      )}
 
       {!hasPlayableVideo || hasVideoError ? (
         <View accessibilityRole={hasVideoError ? "alert" : undefined} style={styles.mediaCard}>
@@ -369,10 +373,12 @@ export default function VideoStep({
             color={hasVideoError ? STUDIO_COLORS.error : STUDIO_COLORS.accent}
           />
           <View style={styles.mediaCopy}>
-            <Text style={styles.mediaTitle}>
-              {hasVideoError ? tx("视频需要重新选") : tx("还没有选择视频")}
-            </Text>
-            <Text style={styles.mediaText}>
+            {missingVideo ? null : (
+              <Text style={styles.mediaTitle}>
+                {hasVideoError ? tx("视频需要重新选") : tx("还没有选择视频")}
+              </Text>
+            )}
+            <Text style={missingVideo ? styles.mediaTitle : styles.mediaText}>
               {hasVideoError
                 ? state.videoError?.message ?? tx("原视频不可用，请重新选择。")
                 : tx("从照片图库选择一段完整舞台视频。")}

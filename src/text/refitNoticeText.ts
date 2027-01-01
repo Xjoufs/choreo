@@ -50,7 +50,7 @@ export function describeRefit(outcome: RefitOutcome, who: string): string {
     return outcome.skippedFull > 0 ? base + tx("有 {0} 个队形已满 {1} 人，没加。", outcome.skippedFull, MAX_TEMPLATE_PEOPLE) : base;
   }
   if (outcome.optionKey === "keep-gap") return tx("已去掉 {0}，留着空位。", who);
-  if (outcome.optionKey === "free-even") {
+  if (outcome.optionKey === "free-even" || outcome.optionKey === "keep-others") {
     if (outcome.othersHere.moved > 0) return added ? tx("已加 {0}，已重新排匀。", who) : tx("已去掉 {0}，已重新排匀。", who);
     // 空队形里放第一个人：没有「其他人」可说。
     if (added && outcome.othersHere.stayed === 0) return tx("已加 {0}。", who);

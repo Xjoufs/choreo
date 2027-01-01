@@ -257,6 +257,8 @@ export default function FormationEditor({
     deleteDancer,
     renameDancer,
     setDancerDepthLayer,
+    canRevertDancerDepthLayer,
+    revertDancerDepthLayer,
     setDancerColor,
     setDancerColors,
     copyFormation,
@@ -1100,6 +1102,8 @@ export default function FormationEditor({
       changeSelection((d) => ({ ...d, ...placed.get(d.id) }));
     };
     const selectionHasUnknown = selection.some(d => d.unidentified);
+    // 匿名位只属于本卡，不能参与编号交换。底层会忽略这种交换，不应提示成功或引导撤销上一步。
+    const canSwapSelection = selection.length === 2 && !selectionHasUnknown;
     // 候选摆法是照存着的站位算的：开着镜像时「前排偏左 / 偏右」要说成眼前的左右。
     const seenRefit = (session: RefitSession): RefitSession => !mirrored ? session : { ...session,
       options: session.options.map(option => option.variant ? { ...option, variant: mirroredVariantLabel(option.variant) } : option) };
@@ -1156,7 +1160,7 @@ export default function FormationEditor({
       const next = refit.setScope(scope); if (next) onNotice?.(refitNotice(next), "same-step"); };
     // 交换完说一句是谁和谁换了：两个圆点同色时，光看舞台分不出换没换。
     const swapSelected = (scope: "formation" | "fromHere") => {
-      if (selection.length !== 2) return;
+      if (!canSwapSelection) return;
       const [a, b] = selection;
       swapDancers(a.id, b.id, scope);
       usedSelectionRef.current = [a.id, b.id];
@@ -1255,8 +1259,8 @@ export default function FormationEditor({
               {selectionBox ? tx("拖动框选舞者") : hoverLabel ?? (selectionHasUnknown ? tx("还没编号，要补号请回到检查编号那一步。") : tx("{0} 人已选", selection.length))}
             </Text>
             <View style={workspaceStyles.selectionRight}>
-              {/* 正好选了两个人：交换位置就在手边，不用开「位置」面板再往右滑着找。 */}
-              {selection.length === 2 && <PressableScale testID="formation-selection-swap" accessibilityRole="button" accessibilityLabel={tx("交换这两人的位置")} accessibilityHint={tx("只换这个队形里的站位")} onPress={() => swapSelected("formation")}
+              {/* 正好选了两个已编号的人：交换位置就在手边，不用开「位置」面板再往右滑着找。 */}
+              {canSwapSelection && <PressableScale testID="formation-selection-swap" accessibilityRole="button" accessibilityLabel={tx("交换这两人的位置")} accessibilityHint={tx("只换这个队形里的站位")} onPress={() => swapSelected("formation")}
                 style={workspaceStyles.selectionSwap}>
                 <Feather name="shuffle" size={18} color="white" /><Text numberOfLines={1} style={workspaceStyles.selectionSwapText}>{tx("交换位置")}</Text>
               </PressableScale>}
@@ -1333,7 +1337,7 @@ export default function FormationEditor({
             onPress={editor.addDancersFromAdjacent}
             style={workspaceStyles.emptyAction}>
             <Feather name="copy" size={16} color={STUDIO_COLORS.accent} />
-            <Text style={workspaceStyles.emptyActionText}>{editor.adjacentSource.relation === "previous" ? tx("带入上一个队形的全部舞者（{0} 人）", editor.adjacentSource.formation.dancers.length) : tx("带入下一个队形的全部舞者（{0} 人）", editor.adjacentSource.formation.dancers.length)}</Text>
+            <Text style={workspaceStyles.emptyActionText}>{editor.adjacentSource.relation === "previous" ? tx("带入上一个队形的全部舞者（{0} 人）", editor.adjacentSource.count) : tx("带入下一个队形的全部舞者（{0} 人）", editor.adjacentSource.count)}</Text>
           </PressableScale>}
         </View>}
       </View>
@@ -1394,7 +1398,7 @@ export default function FormationEditor({
             {nudgeButton(tx("往前半格"), "arrow-down", 0, 1)}
           </>}
           {spot && <Text testID="formation-spot" style={[workspaceStyles.spot, regular && workspaceStyles.spotWide]}>{tx("{0}\n{1}", spot.across, spot.depth)}</Text>}
-          {selection.length === 2 && <>
+          {canSwapSelection && <>
             <View style={workspaceStyles.panelDivider} />
             {action(tx("交换位置（仅此队形）"), "shuffle", () => swapSelected("formation"))}
             {action(tx("从此起对调编号"), "repeat", () => swapSelected("fromHere"))}
@@ -1602,6 +1606,17 @@ export default function FormationEditor({
               </Text>
             </PressableScale>
           ))}
+          {/* 手设的前后层可单独撤回到识别值；旧档识别结果没有前后层时就回到缺省（审查 D10k 第 2 轮建议 1）。 */}
+          {canRevertDancerDepthLayer(selectedDancer.id) && (
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel={tx("撤回手设的前后层，回到识别结果")}
+              style={styles.depthBtn}
+              onPress={() => revertDancerDepthLayer(selectedDancer.id)}
+            >
+              <Text style={styles.depthBtnText}>{tx("撤回前后")}</Text>
+            </PressableScale>
+          )}
         </View>
       )}
 

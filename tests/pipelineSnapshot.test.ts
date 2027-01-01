@@ -27,7 +27,7 @@ import { assembleFormationRunFromFrames, assembleFormationRunStages, buildAnchor
 import { fillUnlabelledByElimination } from "../src/cv/identityFrames";
 import { deriveIdentityPrecheckTier } from "../src/cv/precheckVerdict";
 import { buildTrajectories } from "../src/cv/realTrajectories";
-import { identityDoubts, nextConfirmationTime, rebuildWithSwap, withMergeEvents } from "../src/cv/runCorrections";
+import { identityDoubts, nextConfirmationTime, rebuildWithSwap } from "../src/cv/runCorrections";
 import { summarizeDancerMove, summarizeTransition } from "../src/cv/transitionSummary";
 import { normalizeNativePoseAnalysisResponse } from "../src/services/storedAnalysisNormalization";
 import { displayFormationName } from "../src/text/displayNames";
@@ -170,12 +170,13 @@ function runDetectionFixture(name: string): Stages {
     const point = fixture.clicks.flatMap((click) => click.points).find((item) => item.dancer === index + 1);
     return point ? { x: point.x, y: point.y } : { x: 0.5, y: 0.5 };
   });
-  const run = withMergeEvents(buildAnchoredAnalysisRun({
+  const run = buildAnchoredAnalysisRun({
+    mergeEvents: identity.mergeEvents, routeEvidence: identity.routeEvidence,
     mirrorExclusion: null, detection, inputUri: name, expectedPeople: people, labels: identity.labels,
     excludedDetections: identity.excludedDetections, anchorTimes: identity.anchorFrameTimes, usableClicks: identity.usableClicks,
     consistencyCuts: identity.cuts, precheck, tier: tier.tier, colourCues: true, tracking: "auto",
     referenceTime: fixture.clicks[0].pts, targetPoints, calibration: null, clicks: fixture.clicks,
-  }), identity.mergeEvents);
+  });
   downstream(stages, run, detection.durationSeconds, null);
   return stages;
 }

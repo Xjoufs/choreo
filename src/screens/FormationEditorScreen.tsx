@@ -13,10 +13,12 @@ import { STUDIO_COLORS, STUDIO_TOUCH, STUDIO_TYPE } from "../constants/theme";
 import { useMirrorView } from "../hooks/useMirrorView";
 import { useProjectViewFlag } from "../hooks/useProjectViewFlag";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
+import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { COMPACT_VIDEO_WIDTH, COMPACT_WORKSPACE_WIDTH, phoneEditorVideoHeights } from "../utils/screenLayout";
-import { addedFormationEffect, planFormationRange, planOrderSwap, timeGivenBack, withFormationAdded } from "../cv/planFormationRange";
+import { addedFormationEffect, planFormationRange, planManualExtension, planOrderSwap, timeGivenBack, withFormationAdded } from "../cv/planFormationRange";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
+import { measuredFormationForAddition } from "../cv/runCorrections";
 import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
 import { buildFormationTimeline, formationRangeProblem, timelineDuration } from "../cv/formationTimeline";
 import { handPlacedFormations, rawDiffers } from "../cv/viewOptions";
@@ -210,6 +212,8 @@ export default function FormationEditorScreen() {
   const videoUri = choreo.videoInfo?.uri;
   const hasVideo = hasWatchableVideo(videoUri);
   const range = currentFormation ? rangeOf(currentFormation) : { start: 0, end: 0 };
+  const latestRange = useRef({ choreo, currentFormation, timeDraft });
+  latestRange.current = { choreo, currentFormation, timeDraft };
   const rangeBase = `${range.start}:${range.end}`;
   const liveDraft = currentFormation && timeDraft?.formationId === currentFormation.formationId && timeDraft.base === rangeBase ? timeDraft : null;
   const startInput = liveDraft ? liveDraft.start : currentFormation ? clockLabel(range.start) : "";
@@ -454,7 +458,11 @@ export default function FormationEditorScreen() {
     // 放在哪、叫什么由 planAddedFormation 定（有视频加在视频此刻，没有就接在末尾）；这里只管怎么告诉用户。
     const plan = planAddedFormation({
       formations, ranges: timeline,
-      videoUri, videoTime: snapToTenth(editorStateRef.current.currentTime, videoDuration), videoDuration, copyFrom: currentFormation,
+      videoUri, videoTime: snapToTenth(editorStateRef.current.currentTime, videoDuration), videoDuration,
+      copyFrom: hasVideo ? undefined : currentFormation,
+      measure: choreo.videoStatus === "loaded"
+        ? (at, source) => measuredFormationForAddition(choreo.autoAnalysis, formations, choreo.calibration, choreo.videoInfo, at, source)
+        : undefined,
       formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     });
     if (plan.kind === "out-of-range") {
@@ -474,7 +482,8 @@ export default function FormationEditorScreen() {
       const after = withFormationAdded(formations, plan.formation, timeline);
       const effect = addedFormationEffect(timeline, after, choreo.autoAnalysis?.segments, videoDuration, plan.formation.formationId);
       // 「站位复制自“队形 6”」：几个队形都按加完以后的顺序数，和下面的队形条对得上（新的排在它前面时，它往后挪了一个）。
-      showNotice(addedFormationText(plan, effect, formationShortName, formationShortName(currentFormation.name, 1 + after.findIndex(item => item.formationId === currentFormation.formationId))));
+      const source = plan.copiedFrom;
+      showNotice(addedFormationText(plan, effect, formationShortName, source ? formationShortName(source.name, 1 + after.findIndex(item => item.formationId === source.formationId)) : ""));
     } else dispatch({ type: "ADD_FORMATION", payload: plan.formation });
     rememberVideo(plan.formation.videoTime);
     navigateToFormation(plan.formation, plan.placement === "insert");
@@ -757,13 +766,16 @@ export default function FormationEditorScreen() {
       // 检查页点一下「正确」记两步：队形一步、走进它的过渡一步。按一下算一步，在这里也一起退、一起重做，只说队形那一句。
       const beyond = undo ? (historyDepth - 1 > session.historyFloor ? choreo.formationEditHistoryPast.at(-2) : undefined)
         : (redoDepth - 1 > session.redoFloor ? choreo.formationEditHistoryFuture[1] : undefined);
-      const other = beyond ? (undo ? confirmationStep(beyond, snapshot) : confirmationStep(snapshot, beyond)) : null;
+      // 重新识别的卡片 ID 可以和现有作品相同。两份结果各点了一次，不能只按终点把它们合成一步。
+      const other = beyond && beyond.previewOnly === snapshot.previewOnly
+        ? (undo ? confirmationStep(beyond, snapshot) : confirmationStep(snapshot, beyond)) : null;
       const [formationStep, transitionStep] = undo ? [other, confirmed] : [confirmed, other];
       const together = formationStep?.formations.length === 1 && transitionStep?.formations.length === 0 && transitionStep.transitions.length === 1
         && transitionStep.transitions[0].toFormationId === formationStep.formations[0].formationId;
       if (together) dispatch({ type: undo ? "UNDO_FORMATION_EDIT" : "REDO_FORMATION_EDIT" });
       // 只是确认，没有哪个队形的站位变了：人留在眼前的队形，视频也不动。
-      showNotice(confirmNoticeText(direction, together ? formationStep : confirmed, snapshot.formations), undo ? undefined : historyDepth + (together ? 2 : 1));
+      const list = snapshot.previewOnly ? snapshot.analysisPreview?.formations ?? [] : snapshot.formations;
+      showNotice(confirmNoticeText(direction, together ? formationStep : confirmed, list), undo ? undefined : historyDepth + (together ? 2 : 1));
       if (snapshot.selectedFormationId !== currentFormation.formationId) dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: currentFormation.formationId });
       return;
     }
@@ -889,11 +901,13 @@ export default function FormationEditorScreen() {
   const videoEnlarged = canEnlargeVideo && videoLarge;
   // 手机：名字、时间、添加、删除排成一行；时间平时只是个小按钮。平板和并排时地方够，时间照旧单独一行。
   const compactMeta = phone || compactSplit;
+  // 紧凑侧栏也可能只有 320 宽。用「0:00 到 0:07」留出完整的取消按钮，读屏名保留。
+  const narrowTimeRow = compactMeta && (side ? sideWidth : layout.width) < 360;
   const timeOpen = compactMeta && timeOpenFor === currentFormation.formationId;
   const timeField = (field: "start" | "end") => {
     const first = field === "start";
     return <View style={styles.timeField}>
-      <Text style={styles.timeFieldLabel}>{first ? tx("从") : tx("到")}</Text>
+      {(!first || !narrowTimeRow) && <Text style={styles.timeFieldLabel}>{first ? tx("从") : tx("到")}</Text>}
       <TextInput ref={first ? startTimeRef : endTimeRef} accessibilityLabel={first ? tx("队形开始时间（分:秒）") : tx("队形结束时间（分:秒）")}
         keyboardType="numbers-and-punctuation" returnKeyType="done" submitBehavior="submit"
         value={first ? startInput : endInput} onChangeText={text => setRangeInput(field, text)} onSubmitEditing={submitFormationRange}
@@ -906,9 +920,45 @@ export default function FormationEditorScreen() {
       </PressableScale>}
     </View>;
   };
+  const typedEnd = typedTime(endInput, range.end);
+  const extension = timeTyped && !choreo.videoInfo && !choreo.videoMetadata && !choreo.autoAnalysis &&
+    typedTime(startInput, range.start) === range.start && typedEnd !== null
+    ? { formationId: currentFormation.formationId, startTime: range.start, endTime: typedEnd } : null;
+  const shift = extension && planManualExtension(choreo.choreography.formations, extension);
+  const offerShift = () => {
+    if (!shift || !extension) return;
+    // 网页轻点顺延时，输入框可能先失焦。不能在弹窗期间或取消后把它当成单卡提交。
+    if (leaveTimeTimer.current) { clearTimeout(leaveTimeTimer.current); leaveTimeTimer.current = null; }
+    const title = tx("顺延后续队形");
+    const message = tx("后面 {0} 个队形各推迟 {1} 秒。下一个从 {2} 开始，最后一个从 {3} 开始。可一次撤销。",
+      shift.count, round2(shift.delta), clockLabel(shift.first), clockLabel(shift.last));
+    const finish = (confirmed: boolean) => {
+      const latest = latestRange.current;
+      if (latest.choreo.choreography.formations !== choreo.choreography.formations || latest.currentFormation !== currentFormation ||
+          latest.timeDraft !== timeDraft || latest.choreo.videoInfo || latest.choreo.videoMetadata || latest.choreo.autoAnalysis) return;
+      setTimeDraft(null);
+      setTimeError("");
+      focusedTimeField.current = null;
+      if (!confirmed) return;
+      dispatch({ type: "SET_FORMATION_RANGE", payload: extension, shiftFollowing: choreo.choreography.formations });
+      setTimeOpenFor(null);
+      editorDispatch({ type: "SET_PLAYING", payload: false });
+      editorDispatch({ type: "SET_CURRENT_TIME", payload: extension.endTime });
+      showNotice(tx("已顺延后面 {0} 个队形", shift.count));
+    };
+    if (Platform.OS === "web") finish(window.confirm(title + "\n" + message));
+    else Alert.alert(title, message, [{ text: tx("不改了"), style: "cancel", onPress: () => finish(false) }, { text: tx("顺延"), onPress: () => finish(true) }]);
+  };
   const timeControls = <>
     {timeField("start")}
     {timeField("end")}
+    {shift && <PressableScale accessibilityRole="button" accessibilityLabel={tx("顺延后续队形")} {...holdTimePress}
+      onPressIn={() => {
+        holdTimePress.onPressIn();
+        if (leaveTimeTimer.current) { clearTimeout(leaveTimeTimer.current); leaveTimeTimer.current = null; }
+      }} onPress={offerShift} style={styles.takeNow}>
+      <Text style={styles.takeNowText}>{tx("顺延")}</Text>
+    </PressableScale>}
     <PressableScale accessibilityRole="button" accessibilityLabel={tx("确定队形时间")} {...holdTimePress} onPress={submitFormationRange} style={styles.applyButton}><Text style={styles.applyText}>{tx("确定")}</Text></PressableScale>
   </>;
   // 左栏里视频铺满卡片宽度（竖拍的视频按高度封顶）；竖着的 iPad 视频放大一些。
@@ -942,13 +992,14 @@ export default function FormationEditorScreen() {
       onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />;
 
   return <SafeAreaView style={styles.root}>
+    {projectActions.saveConflict && <ProjectChangeDialog actions={projectActions} />}
     <View style={styles.header}>
       <PressableScale accessibilityRole="button" accessibilityLabel={tx("返回")} {...holdTimePress} pressedScale={0.92} style={styles.button} onPress={goBack}><Feather name="arrow-left" size={25} color="white" /></PressableScale>
       <View style={styles.titleBlock}>
         {/* 报错盖在标题上、自己不挡手指（下面是别的按钮）：这时点它不能点到底下的作品名，看不见的输入框会接着收字。 */}
         <View pointerEvents={errorInHeader ? "none" : "auto"} style={styles.titleLine}><ProjectTitle edit={titleEdit} centered /></View>
         {/* 正在改作品名时输入框占满标题栏：下面这一行先让开，不然输入框的上边会顶出屏幕。 */}
-        {titleEdit.draft !== null ? null : projectActions.saveStatus === "error"
+        {titleEdit.draft !== null || projectActions.saveConflict ? null : projectActions.saveStatus === "error"
           ? <PressableScale accessibilityRole="button" accessibilityLabel={tx("未能保存到本机，点此重试")} hitSlop={8} onPress={() => void projectActions.save()}>
             <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, styles.saveError]}>{tx("未能保存 · 点此重试")}</Text>
           </PressableScale>
@@ -995,7 +1046,7 @@ export default function FormationEditorScreen() {
                 <Feather name="clock" size={14} color={STUDIO_COLORS.muted} /><Text style={styles.timeChipText}>{formatTimeRange(range.start, range.end)}</Text>
               </PressableScale>}
               <PressableScale accessibilityRole="button" accessibilityLabel={tx("添加队形")}
-                accessibilityHint={hasVideo ? tx("加在视频停的这一刻；这一刻已经有队形时，加在它后面。复制当前站位") : tx("复制当前站位，加在这个队形后面")}
+                accessibilityHint={hasVideo ? tx("优先使用视频此刻的可靠站位。时段已占用就加在后面，无法实测时复制最近的队形") : tx("复制当前站位，加在这个队形后面")}
                 {...holdTimePress} onPress={addFormation} style={styles.addButton}>
                 <Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{compactMeta ? tx("添加") : tx("添加队形")}</Text>
               </PressableScale>

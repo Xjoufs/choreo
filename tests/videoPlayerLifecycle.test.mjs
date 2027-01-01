@@ -52,6 +52,138 @@ test("covered route cannot play or overwrite the active editor time", () => {
   assert.equal(h.player.playing, false);
 });
 
+test("history back does not start a play request inherited from the departing editor", () => {
+  const h = harness();
+  h.render({ currentTime: 10, isPlaying: true, seekRequestId: 1 });
+  h.setFocused(false);
+  h.render({ isPlaying: false });
+  h.render({ isPlaying: true, currentTime: 11.5, seekRequestId: 2 });
+  const returning = h.calls.length;
+  h.setFocused(true);
+  h.render();
+  h.render({ playbackSpeed: 1.5 });
+  h.render({ currentTime: 10, seekRequestId: 3, isPlaying: false });
+  assert.equal(h.player.currentTime, 10);
+  assert.deepEqual(h.calls.slice(returning).filter(call => call === "play" || call.startsWith("rate=")), []);
+  h.render({ isPlaying: true });
+  assert.equal(h.player.playing, true, "a new request from this page plays normally");
+  assert.equal(h.player.rate, 1.5);
+});
+
+test("covering and uncovering an uninterrupted local playback request still resumes it", () => {
+  const h = harness();
+  h.render({ isPlaying: true });
+  h.setFocused(false);
+  h.render();
+  assert.equal(h.player.playing, false);
+  h.setFocused(true);
+  h.render();
+  assert.equal(h.player.playing, true);
+});
+
+test("refocus applies the other route's playback time once even without a new seek command", () => {
+  const h = harness();
+  h.render({ currentTime: 3, seekRequestId: 1 });
+  for (const target of [8.3, 8.5]) {
+    const original = h.player.currentTime;
+    h.listeners.timeUpdate({ currentTime: original });
+    h.setFocused(false);
+    h.render({ isPlaying: true, currentTime: target });
+    assert.equal(h.player.currentTime, original);
+    h.setFocused(true);
+    h.render({ isPlaying: false });
+    assert.equal(h.player.currentTime, target);
+    assert.equal(h.player.playing, false);
+    h.player.currentTime = target + 0.1;
+    h.render({ currentTime: target - 0.1 });
+    assert.equal(h.player.currentTime, target + 0.1, "delayed feedback is still not a seek");
+  }
+});
+
+test("a covered player's events stay local, including a first frame received only while covered", () => {
+  const h = harness();
+  const durations = [];
+  const tree = h.render({ onDurationChange: value => durations.push(value) });
+  const { statusChange, sourceLoad, videoTrackChange } = h.listeners;
+  h.setFocused(false);
+  h.render();
+  statusChange({ status: "error", error: { message: "stale" } });
+  statusChange({ status: "loading" });
+  sourceLoad({ videoSource: "file:///video.mp4", availableVideoTracks: [{}], duration: 89 });
+  videoTrackChange({ videoTrack: {} });
+  statusChange({ status: "readyToPlay" });
+  tree.props.children.props.onFirstFrameRender();
+  assert.deepEqual(h.states, []);
+  assert.deepEqual(durations, []);
+
+  h.player.duration = 10.25;
+  h.setFocused(true);
+  h.render();
+  h.render({ onDurationChange: value => durations.push(value) });
+  assert.deepEqual(h.states, [{ status: "ready", hasVideoTrack: true }]);
+  assert.deepEqual(durations, [10.25], "use the current duration instead of replaying the old event");
+  h.listeners.sourceLoad({ videoSource: "file:///video.mp4", availableVideoTracks: [{}], duration: 12 });
+  assert.deepEqual(durations, [10.25, 12]);
+});
+
+test("returning from another player's error restores this player's ready state", () => {
+  const h = harness();
+  h.render().props.children.props.onFirstFrameRender();
+  h.setFocused(false);
+  h.render();
+  h.setFocused(true);
+  const restored = [];
+  h.render({ onPlaybackStateChange: state => restored.push(state) });
+  h.render({ onPlaybackStateChange: state => restored.push(state) });
+  assert.deepEqual(restored, [{ status: "ready", hasVideoTrack: true }]);
+});
+
+test("a retry rejection while covered is shown on return only for that same player", async () => {
+  for (const replace of [false, true]) {
+    const h = harness();
+    h.render();
+    let reject;
+    h.player.replaceAsync = () => new Promise((_, fail) => { reject = fail; });
+    h.render({ reloadRequest: { id: 1, uri: "file:///video.mp4" } });
+    h.setFocused(false);
+    h.render();
+    reject(new Error("covered retry"));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(h.states, []);
+    h.setFocused(true);
+    h.render(replace ? { uri: "file:///replacement.mp4" } : {});
+    assert.deepEqual(h.states, replace ? [] : [{ status: "error", message: "covered retry" }]);
+  }
+});
+
+test("a pause caused by covering the route cannot later stop foreground playback", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = harness();
+  const pauses = [];
+  h.render({ isPlaying: true, onNativePause: () => pauses.push(true) });
+  h.listeners.playingChange({ isPlaying: false });
+  h.setFocused(false);
+  h.render();
+  h.listeners.playingChange({ isPlaying: false });
+  h.setFocused(true);
+  h.render();
+  h.player.playing = false; // 重新开播还在缓冲，原生控件还没确认开始。
+  t.mock.timers.tick(500);
+  assert.deepEqual(pauses, []);
+});
+
+test("an old native stop cannot pause a replacement video", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = harness();
+  const pauses = [];
+  h.render({ isPlaying: true, onNativePause: () => pauses.push(true) });
+  h.player.playing = false;
+  h.listeners.playingChange({ isPlaying: false });
+  h.render({ uri: "file:///replacement.mp4" });
+  t.mock.timers.tick(500);
+  assert.deepEqual(pauses, []);
+});
+
 test("unmount pauses before SDK release and ignores late native events", () => {
   const h = harness();
   const tree = h.render({ isPlaying: true });

@@ -264,6 +264,50 @@ import { planTagSides } from "../src/components/workflow/reviewVideoOverlay";
 import { loadRealFixture } from "./fixtures/realFixtures";
 
 const stageRect = { renderedW: 390, renderedH: 220, offsetX: 0, offsetY: 0 };
+const actor = (id: number, x: number, bottom = 800) => ({
+  ...frame(0, "dancer-" + id, { x1: x - 90, y1: 200, x2: x + 90, y2: bottom }).persons[0],
+  targetDancerId: id, identityConfidence: 1,
+});
+const group = [1, 2, 3, 4].map(id => ({ id, name: String(id), trackId: "dancer-" + id, x: 10 * id, y: 60 }));
+const seenFrame = (timestamp: number, seen: ReturnType<typeof actor>[], borrowed: ReturnType<typeof actor>[] = []): NativePoseFrameDetection =>
+  ({ ...frame(timestamp), persons: [...seen, ...borrowed], detectionCandidates: seen,
+    rawDetectionCount: seen.length, detectionCount: seen.length });
+const labelsAt = (frames: NativePoseFrameDetection[], currentTime: number, dancers = group) =>
+  buildReviewVideoLabels({ frames, dancers, currentTime, sampleFps: 10 }).map(label => label.dancerId);
+
+test("借来的框压在另一个人身上时不贴号，孤立的短时估位、零秒和旧档照常", () => {
+  const a = actor(1, 400), b = actor(2, 410), c = actor(3, 850), back = actor(4, 415, 630);
+  const f = seenFrame(1, [a], [b, c, back]);
+  const input = structuredClone(f);
+  assert.deepEqual(labelsAt([f], 1), [1, 3]);
+  assert.deepEqual([...planTagSides([f], stageRect)(1).keys()].sort(), ["dancer-1", "dancer-3"]);
+  assert.deepEqual(labelsAt([seenFrame(1, [c], [a, b])], 1), [3]);
+  assert.deepEqual(labelsAt([seenFrame(1, [a, b], [c])], 1), [1, 2, 3], "挨着的两个真人都有本帧实框");
+  assert.deepEqual(labelsAt([seenFrame(0, [], [a, c])], 0), [1, 3]);
+  assert.deepEqual(labelsAt([seenFrame(1, [], [a, c])], 1), []);
+  assert.deepEqual(labelsAt([{ ...f, detectionCandidates: undefined }], 1), [1, 2, 3, 4]);
+  assert.deepEqual(labelsAt([f], 1, [{ ...group[0], id: 4, name: "小琪" }]), [4], "按用户配给轨迹的号贴");
+  assert.deepEqual(f, input);
+});
+
+test("过场只剩一个实框，前后各借了一个异号抢占它，两侧都没有本号实测支持才拒贴", () => {
+  const prior = actor(3, 492), current = actor(2, 500), next = actor(1, 518);
+  const left = seenFrame(.9, [prior, actor(2, 650)]);
+  const crossing = seenFrame(1, [current], [prior, next]);
+  const right = seenFrame(1.1, [next]);
+  const frames = [left, crossing, right];
+  assert.deepEqual(labelsAt(frames, 1), []);
+  assert.equal(planTagSides(frames, stageRect)(1).size, 0);
+  assert.deepEqual(labelsAt(frames, 1.1), [1]);
+  assert.deepEqual(labelsAt([seenFrame(.9, [prior, actor(2, 510)]), crossing, right], 1), [2]);
+  assert.deepEqual(labelsAt([left, crossing, { ...right, timestamp: 2 }], 1), [2], "缺帧不凭远处号码排除");
+  assert.deepEqual(labelsAt([left, seenFrame(1, [current, prior, next]), right], 1), [1, 2, 3]);
+  assert.deepEqual(labelsAt([left, seenFrame(1, [current], [prior]), right], 1), [2]);
+  assert.deepEqual(labelsAt(frames, 1, [{ ...group[1], id: 4, name: "小琪" }]), [4], "当前实框已经由用户单独改号");
+  const uncertain = seenFrame(1.1, [{ ...next, needsReview: true }]);
+  assert.deepEqual(labelsAt([left, crossing, uncertain], 1), [2], "待复核邻帧不能推翻实框");
+});
+
 /** 一段画面：每 0.1 秒一帧，people(t) 给出这时每个人的框（占画面的比例）。 */
 const clip = (seconds: number, people: (t: number) => Record<string, { x: number; top: number; foot: number; half?: number } | null>): NativePoseFrameDetection[] =>
   Array.from({ length: Math.round(seconds * 10) + 1 }, (_, k) => k / 10).map((t) => ({

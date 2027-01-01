@@ -10,6 +10,7 @@
 import type { AutoFormationAnalysisRun, IdentityCorrection, IdentityMergeEventRecord, NativePoseFrameDetection, NativePosePerson } from "../types/nativePose";
 import type { VideoDetectionResult } from "../types/videoDetection";
 import type { IdentityResult } from "./identity/index";
+import { sameObservation } from "./identityContinuity";
 import { numberAfterSwaps, numberBeforeSwaps, swapCovers, validEndTime } from "./swapRecords";
 
 /** 一次点名：这一刻点了哪几号、各点在画面哪里（归一化）。 */
@@ -114,7 +115,7 @@ function framesAsMeant(run: AutoFormationAnalysisRun, swaps: Swaps): NativePoseF
 }
 
 /** 认人的一种问法：交给它的点名，和它认出来的号怎么变回用户看到的号。 */
-interface WayToAsk { clicks: NamingClicks[]; asShown: (result: IdentityResult, timeOf: (pos: number) => number) => IdentityResult }
+interface WayToAsk { clicks: NamingClicks[]; relabel?: true; asShown: (result: IdentityResult, timeOf: (pos: number) => number) => IdentityResult }
 
 /**
  * 留着的对调怎么告诉认人，两种：
@@ -131,10 +132,13 @@ function waysToAsk(
   const fromSwaps = correctionsAsClicks(frames, swaps, imageSize, step, clicks.map((click) => click.pts))
     .filter((click) => clicks.every((other) => Math.abs(other.pts - click.pts) > step / 2));
   return [{
+    relabel: true,
     clicks: clicks.map((click) => renumbered(click, (dancer) => numberBeforeSwaps(swaps, click.pts, dancer))),
     asShown: (result, timeOf) => ({
       ...result,
       labels: result.labels.map((label) => ({ ...label, dancer: numberAfterSwaps(swaps, timeOf(label.pos), label.dancer) })),
+      ...(result.routeEvidence ? { routeEvidence: result.routeEvidence.map(p =>
+        ({ ...p, dancer: numberAfterSwaps(swaps, timeOf(p.pos), p.dancer) })) } : {}),
       mergeEvents: result.mergeEvents?.map((event) => ({ ...event, dancers: event.dancers?.map((dancer) => numberAfterSwaps(swaps, event.time, dancer)) })),
     }),
   }, {
@@ -206,15 +210,33 @@ function pairSeparated(frame: NativePoseFrameDetection, a: number, b: number): b
 
 /** 和用户眼下看到的号（shown）比：share = 眼下有号的人里，认出来还是这个号的比例；score = 没有和眼下打架的号有多少个。 */
 function comparedWithShown(shown: ReadonlyArray<NativePoseFrameDetection>, detection: VideoDetectionResult, result: IdentityResult): { share: number; score: number } {
-  const keyOf = (time: number, box: { x1: number; y1: number }) => `${Math.round(time * 1000)}/${Math.round(box.x1)}/${Math.round(box.y1)}`;
-  const numbers = new Map(shown.flatMap((frame) => frame.persons.flatMap((person) =>
-    person.targetDancerId === undefined || person.trackingState === "lost" ? [] : [[keyOf(frame.timestamp, person.bbox), person.targetDancerId] as const])));
+  // 展示帧含从邻帧借来的位置。只有能在同一检测时刻唯一对回原框的号码才有可比性。
+  // 坐标取整或只看左上角会把重叠的两个人合成一个，虚增冲突或误选新方案。
+  const byTime = new Map<number, number>();
+  detection.frames.forEach((f,i) => byTime.set(f.timestamp,byTime.has(f.timestamp) ? -1 : i));
+  const numbers = new Map<string,number>(), seen = new Set<string>();
+  for (const frame of shown) {
+    const pos = byTime.get(frame.timestamp);
+    if (pos === undefined || pos < 0) continue;
+    const boxes = detection.frames[pos].detections.map(d => ({
+      bbox:d.bbox, confidence:d.score, keypoints:d.keypoints ?? [], footPoint:d.footPoint,
+    }));
+    for (const person of frame.persons) {
+      if (person.targetDancerId === undefined || person.trackingState === "lost") continue;
+      const det = boxes.findIndex(box => sameObservation(person,box));
+      if (det < 0 || boxes.some((box,i) => i !== det && sameObservation(person,box))) continue;
+      const key = pos+"/"+det;
+      if (seen.has(key)) numbers.delete(key);
+      else {
+        seen.add(key);
+        numbers.set(key,person.targetDancerId);
+      }
+    }
+  }
   let same = 0;
   let other = 0;
   for (const label of result.labels) {
-    const frame = detection.frames[label.pos];
-    const box = frame?.detections[label.det]?.bbox;
-    const dancer = box && numbers.get(keyOf(frame.timestamp, box));
+    const dancer = numbers.get(label.pos+"/"+label.det);
     if (dancer === label.dancer) same += 1;
     else if (dancer !== undefined) other += 1;
   }
@@ -226,6 +248,8 @@ export interface WithdrawnSwap { a: number; b: number; from?: number }
 
 interface RecognisedAgain {
   result: IdentityResult;
+  /** 先按原号认人再还原显示号时，组帧须按原号找邻帧。仅在本轮装配中使用。 */
+  sourceLabels?: IdentityResult["labels"];
   /** 真正交给认人的点名（可能带着对调换算出来的）。 */
   asked: NamingClicks[];
   /** 存进结果的点名（现在的编号）和还作数的对调。 */
@@ -255,13 +279,14 @@ export async function recogniseAgain(input: {
   const clicks = added ? [...old.filter((click) => Math.abs(click.pts - added.pts) > step / 2), added].sort((p, q) => p.pts - q.pts) : old;
   const shown = framesAsMeant(run, swaps);
   const ways = waysToAsk(shown, clicks, swaps, detection.imageSize, step, input.clean);
-  let best: { result: IdentityResult; asked: NamingClicks[]; score: number } | null = null;
+  let best: { result: IdentityResult; asked: NamingClicks[]; score: number; sourceLabels?: IdentityResult["labels"] } | null = null;
   for (const way of ways) {
     const solved = await input.solve(way.clicks);
     if (!solved) return null;
     const result = way.asShown(solved, (pos) => detection.frames[pos].timestamp);
     const { share, score } = ways.length > 1 ? comparedWithShown(shown, detection, result) : { share: 1, score: 0 };
-    if (!best || score > best.score) best = { result, asked: way.clicks, score };
+    if (!best || score > best.score) best = { result, asked: way.clicks, score,
+      ...(way.relabel ? { sourceLabels: solved.labels } : {}) };
     if (share >= GOOD_ENOUGH_SHARE) break;
   }
   const pairOf = ({ a, b }: { a: number; b: number }) => `${Math.min(a, b)}-${Math.max(a, b)}`;
@@ -271,5 +296,6 @@ export async function recogniseAgain(input: {
     const from = left?.endTime ?? withdrawn.get(pairOf(swap))?.from;
     withdrawn.set(pairOf(swap), { a: swap.a, b: swap.b, ...(from !== undefined ? { from } : {}) });
   }
-  return best && { result: best.result, asked: best.asked, clicks, corrections: swaps, withdrawn: [...withdrawn.values()] };
+  return best && { result: best.result, asked: best.asked, clicks, corrections: swaps, withdrawn: [...withdrawn.values()],
+    ...(best.sourceLabels ? { sourceLabels: best.sourceLabels } : {}) };
 }

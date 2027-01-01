@@ -764,6 +764,20 @@ test("C-10: importProjectJSON drops reviewReasons when confirmed, deduplicates b
   assert.deepEqual(seg2.reviewReasons, [{ kind: "occluded", dancerIds: [1, 3] }]);
   assert.deepEqual(seg2.positionFrameTimestamps, [2.8, 3.0]);
   assert.equal(seg2.holdSource, "loose");
+  const snapshot = JSON.parse(raw);
+  const [wrong, valid] = snapshot.autoAnalysis.segments;
+  wrong.holdSource = valid.holdSource = "pose";
+  wrong.startTime = wrong.endTime = wrong.representativeTime;
+  valid.startTime = 2.8;
+  valid.endTime = 3.1;
+  valid.sourceFrameTimestamps = [2.7,2.8,2.9,3,3.1,3.2];
+  valid.positionFrameTimestamps = [3];
+  valid.reviewReasons = [{ kind: "posture", dancerIds: [2, 3] }];
+  const saved = importProjectJSON(JSON.stringify(snapshot));
+  assert.ok(saved?.autoAnalysis);
+  assert.equal(saved.autoAnalysis.segments[0].holdSource, undefined);
+  assert.equal(saved.autoAnalysis.segments[1].holdSource, "pose");
+  assert.deepEqual(saved.autoAnalysis.segments[1].reviewReasons, valid.reviewReasons);
 });
 
 // ── C-12: FormationReviewReason.whole / wholeDancerIds 区分整段兜底与相邻补位，存读盘保留 ──

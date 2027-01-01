@@ -1,6 +1,7 @@
 {
   "platforms": ["ios"],
   "ios": {
+    "appDelegateSubscribers": ["ChoreoBackupSubscriber"],
     "modules": ["ChoreoPoseModule", "ChoreoPencilModule"]
   }
 }

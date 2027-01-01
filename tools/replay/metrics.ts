@@ -8,7 +8,7 @@ import type { Formation, FormationDancer, FormationReviewReason } from "../../sr
 import type { AutoFormationAnalysisRun, AutoFormationSegment, NativePoseFrameDetection } from "../../src/types/nativePose";
 import { median, round2, round3 } from "../../src/utils/collections";
 
-export type HoldSource = "core" | "loose" | "stack";
+export type HoldSource = NonNullable<AutoFormationSegment["holdSource"]>;
 
 export interface ReplaySegmentSummary {
   segmentId: string;
@@ -31,7 +31,7 @@ export interface ReplaySegmentSummary {
 
 export interface ReplayMetrics {
   formationCount: number;
-  holdSourceCounts: { core: number; loose: number; stack: number };
+  holdSourceCounts: { core: number; loose: number; stack: number; motion?: number; pose?: number; shape?: number };
   /** 主体覆盖率（片长 ≥ 190 秒时看 15–190 秒，否则看全片）。 */
   coverage: number;
   /** 全片帧覆盖率。 */
@@ -338,10 +338,10 @@ export function computeReplayMetrics(input: ComputeMetricsInput): ReplayMetrics 
   const rawSegmentById = new Map(input.rawRun.segments.map((s) => [s.linkedFormationId, s]));
   const formationById = new Map(input.regularizedRun.formations.map((f) => [f.formationId, f]));
 
-  const holdSourceCounts = { core: 0, loose: 0, stack: 0 };
+  const holdSourceCounts: ReplayMetrics["holdSourceCounts"] = { core: 0, loose: 0, stack: 0 };
   for (const seg of segments) {
     const src = input.holdSources.get(seg.linkedFormationId) ?? (seg.stacked ? "stack" : "core");
-    holdSourceCounts[src] += 1;
+    holdSourceCounts[src] = (holdSourceCounts[src] ?? 0) + 1;
   }
 
   // 1. 覆盖率（全片 & 主体段 15–190s）
@@ -642,9 +642,9 @@ export function formatReplayComparisonTable(current: ReplayReport, baseline?: Re
   const b = baseline?.metrics;
   const rows: Array<[string, string, string]> = [
     [
-      "队形数 (core/loose/stack)",
-      b ? `${b.formationCount} (${b.holdSourceCounts.core}/${b.holdSourceCounts.loose}/${b.holdSourceCounts.stack})` : "-",
-      `${m.formationCount} (${m.holdSourceCounts.core}/${m.holdSourceCounts.loose}/${m.holdSourceCounts.stack})`,
+      "队形数 (core/loose/stack/motion/pose)",
+      b ? `${b.formationCount} (${b.holdSourceCounts.core}/${b.holdSourceCounts.loose}/${b.holdSourceCounts.stack}/${b.holdSourceCounts.motion ?? 0}/${b.holdSourceCounts.pose ?? 0})` : "-",
+      `${m.formationCount} (${m.holdSourceCounts.core}/${m.holdSourceCounts.loose}/${m.holdSourceCounts.stack}/${m.holdSourceCounts.motion ?? 0}/${m.holdSourceCounts.pose ?? 0})`,
     ],
     [
       "主体覆盖率 / 全片覆盖率",

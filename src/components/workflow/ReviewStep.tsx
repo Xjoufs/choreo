@@ -5,6 +5,11 @@ import { useFocusEffect, useIsFocused } from "expo-router";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE, STUDIO_WEIGHT } from "../../constants/theme";
 import { blockAtTime, buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
+import { detectShapeHints, shapeCardIdFor, shapeHintsEnabled, visibleShapeHints } from "../../cv/shapeHolds";
+import { resolveRemovedSpans } from "../../cv/slotOccupancy";
+import { mirrorDancers } from "../../cv/mirrorView";
+import { MiniFormationStage } from "../FormationMotionStage";
+import { reviewIdentityFrames } from "../../cv/unidentifiedHolds";
 import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
 import { describePlayheadAway } from "../../text/stageMomentText";
 import { canReverseScopedSwap, dancersInDance, doubtsAmong, formationOwningMoment, identityDoubtEvents, identityDoubts, swapRangeAt } from "../../cv/runCorrections";
@@ -19,7 +24,8 @@ import { takeReviewAtPlayhead } from "../../state/pendingFormationOpen";
 import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch, useEditorStateRef } from "../../state/useEditor";
 import type { Formation } from "../../types/formation";
-import type { FormationTransition } from "../../types/nativePose";
+import type { FormationTransition, ShapeFormationHint } from "../../types/nativePose";
+import type { ReviewSource } from "../../types/project";
 import { FORMATION_MIN_GAP, hasWatchableVideo } from "../../utils/addFormation";
 import { dancerMarkerLabel } from "../../utils/dancerAppearance";
 import { formatTime, formatTimeRange } from "../../utils/formatTime";
@@ -38,7 +44,7 @@ import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOver
 import { tx } from "../../i18n/tx";
 import type { AddNamingOutcome, SwapSettled } from "../../hooks/useAutoFormationAnalysis";
 import { briefAddNaming, describeAddNaming } from "./addNamingText";
-import { describeUnidentified, type UnidentifiedContext } from "./unidentifiedText";
+import { describeUnidentified, unidentifiedCountOf, type UnidentifiedContext } from "./unidentifiedText";
 import { maxNamingsFor } from "../../cv/anchorChoice";
 import { displayFormationName, displayFormationNameIn, numberedFormationName } from "../../text/displayNames";
 import { hapticSelect, hapticSuccess } from "../motion/haptics";
@@ -103,6 +109,8 @@ export interface ReviewStepProps {
 
 /** 复核只列队形；队形之间的换位不单独成卡。 */
 const NO_TRANSITION_CARDS: FormationTransition[] = [];
+const NO_SHAPE_HINTS: ShapeFormationHint[] = [];
+const NO_FORMATIONS: Formation[] = [];
 
 /** 视频最多占复核区这么高，剩下的留给编号对照、队形图和按钮，保证一屏放得下。 */
 const VIDEO_HEIGHT_SHARE = 0.4;
@@ -164,7 +172,8 @@ function ReviewVideo({
     // 牌子上的字和下面圆点里的一样：短名字（「JK」）写名字，和「跟视频看」那一页同一个写法。
     const marks = new Map(labelSource.dancers.filter((dancer) => !dancer.unidentified).map((dancer) => [dancer.id, dancerMarkerLabel(dancer).inside]));
     return buildReviewVideoLabels({ ...labelSource, currentTime })
-      .map((label) => ({ ...label, text: marks.get(label.dancerId), ...(highlightIds.includes(label.dancerId) ? { highlighted: true } : {}) }));
+      .map((label) => ({ ...label, text: (marks.get(label.dancerId) ?? String(label.dancerId)) + (label.suggested ? "?" : ""),
+        ...(highlightIds.includes(label.dancerId) ? { highlighted: true } : {}) }));
   }, [labelSource, currentTime, highlightIds]);
   return <VideoPanel reviewLabels={reviewLabels} reviewFrames={labelSource?.frames} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls mirrored={mirrored} timelineEnd={timelineEnd} playsTail />;
 }
@@ -179,7 +188,11 @@ interface JustConfirmed {
   transitionOnly: boolean;
   /** 这次确认在编辑历史里占了几步（队形一步、换位一步）。 */
   steps: number;
-  /** 确认之前编辑历史有多深。 */
+  /** 确认后的草稿版本和历史深度。不同识别结果可能有相同的队形 ID。 */
+  projectId: string;
+  sourceRevision: number;
+  reviewSource: ReviewSource;
+  revision: number;
   depth: number;
 }
 /** 确认后自动跳到下一个队形：这么久之内「正确」不接第二下。比有意的下一次判断短，比手指连点长。 */
@@ -330,6 +343,13 @@ export default function ReviewStep({
   /** 从舞台点"?"补点名之后的提示：显示在舞台下面（页面可滚时上方对照条可能已经滚出屏幕）。 */
   const [unknownNote, setUnknownNote] = useState<{ formationId: string; text: string } | null>(null);
   const [area, setArea] = useState({ width: 0, height: 0 });
+  /**
+   * 形状队形标记（D10o）：点中的那条（舞台预览它的站位、标题下面出「加为队形」条），
+   * 刚升成卡的那条（「已添加为队形 · 撤销」）。两件事放在一个状态里，不多占钩子槽位。
+   */
+  // promoted.depth：升卡后撤销栈的深度。之后又做了别的修改（例如点了「正确」），「撤销刚才添加的队形」就不再出现（D10t 审查 6）。
+  const [shapeMark, setShapeMark] = useState<{ activeId: string | null; promoted: { hintId: string; formationId: string; label: string; depth: number } | null }>(
+    { activeId: null, promoted: null });
   const emptyPreview = state.analysisPreview != null && state.analysisPreview.formations.length === 0;
   const previewAnalysis = state.reviewSource === "preview" && !emptyPreview
     ? state.analysisPreview
@@ -371,15 +391,29 @@ export default function ReviewStep({
     ? previewAnalysis.formationTransitions
     : state.formationTransitions;
   const videoDuration = state.videoInfo?.duration;
+  const holds = displayedAnalysis?.segments;
+  const removed = useMemo(() => resolveRemovedSpans(displayedAnalysis), [displayedAnalysis]);
+  const timeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration, removed), [formations, holds, videoDuration, removed]);
+  // 卡与卡之间「这里可能有一个队形」：现算、不存盘，默认不出卡；被现有卡挡住的不画，最多 30 条（visibleShapeHints）。
+  // D10t（审查 7）：标记和升卡始终用同一份选定的识别结果：看预览时就是预览（零卡预览也是它，不回退到原作品的分析）。
+  const hintAnalysis = state.reviewSource === "preview" ? state.analysisPreview : state.autoAnalysis;
+  const hintFormations = state.reviewSource === "preview" ? state.analysisPreview?.formations ?? NO_FORMATIONS : state.choreography.formations;
+  // D11b：形状提示入口关闭时不计算、不画标记，也就没有可点选升卡的目标。
+  const shapeHints = useMemo(() => shapeHintsEnabled() && hintAnalysis && hasPlayableVideo
+    ? visibleShapeHints(detectShapeHints(hintAnalysis, state.calibration), hintFormations) : NO_SHAPE_HINTS,
+  [hintAnalysis, state.calibration, hintFormations, hasPlayableVideo]);
+  const activeHint = shapeMark.activeId ? shapeHints.find((hint) => hint.hintId === shapeMark.activeId) ?? null : null;
+  // D10u（审查 M3）：零卡新预览时页面还显示原作品，但时间条上画的标记属于新预览。时间条的卡和段、标记的点中都用同一份选定来源，
+  // 不能让原作品的卡挡住（吸附）新预览的标记。
+  const previewTimeline = useMemo(() => state.reviewSource === "preview" && emptyPreview && state.analysisPreview
+    ? buildFormationTimeline(state.analysisPreview.formations, state.analysisPreview.segments, videoDuration, resolveRemovedSpans(state.analysisPreview))
+    : null, [state.reviewSource, emptyPreview, state.analysisPreview, videoDuration]);
   const sequence = useMemo(
     // 只列队形。队形之间的换位不单独成卡（用户反馈：23–24 秒那种一两秒的过渡卡是多余的）；
     // 换位在「同步播放」里看。
-    () => buildReviewSequence(formations, []),
-    [formations],
+    () => buildReviewSequence(formations, [], timeline),
+    [formations, timeline],
   );
-  const holds = displayedAnalysis?.segments;
-  const removed = displayedAnalysis?.identity?.removedSpans;
-  const timeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration, removed), [formations, holds, videoDuration, removed]);
   const duration = timelineDuration(timeline, videoDuration);
   // 识别出来、还没点「正确」的队形。
   const pendingWork = pendingReviewWork(formations, transitions);
@@ -436,6 +470,7 @@ export default function ReviewStep({
   ), [transitions]);
 
   const selectItem = useCallback((item: ReviewSequenceItem) => {
+    setShapeMark((mark) => (mark.activeId || mark.promoted ? { activeId: null, promoted: null } : mark));
     setSelectedItemId(item.id);
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: item.time });
@@ -552,7 +587,7 @@ export default function ReviewStep({
   const reviewLabelSource: ReviewLabelSource | null = useMemo(
     () => state.videoStatus === "loaded" && selectedFormation && displayedAnalysis
       ? {
-          frames: displayedAnalysis.frames,
+          frames: reviewIdentityFrames(displayedAnalysis,[selectedFormation]),
           dancers: selectedFormation.dancers,
           sampleFps: displayedAnalysis.sampleFps,
         }
@@ -570,10 +605,21 @@ export default function ReviewStep({
     ? identityDoubtEvents(identityAnalysis, selectedFormation.formationId) : [],
   [identityAnalysis, selectedFormation, recognisedDoubtful.length]);
   // 这些提示只对眼下这个队形里还在的人说；「几号是谁」的小图只列这支舞里还有的人（盲审第六轮 3.3：去掉的人还在小图和提示里）。
-  const { doubtful, events: doubtEvents } = useMemo(
-    () => doubtsAmong(selectedFormation?.dancers.map((dancer) => dancer.id) ?? [], recognisedDoubtful, recognisedDoubtEvents),
-    [selectedFormation, recognisedDoubtful, recognisedDoubtEvents],
-  );
+  // 卡上可能只恢复了待核编号，原帧没补号，分享文件也可能没有逐帧记录。
+  const unknownCount = selectedFormation ? unidentifiedCountOf(selectedFormation) : 0;
+  const pendingNumbers = useMemo(() => selectedFormation?.needsReview && unknownCount > 0
+    ? selectedFormation.dancers.filter(d => !d.unidentified && d.trackingState !== "lost" &&
+      d.identityConfidence !== undefined && d.identityConfidence > 0 && d.identityConfidence < 1 &&
+      selectedFormation.reviewReasons?.some(r => r.kind === "identity" && r.dancerIds.includes(d.id))).map(d => d.id).sort((a,b) => a-b)
+    : NOBODY, [selectedFormation, unknownCount]);
+  const { doubtful, events: doubtEvents } = useMemo(() => {
+    const present = selectedFormation?.dancers.filter(d => !d.unidentified).map(d => d.id) ?? [];
+    const ids = [...new Set([...recognisedDoubtful, ...pendingNumbers])].sort((a,b) => a-b);
+    const here = doubtsAmong(present, ids, recognisedDoubtEvents);
+    // 去掉离场者和问号后，只剩一人或已没有待核编号的组不能解释这张卡的疑点。
+    return { doubtful: here.doubtful, events: here.events.filter(e =>
+      e.dancers.length >= 2 && e.dancers.some(id => here.doubtful.includes(id))) };
+  }, [selectedFormation, recognisedDoubtful, recognisedDoubtEvents, pendingNumbers]);
   const roster = useMemo(() => identityAnalysis ? dancersInDance(identityAnalysis, storedFormations) : [], [identityAnalysis, storedFormations]);
 
   /** 选中队形之后（转一圈）第一个还待确认的队形；没有就是 null。 */
@@ -589,6 +635,9 @@ export default function ReviewStep({
   const maxNamings = maxNamingsFor(identityAnalysis?.expectedPeople ?? 0);
   const namingFull = (identityAnalysis?.identity?.clicks?.length ?? 0) >= maxNamings;
   const unidentifiedContext: UnidentifiedContext = !hasPlayableVideo ? "no-video" : namingFull ? "limit" : "review";
+  const unidentifiedHint = !hasPlayableVideo && pendingNumbers.length > 0
+    ? tx("{0}的编号待确认，另有 {1} 人没认出来。重选原视频后可补点名。", callDancers(pendingNumbers, names), unknownCount)
+    : selectedFormation && describeUnidentified(selectedFormation, unidentifiedContext, maxNamings);
   /** 点舞台上的"?"：跳到这张卡的时刻，走现有的「此处补点名」（cards-snap 设计稿第三、六节）。 */
   const pressUnidentified = async (formation: Formation) => {
     const say = (text: string) => setUnknownNote({ formationId: formation.formationId, text });
@@ -630,7 +679,8 @@ export default function ReviewStep({
     const next = nextPendingItem();
     setJustConfirmed({
       itemId: selectedItem.id, landedItemId: next?.id ?? selectedItem.id, name: displayFormationNameIn(selectedFormation, formations),
-      transitionOnly, steps, depth: state.formationEditHistoryPast.length,
+      transitionOnly, steps, projectId: state.projectId, sourceRevision: state.sourceRevision, reviewSource: state.reviewSource,
+      revision: state.revision + steps, depth: state.formationEditHistoryPast.length + steps,
     });
     if (next) {
       confirmLockUntil.current = Date.now() + CONFIRM_SETTLE_MS;
@@ -649,15 +699,21 @@ export default function ReviewStep({
   };
 
   // 这句话不计时消失（不用赶着看），留到用户做下一件事：再改了别的、或者自己换到别的队形，就不再提。
+  // 撤销后再手摆，历史的长度可以与刚确认时相同。只有同一份结果的同一次修改可以从这里撤回。
   const confirmedNote = justConfirmed && selectedItemId === justConfirmed.landedItemId &&
-    state.formationEditHistoryPast.length === justConfirmed.depth + justConfirmed.steps ? justConfirmed : null;
+    state.projectId === justConfirmed.projectId && state.sourceRevision === justConfirmed.sourceRevision &&
+    state.reviewSource === justConfirmed.reviewSource && state.revision === justConfirmed.revision &&
+    state.formationEditHistoryPast.length === justConfirmed.depth ? justConfirmed : null;
+  const undoableConfirm = useRef<JustConfirmed | null>(null);
+  undoableConfirm.current = confirmedNote;
   useEffect(() => {
-    if (justConfirmed && selectedItemId !== justConfirmed.landedItemId) setJustConfirmed(null);
-  }, [justConfirmed, selectedItemId]);
+    if (justConfirmed && !confirmedNote) setJustConfirmed(null);
+  }, [justConfirmed, confirmedNote]);
   // 「播完了，停在这儿」只属于停下的那一回：换了队形、或者已经确认了，就不再留着。
   useEffect(() => { setHeldAtEnd(null); }, [selectedItemId]);
   const undoConfirm = () => {
-    if (!confirmedNote) return;
+    if (!confirmedNote || undoableConfirm.current !== confirmedNote) return;
+    undoableConfirm.current = null;
     for (let step = 0; step < confirmedNote.steps; step += 1) dispatch({ type: "UNDO_FORMATION_EDIT" });
     // 原路回去：回到刚才那个队形，视频也拨回它的时刻。
     const item = sequence.find((entry) => entry.id === confirmedNote.itemId);
@@ -836,7 +892,8 @@ export default function ReviewStep({
     : picks.length === 1 ? { text: tx("{0}和谁对调？再点一个人", callDancers([picks[0]], names)) }
     : said ? { text: said.text, at: said.at, undone: said.undone, onUndo: (said.canUndo || said.undone) && canUndoSwap ? undoOnce : undefined,
       onExtend: said.canExtend ? () => swapDock.current?.extend() : undefined } : null;
-  const actions = swapDockRow ?? (
+  // 舞台在预览标记时，底下的「正确 / 不对 / 编辑」对的是原来选中的另一张卡：先收起，只留标记条上的「加为队形 / ×」（D10t 审查 5）。
+  const actions = activeHint ? null : swapDockRow ?? (
         <ReviewActions
           item={selectedItem}
           formation={selectedFormation}
@@ -923,7 +980,9 @@ export default function ReviewStep({
           {onPrepareVideo ? (
             <Pressable accessibilityRole="button" accessibilityLabel={noVideoProject ? tx("导入视频来识别队形") : tx("视频与识别")}
               hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-              style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => onPrepareVideo(selectedItem?.id)}>
+              disabled={repairing} accessibilityState={{ disabled: repairing }}
+              style={({ pressed }) => [styles.chip, repairing && styles.chipDisabled, pressed && styles.pressed]}
+              onPress={repairing ? undefined : () => onPrepareVideo(selectedItem?.id)}>
               <Feather name="film" size={14} color={STUDIO_COLORS.accent} />
               <Text style={styles.chipText}>{noVideoProject ? tx("导入视频") : tx("视频与识别")}</Text>
             </Pressable>
@@ -996,7 +1055,55 @@ export default function ReviewStep({
         ))}
       </View>
   ) : null;
-  const stageView = (
+  /** 点中标记：视频已由时间条跳到它的代表时刻，这里记下选中的是哪条。 */
+  const selectShapeHint = (hint: ShapeFormationHint) => {
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+    setShapeMark({ activeId: hint.hintId, promoted: null });
+  };
+  /** 「加为队形」：升成一张待确认卡并选中它；预览里点的只改预览。 */
+  const promoteActiveHint = () => {
+    if (!activeHint) return;
+    if (!hintAnalysis) return;
+    const formationId = shapeCardIdFor(activeHint, [...hintFormations, ...hintAnalysis.formations]);
+    dispatch({ type: "PROMOTE_SHAPE_HINT", payload: { hintId: activeHint.hintId },
+      ...(state.reviewSource === "preview" ? { target: { source: "preview" as const, processedAt: hintAnalysis.processedAt } } : {}) });
+    setShapeMark({ activeId: null,
+      promoted: { hintId: activeHint.hintId, formationId, label: activeHint.label, depth: state.formationEditHistoryPast.length + 1 } });
+    setSelectedItemId(formationId);
+  };
+  /** 撤销刚才的升卡：卡去掉，虚线标记回来并重新选中。 */
+  const undoPromotion = () => {
+    const promoted = shapeMark.promoted;
+    if (!promoted || state.formationEditHistoryPast.length !== promoted.depth) return;
+    dispatch({ type: "UNDO_FORMATION_EDIT" });
+    setShapeMark({ activeId: promoted.hintId, promoted: null });
+  };
+  // 升卡以后又做过别的修改（撤销栈不再停在升卡这一步）：撤销按钮撤的已经不是这张卡了，不再显示。
+  const promotedIndex = shapeMark.promoted && state.formationEditHistoryPast.length === shapeMark.promoted.depth
+    ? sequence.findIndex((item) => item.id === shapeMark.promoted!.formationId) : -1;
+  const shapeHintBar = activeHint ? (
+    <View testID="review-shape-hint-bar" style={styles.confirmedNote} accessibilityLiveRegion="polite">
+      <Text numberOfLines={1} style={styles.confirmedText}>
+        {activeHint.missingDancerIds?.length
+          ? tx("{0} 可能是队形 · {1}（{2} 人待核）", formatTimeRange(activeHint.startTime, activeHint.endTime), activeHint.label, activeHint.missingDancerIds.length)
+          : tx("{0} 可能是队形 · {1}", formatTimeRange(activeHint.startTime, activeHint.endTime), activeHint.label)}
+      </Text>
+      <NoteAction label={tx("把这一段加为队形")} text={tx("加为队形")} onPress={promoteActiveHint} />
+      <NoteAction label={tx("收起这条提示")} text="×" onPress={() => setShapeMark({ activeId: null, promoted: null })} />
+    </View>
+  ) : shapeMark.promoted && promotedIndex >= 0 ? (
+    <View testID="review-shape-hint-promoted" style={styles.confirmedNote} accessibilityLiveRegion="polite">
+      <Feather name="check" size={12} color={STUDIO_COLORS.success} style={styles.confirmedCheck} />
+      <Text numberOfLines={1} style={styles.confirmedText}>{tx("已添加为队形 {0} · {1}", promotedIndex + 1, shapeMark.promoted.label)}</Text>
+      <NoteAction label={tx("撤销刚才添加的队形")} text={tx("撤销")} onPress={undoPromotion} />
+    </View>
+  ) : null;
+  // 选中标记时舞台先预览它的站位（含「?」匿名位），对着视频看要不要加。
+  const hintStage = activeHint ? (
+    // 开着镜像时和视频、正式卡同向：只翻显示，不改标记坐标（D10t 审查 8）。
+    <View testID="review-shape-hint-stage" style={styles.hintStage}><MiniFormationStage dancers={mirrored ? mirrorDancers(activeHint.dancers) : activeHint.dancers} /></View>
+  ) : null;
+  const stageView = hintStage ?? (
     <FormationReviewSequence
       formations={stageFormations}
       transitions={NO_TRANSITION_CARDS}
@@ -1110,7 +1217,7 @@ export default function ReviewStep({
         {formations.length > 0 || (inEmptyPreview && hasPlayableVideo) ? (
           <View style={styles.padded}>
             <ReviewTransport
-              timeline={timeline}
+              timeline={previewTimeline ?? timeline}
               duration={duration}
               canPlay={hasPlayableVideo}
               timelineOnly={noVideoProject}
@@ -1119,6 +1226,9 @@ export default function ReviewStep({
               onHeldAtEnd={(formationId, time) => setHeldAtEnd({ formationId, time })}
               onStep={stepFormation}
               pendingMoves={formationsWithPendingMove(formations, transitions)}
+              shapeHints={shapeHints}
+              activeHintId={shapeMark.activeId}
+              onSelectShapeHint={selectShapeHint}
             />
           </View>
         ) : null}
@@ -1149,11 +1259,11 @@ export default function ReviewStep({
             </View>
           ) : null}
           {phone ? null : viewSwitch}
-          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote situation={situation} confirmed={confirmedNote} onUndoConfirm={undoConfirm} say={say} /> : null}
+          {hasPlayableVideo && (formations.length > 0 || shapeHintBar) ? (shapeHintBar ?? <PlayheadNote situation={situation} confirmed={confirmedNote} onUndoConfirm={undoConfirm} say={say} />) : null}
           {/* 为什么待确认（被挡住、蹲下弯腰）：一行，确认后不再显示（设计稿 R-01、R-02）。 */}
           {/* 有"?"位的卡（cards-snap 设计稿第六节）：这句排在其它待确认原因前面；不待确认的卡上"?"也照样能点。 */}
-          {selectedFormation && describeUnidentified(selectedFormation, unidentifiedContext, maxNamings) ? (
-            <Text numberOfLines={2} style={styles.reviewReason}>{describeUnidentified(selectedFormation, unidentifiedContext, maxNamings)}</Text>
+          {unidentifiedHint ? (
+            <Text numberOfLines={2} style={styles.reviewReason}>{unidentifiedHint}</Text>
           ) : selectedFormation && selectedFormation.needsReview === true && describeReviewReason(selectedFormation.reviewReasons) ? (
             <Text testID="review-reason" numberOfLines={2} style={styles.reviewReason}>{describeReviewReason(selectedFormation.reviewReasons, names)}</Text>
           ) : selectedFormation && !selectedFormation.needsReview && inboundTransition ? (
@@ -1167,7 +1277,7 @@ export default function ReviewStep({
             // 不用确认的队形上带着的圈（点过「正确」的队形圈已经去掉了）：不是待办（不用黄色），是一句说明，圈是什么、要改怎么改。
             <Text testID="review-ring-note" numberOfLines={2} style={styles.ringNote}>{describeLastingRing(selectedFormation.dancers, names)}</Text>
           ) : null}
-          {formations.length > 0 ? (
+          {formations.length > 0 || hintStage ? (
             besideStage ? correctionBar(stageView)
               : phone ? <View style={{ height: phoneHeights.stage }}>{stageView}</View> : stageView
           ) : (
@@ -1407,6 +1517,7 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.accentFill,
   },
   selectedSourceText: { color: STUDIO_COLORS.onAccent, fontSize: 13, fontWeight: "800" },
+  chipDisabled: { opacity: 0.45 },
   chip: {
     minHeight: 36,
     flexDirection: "row",
@@ -1453,6 +1564,7 @@ const styles = StyleSheet.create({
   playheadNote: { minHeight: 16, color: STUDIO_COLORS.warning, fontSize: 12, lineHeight: 16, fontWeight: "700" },
   // zIndex：里面的 noteAction 比这一行高，伸出来的部分要压在下面那句说明上面才点得到。
   confirmedNote: { height: 16, zIndex: 1, flexDirection: "row", alignItems: "flex-start", gap: STUDIO_SPACE.xxs },
+  hintStage: { flex: 1, minHeight: 120, alignItems: "center", justifyContent: "center" },
   confirmedCheck: { marginTop: 2 },
   confirmedText: { flexShrink: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   noteAction: { height: STUDIO_TOUCH.min, minWidth: STUDIO_TOUCH.min, marginTop: -STUDIO_SPACE.xxs, paddingTop: STUDIO_SPACE.xxs, paddingHorizontal: STUDIO_SPACE.sm, alignItems: "center" },

@@ -1,10 +1,12 @@
 /**
- * T-022: Settings page — language preference toggle.
+ * Settings page — language preference and iOS video backup.
  */
 
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { projectVideoBackup } from "../src/services/projectMediaBackup";
 import { STUDIO_COLORS } from "../src/constants/theme";
 import { ENGLISH_READY, useLanguage, type LanguagePreference } from "../src/i18n/LanguageContext";
 import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
@@ -45,6 +47,48 @@ function LanguageRow({
   );
 }
 
+function VideoBackupSetting() {
+  const [value, setValue] = useState<boolean | null | undefined>(undefined);
+  const update = (include?: boolean) => {
+    try {
+      setValue(projectVideoBackup(include));
+    } catch {
+      setValue(null);
+    }
+  };
+  useEffect(() => { update(); }, []);
+  const label = tx("允许系统备份项目视频");
+  return (
+    <>
+      <Text style={styles.sectionTitle}>{tx("设备备份")}</Text>
+      <Text style={styles.footer}>
+        {tx("作品、编号、编辑记录和偏好设置可随设备备份。存档可能包含旧缩略图和本机文件路径。识别缓存不参与备份。")}
+      </Text>
+      <View style={styles.card}>
+        <View style={styles.option}>
+          <Text style={styles.optionText}>{label}</Text>
+          {typeof value === "boolean" && (
+            <Switch accessibilityLabel={label} value={value} onValueChange={update} />
+          )}
+        </View>
+        {value === null && (
+          <>
+            <Pressable accessibilityRole="button" style={styles.option} onPress={() => update()}>
+              <Text style={styles.optionText}>{tx("无法确认备份设置，点此重试")}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={styles.option} onPress={() => update(false)}>
+              <Text style={styles.optionText}>{tx("关闭视频备份并重试")}</Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+      <Text style={styles.footer}>
+        {tx("默认关闭，适用于此设备上的所有项目视频。实际备份由 iOS 决定。关闭不会删除本机视频或已完成的备份。")}
+      </Text>
+    </>
+  );
+}
+
 export default function SettingsScreen() {
   const { preference, setPreference } = useLanguage();
 
@@ -81,6 +125,7 @@ export default function SettingsScreen() {
         <Text style={styles.footer}>
           {ENGLISH_READY ? "" : tx("英文界面还在翻译，完成后会在这里提供选择。")}
         </Text>
+        {Platform.OS === "ios" && <VideoBackupSetting />}
       </ScrollView>
     </SafeAreaView>
   );

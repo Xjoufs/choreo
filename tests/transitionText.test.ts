@@ -125,6 +125,23 @@ test("in English the numbers in a list are separated by a comma and a space, nev
   assert.equal(transitionSummaryText({ kind: "to-row", row: "front", ids: [3, 2] }), "2、3 号换到前排", "中文照旧用顿号");
 });
 
+test("English transition verbs agree with each group, including dancers labelled by their initials", () => {
+  const jk = { ...d(2, 30, 50), name: "JK" };
+  const four = d(4, 70, 50);
+  const next = [d(1, 10, 50), d(3, 50, 50), { ...d(5, 90, 50), name: "V" }];
+  const prev = [next[0], jk];
+  setTxLocale("en");
+  try {
+    assert.equal(castChangeText({ entered: [3], exited: [2] }), "No. 3 enters, No. 2 leaves");
+    assert.deepEqual(transitionLines(prev, next), ["No. 3, V enter", "JK leaves"]);
+    assert.equal(transitionLine(next, prev), "JK enters, No. 3, V leave");
+    assert.equal(castChangeText({ entered: [7], exited: [1, 2, 3, 4, 5, 6] }), "No. 7 enters, 6 dancers (1, 2…) leave");
+    assert.equal(transitionLine([jk, four], [{ ...jk, x: 80 }, { ...four, x: 15 }]), "JK, No. 4 change sides");
+    assert.equal(transitionSummaryText({ kind: "directions", groups: [{ toward: "sides", ids: [2] }] }), "No. 2 changes sides");
+  } finally { setTxLocale("zh"); }
+  assert.deepEqual(transitionLines(prev, next), ["3 号、V 上场", "JK 下场"]);
+});
+
 // 盲审第八轮 4.3 到 4.5、2.8：只看一个人时的那行字和小图对得上。
 const saying = (prev: FormationDancer[], next: FormationDancer[], id: number, appearedBefore = false) =>
   dancerMoveText(summarizeDancerMove(prev, next, id, appearedBefore));
@@ -160,6 +177,23 @@ test("走得远就说往哪边走，不叫「小幅调整」", () => {
   // 一个人往左挪了几步、还站在右边：不写「换到左边」。
   assert.equal(transitionLine(at(90, 65), at(75, 65)), "1 号往左");
   assert.equal(transitionLine(at(70, 65), at(30, 65)), "1 号换到左边");
+});
+
+test("仅凭失跟时沿用的旧位置，不能断定上下场，仍显示其他人的正常变化", () => {
+  const one = d(1, 30, 50);
+  const held = { ...d(2, 50, 50), trackingState: "lost" as const, identityConfidence: 0 };
+  const present = d(3, 70, 50);
+  assert.equal(transitionLine([one], [one, held]), "");
+  assert.deepEqual(transitionLines([one, held], [one]), []);
+  assert.equal(saying([one], [one, held], 2), "这时没认出来");
+  assert.equal(saying([one, held], [one], 2, true), "这时没认出来");
+  // 两张卡上都有站位时仍说明编排谱里的移动，不把显示的走位当作上下场。
+  assert.equal(summarizeDancerMove([one, d(2, 90, 50)], [one, held], 2).kind, "move");
+  assert.equal(summarizeDancerMove([one, held], [one, held], 2).kind, "still");
+  assert.deepEqual(summarizeDancerMove(null, [one, held], 2), { kind: "unconfirmed" });
+  assert.equal(transitionLine([one], [one, held, present]), "3 号上场");
+  assert.equal(transitionLine([one, held, present], [one]), "3 号下场");
+  assert.equal(transitionLine([one, held], [one, { ...held, trackingState: "tracked" }]), "");
 });
 
 test("跳过了、已经下场的人写「已下场」，还没上过场的才写「未上场」", () => {

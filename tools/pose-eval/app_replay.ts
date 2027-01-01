@@ -5,7 +5,7 @@
  * 调用链与 App 完全一致（src/hooks/useAutoFormationAnalysis.ts）：
  *   normalizeVideoDetectionResponse → toIdentityFrames → prepareIdentityVideo
  *   → identityPrecheck / deriveIdentityPrecheckTier → runIdentity（默认开颜色）
- *   → buildAnchoredAnalysisRun → withMergeEvents
+ *   → buildAnchoredAnalysisRun
  *
  * 点名来源：
  *   1. --clicks-from <ref.dance | fixture.json | sparse-truth.json>
@@ -62,7 +62,6 @@ import {
 } from "../../src/cv/identityFrames";
 import { frameMotionOf, maxHeldDancersFor } from "../../src/cv/holdSegmentation";
 import { deriveIdentityPrecheckTier } from "../../src/cv/precheckVerdict";
-import { withMergeEvents } from "../../src/cv/runCorrections";
 import { normalizeVideoDetectionResponse } from "../../src/native/videoDetection";
 import type { StageCalibration } from "../../src/types";
 import type { AutoFormationAnalysisRun, NativePosePoint } from "../../src/types/nativePose";
@@ -516,27 +515,26 @@ function main(): void {
     }), "utf8");
     return;
   }
-  const analysis: AutoFormationAnalysisRun = withMergeEvents(
-    buildAnchoredAnalysisRun({
-      mirrorExclusion,
-      unidentifiedHolds: arg("--unidentified-holds") === undefined ? undefined : arg("--unidentified-holds") !== "0",
-      detection,
-      inputUri: detectionPath,
-      expectedPeople: K,
-      labels: result.labels, excludedDetections: result.excludedDetections,
-      anchorTimes,
-      usableClicks: result.usableClicks,
-      consistencyCuts: result.cuts,
-      precheck,
-      tier: verdict.tier,
-      colourCues,
-      tracking: "auto",
-      targetPoints,
-      calibration,
-      clicks,
-    }),
-    result.mergeEvents,
-  );
+  const analysis: AutoFormationAnalysisRun = buildAnchoredAnalysisRun({
+    mergeEvents: result.mergeEvents,
+    routeEvidence: result.routeEvidence,
+    mirrorExclusion,
+    unidentifiedHolds: arg("--unidentified-holds") === undefined ? undefined : arg("--unidentified-holds") !== "0",
+    detection,
+    inputUri: detectionPath,
+    expectedPeople: K,
+    labels: result.labels, excludedDetections: result.excludedDetections,
+    anchorTimes,
+    usableClicks: result.usableClicks,
+    consistencyCuts: result.cuts,
+    precheck,
+    tier: verdict.tier,
+    colourCues,
+    tracking: "auto",
+    targetPoints,
+    calibration,
+    clicks,
+  });
   const pipelineMs = Date.now() - t0;
 
   const frames = analysis.frames;

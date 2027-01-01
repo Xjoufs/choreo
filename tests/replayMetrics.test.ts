@@ -171,6 +171,13 @@ test("replay metrics compute tightGaps, fastRepresentativeRatio, positionDrift, 
   const metrics = computeReplayMetrics({ frames, rawRun, regularizedRun: regRun, holdSources });
   assert.equal(metrics.formationCount, 3);
   assert.deepEqual(metrics.holdSourceCounts, { core: 1, loose: 1, stack: 1 });
+  const stops = new Map(holdSources);
+  stops.set(seg1.linkedFormationId, "motion");
+  const revised = computeReplayMetrics({ frames, rawRun, regularizedRun: regRun, holdSources: stops });
+  assert.deepEqual(revised.holdSourceCounts, { core: 0, loose: 1, stack: 1, motion: 1 });
+  stops.set(seg1.linkedFormationId, "pose");
+  const snapshot = computeReplayMetrics({ frames, rawRun, regularizedRun: regRun, holdSources: stops });
+  assert.deepEqual(snapshot.holdSourceCounts, { core: 0, loose: 1, stack: 1, pose: 1 });
   assert.equal(metrics.tightGaps, 1);
   assert.equal(metrics.totalGaps, 2);
   assert.equal(metrics.duplicateNeighbours, 1);

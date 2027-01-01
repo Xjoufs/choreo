@@ -1,11 +1,11 @@
-import { addedFormationName, FORMATION_MIN_GAP, hasWatchableVideo, nearestInTime, planAddedFormation } from "../utils/addFormation";
+import { addedFormationName, availableFormationId, FORMATION_MIN_GAP, hasWatchableVideo, nearestInTime, planAddedFormation } from "../utils/addFormation";
 import { buildFormationTimeline } from "../cv/formationTimeline";
 import { addedFormationEffect, withFormationAdded } from "../cv/planFormationRange";
-import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
+import { measuredFormationForAddition, planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
 import { clockLabel, formatTime, formatTimeRange, snapToTenth } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Platform, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -16,6 +16,7 @@ import { confirmAsync } from "../utils/confirm";
 import { setAnalysisBusy } from "../state/analysisBusy";
 import { peekPendingHandover, setWizardLeaveHandler, takePendingFormationOpen, takePendingWizardAction, takeReviewOrigin, type ScoreTab } from "../state/pendingFormationOpen";
 import { showPickFailure } from "../utils/videoPickAlerts";
+import { confirmVideoRelink } from "../hooks/confirmVideoRelink";
 import PoseDebugBar from "../components/workflow/PoseDebugBar";
 import ProjectOverflowMenu from "../components/workflow/ProjectOverflowMenu";
 import ReviewStep from "../components/workflow/ReviewStep";
@@ -105,6 +106,7 @@ export default function GuidedProjectEditor() {
     onSet: analysis.setMirrorExclusion,
   };
   const projectActions = useProjectFileActions({ beforeProjectRestore: analysis.cancel });
+  const shareSession = useRef(0);
   const { cancelPendingProjectChange } = projectActions;
   const latestChoreo = useRef(choreo);
   latestChoreo.current = choreo;
@@ -286,13 +288,18 @@ export default function GuidedProjectEditor() {
   const [colourCues, setColourCues] = useState(DEFAULT_COLOUR_CUES);
   const [tracking, setTracking] = useState<TrackingMode>(DEFAULT_TRACKING_MODE);
   const pickRequest = useRef(0);
-  const sourceRevision = useRef(choreo.sourceRevision);
-  sourceRevision.current = choreo.sourceRevision;
+  const finishRelink = useRef<((current: ChoreographyState) => void) | null>(null);
+  useLayoutEffect(() => {
+    const finish = finishRelink.current;
+    finishRelink.current = null;
+    finish?.(choreo);
+  }, [choreo.sourceRevision, choreo.projectId]);
   // 回到这一页时接着做首页 / 编排谱交代的事（见下面 entryActions）；离开时作废还没回来的选视频。
   const onFocusRef = useRef<() => void>(() => {});
   useFocusEffect(useCallback(() => {
     onFocusRef.current();
     return () => {
+      shareSession.current += 1;
       pickRequest.current += 1;
       cancelPendingProjectChange();
     };
@@ -499,9 +506,10 @@ export default function GuidedProjectEditor() {
       openFormation(formationId);
       return;
     }
-    const adopt = () => {
+    const adopt = (carryByNumber = false) => {
       // 问的框开着时这份结果可能刚算出新的一版（补点名、对调）：换上的得是人看着的那一份。
-      if (latestChoreo.current.analysisPreview !== preview) {
+      if (latestChoreo.current.analysisPreview !== preview || latestChoreo.current.sourceRevision !== choreo.sourceRevision ||
+          latestChoreo.current.autoAnalysis !== choreo.autoAnalysis || latestChoreo.current.choreography.formations !== choreo.choreography.formations) {
         Alert.alert(tx("队形刚更新过"), tx("新识别的队形刚重新算过一遍。看一眼，再点一次「编辑」。"));
         return;
       }
@@ -511,6 +519,7 @@ export default function GuidedProjectEditor() {
         replaceExisting: true,
         sourceRevision: choreo.sourceRevision,
         expectedPreview: preview,
+        ...(carryByNumber ? { carryByNumber: true } : {}),
       });
       openFormation(formationId);
     };
@@ -520,16 +529,18 @@ export default function GuidedProjectEditor() {
       adopt();
       return;
     }
+    const roster = replacementRosterNote(choreo.choreography.formations, choreo.autoAnalysis, preview, choreo.videoInfo);
     Alert.alert(
       tx("先换成新的队形，再编辑"),
       // 换下来的那一份留着（和「换成新的」同一条路）：两处说同样的话。
       tx("新识别的队形还没换上。换上后，当前作品里的 {0} 个队形会被这些队形替换，然后打开你选的这个队形。", choreo.choreography.formations.length) +
-        replacementRosterNote(choreo.choreography.formations, choreo.autoAnalysis, preview) +
+        roster.note +
         tx("换下来的会留着，随时能换回来。") + (choreo.replacedWork ? tx("只留最近一份：上次换下来的 {0} 个就不留了。", choreo.replacedWork.formations.length) : "") +
         `\n${tx(SWAP_BEFORE_EDIT)}`,
       [
         { text: tx("取消"), style: "cancel" },
-        { text: tx("换成新的并编辑"), onPress: adopt },
+        { text: tx("换成新的并编辑"), onPress: () => adopt() },
+        ...(roster.offerNumbers ? [{ text: tx("按同号沿用"), onPress: () => adopt(true) }] : []),
       ],
     );
   };
@@ -619,7 +630,9 @@ export default function GuidedProjectEditor() {
         : tx("这个项目没有可用的识别结果。"),
       // 已经是作品里的队形时，给一条不用再找的出路：复制最近的站位进编辑页手动摆。
       failure === "not-everyone-visible" && !preview
-        ? [{ text: tx("知道了"), style: "cancel" }, { text: tx("复制最近的站位手动摆"), onPress: () => createManualFormation() }]
+        ? [{ text: tx("知道了"), style: "cancel" }, { text: tx("复制最近的站位手动摆"), onPress: () => {
+          if (reviewUnchanged()) reviewPage.current.createManualFormation(undefined, undefined, true);
+        } }]
         : undefined,
     );
     // 停在排到视频之后的队形上（Winter 2026-12-25 起可以）：没有画面，说「不是每个人都认出来了」是错的。
@@ -680,7 +693,7 @@ export default function GuidedProjectEditor() {
       select?.(result.formationId);
       return;
     }
-    const formationId = `form-${Date.now()}`;
+    const formationId = availableFormationId(choreo.choreography.formations, `form-${Date.now()}`);
     choreoDispatch({ type: "INSERT_FORMATION", payload: {
       ...plan.formation,
       formationId,
@@ -691,11 +704,11 @@ export default function GuidedProjectEditor() {
   };
 
   /** select：从检查编号页加的，告诉它加了哪个，从改队形页回来就停在它身上。shown：那一页正开着的队形。 */
-  const createManualFormation = (select?: (formationId: string) => void, shown?: Formation) => {
+  const createManualFormation = (select?: (formationId: string) => void, shown?: Formation, copyOnly = false) => {
     analysis.cancel();
     setIsPreparingVideo(false);
     // 放在哪、叫什么由 planAddedFormation 定，和编辑器的「添加队形」是同一套：有视频加在视频此刻，
-    // 带上时间上最近那个队形的舞者和站位；没有视频（手工项目）接在正开着的那个后面，站位也从它复制。
+    // 实测不可靠或明确要复制时取最近卡；没有视频（手工项目）接在正开着的那个后面，站位也从它复制。
     const { formations } = choreo.choreography;
     const holds = choreo.autoAnalysis?.segments;
     const duration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
@@ -708,6 +721,9 @@ export default function GuidedProjectEditor() {
       videoTime: snapToTenth(editorState.current.currentTime, duration),
       videoDuration: duration,
       copyFrom: shownSource,
+      measure: !copyOnly && choreo.videoStatus === "loaded" && choreo.reviewSource !== "preview"
+        ? (at, source) => measuredFormationForAddition(choreo.autoAnalysis, formations, choreo.calibration, choreo.videoInfo, at, source)
+        : undefined,
       formationId: `form-${Date.now()}`,
     });
     if (plan.kind === "no-room") {
@@ -728,7 +744,7 @@ export default function GuidedProjectEditor() {
     // 没加在视频停的那一刻，或者前一个队形定好的结束时间提前了：当场说清加到了哪、动了谁。
     const after = withFormationAdded(formations, plan.formation, ranges);
     const effect = addedFormationEffect(ranges, after, holds, duration, plan.formation.formationId);
-    if (plan.after || effect.neighbours.some((change) => !change.estimated)) {
+    if (plan.formation.isAIGenerated || plan.after || effect.neighbours.some((change) => !change.estimated)) {
       const source = shownSource ?? nearestInTime(formations, plan.formation.videoTime)!;
       Alert.alert(tx("已添加队形"), addedFormationText(plan, effect, formationShortName, displayFormationName(source.name, 1 + after.findIndex((formation) => formation.formationId === source.formationId))));
     }
@@ -762,18 +778,26 @@ export default function GuidedProjectEditor() {
 
   const relinkVideo = async () => {
     const request = ++pickRequest.current;
-    const revision = sourceRevision.current;
+    const { projectId, sourceRevision } = choreo;
     setInputError(null);
     const result = await pickVideo();
-    if (request !== pickRequest.current || revision !== sourceRevision.current) return;
+    const isCurrent = () => request === pickRequest.current && projectId === latestChoreo.current.projectId &&
+      sourceRevision === latestChoreo.current.sourceRevision;
+    if (!isCurrent()) return;
     if (result.status !== "success") {
       if (result.status !== "cancel") await showPickFailure(result);
       return;
     }
-    analysis.cancel();
-    editorDispatch({ type: "SET_PLAYING", payload: false });
-    editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
-    choreoDispatch({ type: "RELINK_VIDEO", payload: result.videoInfo });
+    if (!(await confirmVideoRelink(latestChoreo.current, result.videoInfo)) || !isCurrent()) return;
+    // 同一批更新中，先到的换作品或换视频可能让 reducer 拒收本次选择。
+    // 只有确实接收了这个选片结果，且人还在这一页，才能停止识别和归零播放头。
+    finishRelink.current = (current) => {
+      if (request !== pickRequest.current || current.projectId !== projectId || current.videoInfo !== result.videoInfo) return;
+      analysis.cancel();
+      editorDispatch({ type: "SET_PLAYING", payload: false });
+      editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
+    };
+    choreoDispatch({ type: "RELINK_VIDEO", payload: result.videoInfo, origin: { projectId, sourceRevision } });
   };
 
   const handleCalibrationPoint = (point: StagePoint) => {
@@ -819,6 +843,7 @@ export default function GuidedProjectEditor() {
     if (!(await projectActions.confirmProjectChange())) return;
     allowLeave();
     projectActions.cancelPendingImport();
+    shareSession.current += 1;
     pickRequest.current += 1;
     analysis.cancel();
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -870,7 +895,7 @@ export default function GuidedProjectEditor() {
           <Feather name="chevron-left" size={22} color={STUDIO_COLORS.accent} />
         </PressableScale>
         <ProjectTitle edit={titleEdit} />
-        <ProjectOverflowMenu actions={menuActions} replacedCount={analysis.replacedCount} onBringBackReplaced={analysis.bringBackReplaced} />
+        <ProjectOverflowMenu actions={menuActions} shareSession={shareSession} replacedCount={analysis.replacedCount} onBringBackReplaced={analysis.bringBackReplaced} />
       </View>
 
       {projectActions.saveStatus === "error" && Platform.OS !== "web" ? (

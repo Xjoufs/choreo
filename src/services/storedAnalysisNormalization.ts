@@ -3,6 +3,8 @@
  * 缺字段补默认值、数值夹到合法范围、认不出的枚举值换成安全值。不调用原生模块。
  */
 import type { FormationReviewReason } from "../types/formation";
+import { validRemovedSpan } from "../cv/motion/editRegions";
+import { hasValidBBox, hasValidFootPoint, storedBoxSource, withoutDuplicateOwnSource } from "../cv/slotOccupancy";
 import type {
   NativePoseAnalysisResponse,
   NativePoseAnalysisDiagnostics,
@@ -56,7 +58,7 @@ export function normalizeNativePoseAnalysisResponse(
   };
 }
 
-function normalizeNativePoseAnalysisDiagnostics(
+export function normalizeNativePoseAnalysisDiagnostics(
   value: unknown,
 ): NativePoseAnalysisDiagnostics | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -128,7 +130,11 @@ function normalizeFrame(value: unknown, frameIndex: number): NativePoseFrameDete
     normalizePerson(person, frameIndex, personIndex),
   );
   // 旧跟踪器时代的存档带「身份断裂」记录（identityBreaks）；现在只用它把这一帧标成需复核，记录本身不再保留。
+  // D10x 起框来源随人走（person.boxSource），旧的帧级 borrowedBoxes 同样在读入时丢弃，不留双轨。
   const hadIdentityBreak = Array.isArray(frame.identityBreaks) && frame.identityBreaks.length > 0;
+
+  // M4：同帧两个非借框人共享完全相同的框时属于重复框损坏，双方来源均降为缺失。
+  const cleanedPersons = withoutDuplicateOwnSource(normalizedPersons);
 
   return {
     timestamp,
@@ -170,11 +176,11 @@ function normalizeFrame(value: unknown, frameIndex: number): NativePoseFrameDete
         };
       }),
     } : {}),
-    persons: normalizedPersons,
+    persons: cleanedPersons,
     needsReview:
       frame.needsReview === true ||
       hadIdentityBreak ||
-      normalizedPersons.some((person) => person.needsReview),
+      cleanedPersons.some((person) => person.needsReview),
   };
 }
 
@@ -209,6 +215,10 @@ function normalizePerson(
     trackingState === "reacquired" ||
     trackingState === "lost";
 
+  // M4：缺测、退化框或原点脚点不能保留 boxSource，一律降为来源不明（缺失）。
+  const validGeometry = hasValidBBox(bbox) && hasValidFootPoint(footPoint);
+  const boxSource = storedBoxSource(person.boxSource, validGeometry);
+
   return {
     trackId,
     ...(Number.isInteger(person.targetDancerId) && Number(person.targetDancerId) >= 1 && Number(person.targetDancerId) <= MAX_EXPECTED_PEOPLE
@@ -220,6 +230,7 @@ function normalizePerson(
     footPoint,
     bbox,
     needsReview,
+    ...(boxSource ? { boxSource } : {}),
   };
 }
 
@@ -319,16 +330,30 @@ function isTrackingState(value: unknown): value is NativePoseTrackingState {
   return value === "new" || value === "tracked" || value === "reacquired" || value === "lost";
 }
 
+
+/** 走位证据按原帧精确匹配。重复或损坏的记录整组停用，避免用一小截重推整段。 */
+export function normalizeRouteEvidence(value: unknown, frames: NativePoseFrameDetection[], count: number) {
+  if (!Array.isArray(value) || !value.length || value.length > frames.length || count < 3) return;
+  const times = new Set(frames.map(f => f.timestamp));
+  const result: Array<{ time: number; det: number; dancer: number }> = [];
+  for (const p of value) {
+    if (!Number.isFinite(p?.time) || !times.delete(p.time) ||
+        !Number.isInteger(p.det) || p.det < 0 || p.det >= count ||
+        !Number.isInteger(p.dancer) || p.dancer < 1 || p.dancer > count) return;
+    result.push({ time: p.time, det: p.det, dancer: p.dancer });
+  }
+  return result;
+}
+
 /** 复核按原时间戳查帧。坏条目不能补成 0（第一帧可能正好是点名帧）。 */
 export function normalizeStoredTimes(value: unknown): number[] {
   return Array.isArray(value) ? value.filter((time) => Number.isFinite(time) && time >= 0) : [];
 }
 
-/** 删掉的「这一刻」起止相同，改号重建时仍要避开。 */
+/** 删掉的「这一刻」起止相同，改号重建时仍要避开。口径与跟看、首次调号共用 validRemovedSpan；M5：逐字段重建，只留 start / end。 */
 export function normalizeStoredRemovedSpans(value: unknown): Array<{ start: number; end: number }> {
   if (!Array.isArray(value)) return [];
-  return value.filter((span) => Number.isFinite(span?.start) && Number.isFinite(span?.end) &&
-    span.start >= 0 && span.end >= span.start);
+  return value.filter(validRemovedSpan).map((span) => ({ start: span.start, end: span.end }));
 }
 
 /** 清洗存档里队形 / 站定段的待确认原因列表：按 kind 去重合并，保留 whole / wholeDancerIds，不合法的条目丢掉，空时返回 undefined。 */
@@ -356,7 +381,7 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
   for (const item of value) {
     const rec = asRecord(item);
     if (rec.kind !== "occluded" && rec.kind !== "posture" && rec.kind !== "renumbered" && rec.kind !== "identity" && rec.kind !== "shape" &&
-      rec.kind !== "nearby") continue;
+      rec.kind !== "nearby" && rec.kind !== "relative") continue;
     if (!Array.isArray(rec.dancerIds)) continue;
     const ids = [...new Set(rec.dancerIds.filter(isValidId))];
     if (ids.length === 0) continue;
@@ -376,7 +401,8 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
     if (rec.kind === "identity" && isValidId(rec.unidentifiedCount)) bucket.unidentifiedCount = Math.min(ids.length, rec.unidentifiedCount);
     for (const id of ids) bucket.dancerIds.add(id);
     // shape、identity（审查第 2 轮 S7、S8：认人没把握）、nearby（收尾 F4：合并进来的相邻几段里被挡 / 蹲下）只有编号，没有 whole / time。
-    if (rec.kind === "shape" || rec.kind === "identity" || rec.kind === "nearby") continue;
+    // relative（D10o 点选升出的形状队形卡）同样只有编号。
+    if (rec.kind === "shape" || rec.kind === "identity" || rec.kind === "nearby" || rec.kind === "relative") continue;
     if (rec.kind === "renumbered") {
       if (typeof rec.time === "number" && Number.isFinite(rec.time) && rec.time >= 0) {
         bucket.time = bucket.time === undefined ? rec.time : Math.min(bucket.time, rec.time);
@@ -410,7 +436,7 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
       .filter((id) => bucket.dancerIds.has(id))
       .sort((a, b) => a - b);
     const reason: FormationReviewReason = { kind, dancerIds, ...(bucket.unidentifiedCount ? { unidentifiedCount: bucket.unidentifiedCount } : {}) };
-    if (kind === "renumbered" || kind === "identity" || kind === "shape" || kind === "nearby") {
+    if (kind === "renumbered" || kind === "identity" || kind === "shape" || kind === "nearby" || kind === "relative") {
       if (bucket.time !== undefined) reason.time = bucket.time;
       if (bucket.updated) reason.updated = true;
       if (bucket.before) reason.before = bucket.before;

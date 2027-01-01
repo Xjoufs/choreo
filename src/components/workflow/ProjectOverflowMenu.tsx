@@ -12,13 +12,15 @@ import { tx } from "../../i18n/tx";
 
 interface ProjectOverflowMenuProps {
   actions: ProjectFileActions;
+  /** 点下分享时记住本次页面，菜单收起前离开再回来也不补弹面板。 */
+  shareSession?: { readonly current: number };
   /** 「换成新的」时换下来的那一份有几个队形；0 = 没有，不出这一项。 */
   replacedCount?: number;
   onBringBackReplaced?: () => void;
 }
 
 export default function ProjectOverflowMenu({
-  actions, replacedCount = 0, onBringBackReplaced,
+  actions, shareSession, replacedCount = 0, onBringBackReplaced,
 }: ProjectOverflowMenuProps) {
   const [expanded, setExpanded] = useState(false);
   // 菜单画在自己的一层（Modal）里：点菜单以外的任何地方都只是关菜单，下面的按钮不会被点到。
@@ -75,13 +77,13 @@ export default function ProjectOverflowMenu({
         <Pressable accessibilityRole="button" accessibilityLabel={tx("关闭项目菜单")} style={styles.backdrop} onPress={() => setExpanded(false)} />
         <View style={[styles.menu, anchor]} accessibilityRole="menu">
           <Text style={styles.menuNote} accessibilityRole="text">
-            {actions.saveStatus === "error" ? tx("未能自动保存，请重试") : tx("项目会自动保存在本机")}
+            {actions.saveConflict ? tx("本页修改未保存") : actions.saveStatus === "error" ? tx("未能自动保存，请重试") : tx("项目会自动保存在本机")}
           </Text>
           {actions.saveStatus === "error" ? (
             <MenuAction
               icon="save"
-              label={tx("重试保存")}
-              onPress={() => void runAction(actions.save)}
+              label={actions.saveConflict ? tx("另存为新作品") : tx("重试保存")}
+              onPress={() => void runAction(actions.saveConflict ? actions.saveAsCopy : actions.save)}
             />
           ) : null}
           {replacedCount > 0 && onBringBackReplaced ? (
@@ -94,7 +96,10 @@ export default function ProjectOverflowMenu({
           <MenuAction
             icon="upload"
             label={tx("分享项目副本（.dance）")}
-            onPress={() => void runAction(actions.exportProject)}
+            onPress={() => {
+              const session = shareSession?.current;
+              void runAction(() => actions.exportProject(() => session === shareSession?.current));
+            }}
           />
           <MenuAction
             icon="download"

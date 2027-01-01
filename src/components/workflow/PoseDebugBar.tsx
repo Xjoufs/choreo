@@ -37,9 +37,9 @@ function PoseDebugBarInner() {
       const snapshot = readPoseDebugSnapshot();
       snapshotRef.current = snapshot;
       let uri = poseDebugFilePath(snapshot);
-      if (!uri) {
+      if (!uri || !new File(uri).exists) {
         // 原生端还没写文件（例如没开始分析）：由 JS 写一份同名文件，内容为当前快照。
-        const file = new File(Paths.document, "debug-pose.json");
+        const file = new File(Paths.cache, "debug-pose.json");
         file.create({ overwrite: true });
         await file.write(JSON.stringify(snapshot ?? {}, null, 2));
         uri = file.uri;

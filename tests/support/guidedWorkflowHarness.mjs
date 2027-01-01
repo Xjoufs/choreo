@@ -5,11 +5,11 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { transpileSource } from "./transpileSource.mjs";
 
 import { animatedStub, uiStubs } from "./uiStubs.mjs";
 
 const require = createRequire(import.meta.url);
-const ts = require("typescript");
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
 
 // Native widgets are host nodes; execute production components and their callbacks.
@@ -148,9 +148,7 @@ export function harness(initialState, overrides = {}) {
     if (cache.has(filename)) return cache.get(filename).exports;
     const module = { exports: {} };
     cache.set(filename, module);
-    const output = ts.transpileModule(readFileSync(filename, "utf8"), {
-      compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-    }).outputText;
+    const output = transpileSource(filename, readFileSync(filename, "utf8"));
     const localRequire = (specifier) => {
       if (specifier in stubs) return stubs[specifier];
       const name = path.basename(specifier);

@@ -3,6 +3,12 @@
 /** 外观模式：colour = 关键点分区颜色直方图；osnet = 外观特征向量余弦；fused = 两者 z 分加权。 */
 export type AppearanceMode = "colour" | "osnet" | "fused";
 
+/** 邻帧取位和识别纠错共用的最大取位时差（秒）。 */
+export const NEIGHBOUR_SECONDS = 0.25;
+
+/** 按自身框高计算的遮挡前后深度差，排除同一人的微小框底抖动。 */
+export const OCCLUDED_DEPTH_MARGIN = 0.01;
+
 export interface PreparedFrames {
   frameCount: number;
   detectionCount: number;

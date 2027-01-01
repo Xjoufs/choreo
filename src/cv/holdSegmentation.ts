@@ -5,7 +5,8 @@
 import type { AutoFormationSegment, NativePoseFrameDetection, NativePosePerson, NativePosePoint } from "../types/nativePose";
 import { median } from "../utils/collections";
 import { BODY_LENGTH_TO_HEIGHT_RATIO, KEYPOINT_MIN_SCORE, bodyLengthOf, estimatedHeightOf } from "./bodyPoints";
-import { IDENTITY_MIN_DETECTION_SCORE, OVERLAP_FOOT_THRESHOLD, boxIou, foregroundOverlapOf, samplingStepOf } from "./identityFrames";
+import { IDENTITY_MIN_DETECTION_SCORE, INFERRED_IDENTITY_CONFIDENCE, OVERLAP_FOOT_THRESHOLD,
+  boxIou, foregroundOverlapOf, samplingStepOf } from "./identityFrames";
 
 // ── 新增门限常量（按「人高 + 秒」归一，附 contemporary-piece.dance 标定依据） ──
 
@@ -634,7 +635,7 @@ export function smoothFootPoints(sorted: NativePoseFrameDetection[]): Map<Native
  * 不用这一帧自己的框高：蹲下、躺地、大跨步时框高会缩到一半甚至更少，按它归一会把脚下没动的人算成走了一大步，
  * 把同一个队形切开（studio-10 第 23–30 秒有人蹲下、第 86–90 秒全体躺地，都被当成了过渡）。
  */
-const HEIGHT_WINDOW_SECONDS = 5;
+export const HEIGHT_WINDOW_SECONDS = 5;
 
 const HEIGHT_PERCENTILE = 0.9;
 
@@ -804,6 +805,8 @@ export function frameDistanceBetween(
 export function frameMotionOf(
   frames: NativePoseFrameDetection[],
   expectedPeople?: number,
+  adjacentUntil = Infinity,
+  recheck?: readonly AutoFormationSegment[],
 ): Map<number, FrameMotion> {
   const sorted = [...frames].sort((a, b) => a.timestamp - b.timestamp);
   const smoothed = smoothFootPoints(sorted);
@@ -1455,7 +1458,7 @@ export function frameMotionOf(
   // 放在 collapseDrift 之后：先放进去的话，新补的段会和原有的两段凑成「一串漂移」，把原有的中间段（含 core 段）改成过渡
   // （Contemporary Piece 137.6 秒、未命名编舞(1) 61.8 秒就是这样丢的）。补完再跑一次 collapseDrift，只收掉新补段之间的漂移。
   if (highFps) {
-    addSwayHolds(sorted, out, tall, expectedPeople);
+    addSwayHolds(sorted, out, tall, step, expectedPeople, adjacentUntil, recheck);
     collapseDrift(sorted, out, smoothed, tall, true);
   }
   return out;
@@ -1490,7 +1493,7 @@ const SWAY_FRAME_RESIDUAL_MAX = 0.55;
  * - 全员中位姿态（框高 ÷ 参考身高）在站着（≥ CROUCH_RATIO）和蹲 / 趴之间换了；
  * 变化保持 ≥ SWAY_SHAPE_STABLE_SECONDS 秒才切。
  */
-const SWAY_MAX_WIDTH_RATIO = 1.3;
+export const SWAY_MAX_WIDTH_RATIO = 1.3;
 /**
  * 返工 2（审查 N1：5–8 秒的慢换位）：左右相邻两人的间距（1 秒中位脚点，按人高）朝一个方向变了超过 SWAY_PAIR_DRIFT，
  * 且净变化占这一对间距走过路程的比例 > SWAY_MAX_DRIFT_SHARE，就是这两人在走位。整段不收；从间距开始离开起点值
@@ -1623,7 +1626,10 @@ function addSwayHolds(
   sorted: NativePoseFrameDetection[],
   out: Map<number, FrameMotion>,
   tall: ReferenceHeights,
-  expectedPeople?: number,
+  step: number,
+  expectedPeople: number | undefined,
+  adjacentUntil: number,
+  recheck?: readonly AutoFormationSegment[],
 ): void {
   if (sorted.length === 0) return;
   const need = expectedPeople === undefined ? LOOSE_MIN_PEOPLE
@@ -1796,11 +1802,11 @@ function addSwayHolds(
     return false;
   };
   // 第二轮（半窗补检，见第 5 步）时整段首尾 1/3 的校验收严（SWAY_SHORT_SEGMENT_RESIDUAL_*）。
-  let halfWindowPass = false;
-  const accept = (a: number, b: number): boolean => {
+  let halfWindowPass: boolean[] | null = null;
+  const accept = (a: number, b: number, minimum = SWAY_MIN_SECONDS): boolean => {
     const t0 = times[a];
     const t1 = times[b];
-    if (t1 - t0 + 1e-9 < SWAY_MIN_SECONDS) return false;
+    if (t1 - t0 + 1e-9 < minimum) return false;
     const third = (t1 - t0) / 3;
     const first = layoutOf(t0, t0 + third, swayLateralX);
     const last = layoutOf(t1 - third, t1, swayLateralX);
@@ -2048,6 +2054,32 @@ function addSwayHolds(
     return prev !== null && settledNextTo(times[a - 1] - SWAY_HALF_WINDOW_SECONDS, times[a - 1]) &&
       join(prev, firstAtOrAfter(span.get(prev)!.first), b);
   };
+  // 半窗补检允许跨空档连接，换位后刚站稳的几帧可能被接回旧段，末 1/3 的中位数仍是旧排法。
+  // 只在尾端和段外都能确认同一对换了左右、且空档前仍独立够格时，把换位过程留给走位。
+  const settledEnd = (a: number, b: number): number => {
+    if (!halfWindowPass?.[b] || b + 1 >= times.length) return b;
+    const half = SWAY_SHORT_HALF_WINDOW_SECONDS;
+    let tail = b;
+    while (tail > a && halfWindowPass[tail - 1]) {
+      tail -= 1;
+      if (times[b] - times[tail] > half + 1e-6) return b;
+    }
+    let end = tail - 1;
+    while (end > a && !halfWindowPass[end]) end -= 1;
+    if (end <= a || tail - end - 1 < SWAY_MIN_SAMPLES || !accept(a, end) || driftingPair(a, end)) return b;
+    const before = layoutOf(times[end] - half, times[end], swayLateralX);
+    const edge = layoutOf(times[b] - half / 2, times[b], swayLateralX);
+    const after = layoutOf(times[b + 1], times[b] + half, swayLateralX);
+    const ids = [...before.keys()].filter(id => edge.has(id) && after.has(id));
+    if (ids.length < need) return b;
+    for (const i of ids) {
+      for (const j of ids) {
+        if (i < j && pairSwappedLeftRight(before.get(i)!, before.get(j)!, edge.get(i)!, edge.get(j)!) &&
+            pairSwappedLeftRight(before.get(i)!, before.get(j)!, after.get(i)!, after.get(j)!)) return end;
+      }
+    }
+    return b;
+  };
   const tryRun = (a: number, b: number, depth = 0): void => {
     if (b <= a || times[b] - times[a] + 1e-9 < SWAY_MIN_SECONDS) return;
     const drift = driftingPair(a, b);
@@ -2070,7 +2102,7 @@ function addSwayHolds(
       return;
     }
     if (accept(a, b)) {
-      adopt(a, b);
+      adopt(a, settledEnd(a, b));
       return;
     }
     // 按左右顺序切只切一层（第 1 轮起的规则）。
@@ -2131,19 +2163,19 @@ function addSwayHolds(
     const c = compare(a, b);
     return c !== null && !c.swap && c.residualMean <= SWAY_FRAME_RESIDUAL_MEAN && c.residualMax <= SWAY_FRAME_RESIDUAL_MAX;
   };
-  const occupied = sorted.map((frame, i) => {
-    const entry = out.get(frame.timestamp)!;
-    return locked[i] || (entry.hold !== null && entry.sway === true);
-  });
   // 离已有段不到 SWAY_SHORT_KEEP_OFF_SECONDS 的帧也不补：贴着已有段补出来的一截多半是那一段两头的换位过程，
   // 补上就把已有段的起止往换位里拉（未命名编舞(5) 认可卡 8、15+16、18 的起止都会被拉长 0.6–0.7 秒）。
-  const taken = occupied.map((_, i) => {
+  const covered = (i: number) => {
+    const entry = out.get(times[i])!;
+    return locked[i] || (entry.hold !== null && entry.sway === true);
+  };
+  const nearExistingHold = (i: number) => {
     for (let k = firstAtOrAfter(times[i] - SWAY_SHORT_KEEP_OFF_SECONDS); k < sorted.length && times[k] <= times[i] + SWAY_SHORT_KEEP_OFF_SECONDS + 1e-6; k += 1) {
-      if (occupied[k]) return true;
+      if (covered(k)) return true;
     }
     return false;
-  });
-  halfWindowPass = true;
+  };
+  const taken = sorted.map((_, i) => nearExistingHold(i));
   const shortPasses = sorted.map((frame, i) => {
     if (taken[i]) return false;
     const t = frame.timestamp;
@@ -2151,8 +2183,133 @@ function addSwayHolds(
     if (last - t < half - 1e-6) return framePasses(layoutOf(t - 2 * half, t - half), layoutOf(t - half, t));
     return framePasses(layoutOf(t - half, t), layoutOf(t, t + half));
   });
+  halfWindowPass = shortPasses;
   for (const [a, b] of runsOf(shortPasses, taken)) {
     for (const [pieceA, pieceB] of shapePieces(a, b)) tryRun(pieceA, pieceB);
+  }
+
+  // 两次换位之间的短暂停稳：长窗吃掉两头，短窗又可能把旁边的换位接进来，整段校验因此不过。
+  // 只补两头都确有换位、这一截每帧全员左右次序都没变的空白。沿用原门限，不改动已有站定段。
+  if (expectedPeople === undefined || expectedPeople < LOOSE_MIN_PEOPLE) return;
+  const observations = sorted.map((frame, i) => {
+    if (taken[i] || frame.rawDetectionCount === 0 || frame.persons.length !== expectedPeople || covered(i)) return null;
+    const layout: SwayLayout = new Map();
+    let borrowed = 0;
+    for (const p of frame.persons) {
+      const id = p.targetDancerId;
+      if (id === undefined || p.trackingState !== "tracked" || p.needsReview || layout.has(id) ||
+          !(p.confidence >= IDENTITY_MIN_DETECTION_SCORE) || !(p.identityConfidence > 0)) return null;
+      const h = tall.get(frame)?.get(id);
+      if (!h || h <= 0) return null;
+      layout.set(id, { x: swayLateralX(p, h), y: p.footPoint.y, h });
+      if (isBorrowedBox(p, frame)) borrowed++;
+    }
+    return borrowed > maxHeldDancersFor(expectedPeople) ? null : { order: orderKeyOf(layout), layout, borrowed };
+  });
+  const swappedOutside = (layout: SwayLayout, edge: number, before: boolean) => {
+    for (let i = 0; i < SWAY_PAIR_CONTEXT_SECONDS; i++) {
+      const t = before ? edge - i - 1 : edge + i;
+      if (t < times[0] - 1e-6 || t + 1 > times[times.length - 1] + 1e-6) break;
+      if (compare(layout, layoutOf(t, t + 1, swayLateralX))?.swap) return true;
+    }
+    return false;
+  };
+  // 只用最近一段向内的排法证明换边。不能跳过同排法的邻段，借更远的换位把它的尾巴也算成一张卡。
+  const adjacentSwap = (layout: SwayLayout, edge: number, direction: -1 | 1) => {
+    for (let i = edge + direction; i >= 0 && i < times.length; i += direction) {
+      if (Math.abs(times[i] - times[edge]) > SWAY_SHORT_KEEP_OFF_SECONDS + 1e-6) break;
+      if (!covered(i)) continue;
+      const start = direction < 0 ? times[i] - SWAY_HALF_WINDOW_SECONDS : times[i];
+      const neighbour = layoutOf(start, start + SWAY_HALF_WINDOW_SECONDS, swayLateralX);
+      return neighbour.size === expectedPeople && compare(layout, neighbour)?.swap === true;
+    }
+    return null;
+  };
+  const settled = (fixed: typeof observations, a: number, b: number, adjacent: boolean) => {
+    if (b >= times.length) return false;
+    const t0 = times[a];
+    const t1 = times[b];
+    let fullWindows = 0;
+    let standing = false;
+    for (let i = a; i <= b; i++) {
+      const item = fixed[i];
+      if (!item || item.order !== fixed[a]!.order || (i > a && times[i] - times[i - 1] > 1.5 * step + 1e-6)) return false;
+      // 两端半窗会看进换位；段内必须连续通过短窗，且不能靠从邻帧借来的框证明站定。
+      if (Math.min(times[i] - t0, t1 - times[i]) < half / 2 - 1e-6) continue;
+      if (item.borrowed || !shortPasses[i]) return false;
+      if (passes[i]) fullWindows++;
+      if (out.get(times[i])!.standing) standing = true;
+    }
+    // 不到排法站定时长时，必须另有站定速度门的证据，才允许用普通站定的最短时长。
+    if (fullWindows < SWAY_MIN_SAMPLES || (!standing && t1 - t0 < SWAY_MIN_SECONDS - 1e-6)) return false;
+    if (!accept(a, b, MERGE_MIN_SECONDS)) return false;
+    const third = (t1 - t0) / 3;
+    const left = layoutOf(t0, t0 + third, swayLateralX);
+    const right = layoutOf(t1 - third, t1, swayLateralX);
+    const c = compare(left, right);
+    if (!c || c.shift > SWAY_AXIS_DRIFT_CHECK || left.size !== expectedPeople || right.size !== expectedPeople) return false;
+    // 短暂停稳不能像大组排法站定那样略掉一个离群者，也不能只靠全组摆回原位。
+    for (const [id, p] of left) {
+      const q = right.get(id);
+      if (!q) return false;
+      const h = (p.h + q.h) / 2;
+      if (Math.hypot((q.x - p.x) / h - c.sx, DEPTH_WEIGHT * ((q.y - p.y) / h - c.sy)) > SWAY_SHORT_SEGMENT_RESIDUAL_MAX) return false;
+    }
+    const centre = layoutOf(t0, t1, swayLateralX);
+    for (let i = a; i <= b; i++) {
+      const dx = [...fixed[i]!.layout].map(([id, p]) => (p.x - centre.get(id)!.x) / p.h);
+      if (Math.abs(median(dx)) > SWAY_AXIS_DRIFT_CHECK) return false;
+    }
+    if (adjacent) {
+      const before = adjacentSwap(left, a, -1);
+      const after = adjacentSwap(right, b, 1);
+      if (before === false || after === false || (before === null && after === null)) return false;
+    }
+    return swappedOutside(left, t0, true) && swappedOutside(right, t1, false) && !driftingPair(a, b) && shapePieces(a, b).length === 1;
+  };
+  // 先保留普通补段的优先权。再检查它们之间的余隙，早先长窗站定段的保护范围 taken 始终不放开。
+  for (const adjacent of [false, true]) {
+    if (adjacent && adjacentUntil < times[0]) break;
+    const fixed = observations.map((item, i) => !item || (adjacent ? covered(i) : nearExistingHold(i)) ? null : item);
+    for (let a = 0; a < times.length; a++) {
+      if (adjacent && times[a] > adjacentUntil) break;
+      if (!fixed[a]) continue;
+      let b = firstAtOrAfter(times[a] + SWAY_MIN_SECONDS);
+      if (!settled(fixed, a, b, adjacent)) {
+        b = firstAtOrAfter(times[a] + MERGE_MIN_SECONDS);
+        if (!settled(fixed, a, b, adjacent)) continue;
+      }
+      while (settled(fixed, a, b + 1, adjacent)) b++;
+      // 不足长窗的站位若用到了多框中的推断身份，完整窗口可供取位，
+      // 播放时和紧邻换位的补段一样只锁站稳的部分，也只占剩余名额。
+      const inferred = times[b] - times[a] < SWAY_MIN_SECONDS - 1e-6 && sorted.slice(a,b+1).some(f =>
+        (f.detectionCandidates?.length ?? 0) > expectedPeople &&
+        f.persons.some(p => p.identityConfidence === INFERRED_IDENTITY_CONFIDENCE));
+      if (inferred && times[a] > adjacentUntil) continue;
+      adopt(a, b);
+      if (adjacent || inferred) {
+        for (let i = a; i <= b; i++) out.get(times[i])!.adjacentHold = true;
+      }
+      a = b;
+      while (a + 1 < times.length && times[a + 1] <= times[b] + SWAY_SHORT_KEEP_OFF_SECONDS + 1e-6) a++;
+    }
+  }
+  // 改号边界会改变跨界半窗。只在所有正常切段都没找到这一站时，原样复验旧自动段的完整取样范围。
+  // 取位帧必须仍有支持，短窗须连成一个足长的段。拒绝缩短、分裂、漂移或靠近已占用段的范围。
+  for (const segment of recheck ?? []) {
+    const pose = segment.positionFrameTimestamps;
+    if (!pose?.length || !segment.sourceFrameTimestamps.length) continue;
+    const a = firstAtOrAfter(segment.startTime);
+    const b = a + segment.sourceFrameTimestamps.length - 1;
+    if (segment.sourceFrameTimestamps.some((t,i) => times[a+i] !== t || nearExistingHold(a+i)) ||
+      pose.some(t => !shortPasses[firstAtOrAfter(t)])) continue;
+    const support = runsOf(shortPasses.map((pass,i) => pass && i >= a && i <= b), taken);
+    if (support.length !== 1 || times[support[0][1]] - times[support[0][0]] < SWAY_MIN_SECONDS - 1e-9) continue;
+    const pieces = shapePieces(a, b);
+    if (pieces.length !== 1 || pieces[0][0] !== a || pieces[0][1] !== b ||
+      driftingPair(a, b) || !accept(a, b) || settledEnd(a, b) !== b) continue;
+    adopt(a, b);
+    for (let i = a; i <= b; i++) out.get(times[i])!.rechecked = true;
   }
 }
 
@@ -2244,10 +2401,14 @@ function collapseDrift(
  */
 export interface FrameMotion {
   hold: number | null;
+  /** 原自动段经本次改号重验通过，只在本次装配中使用。 */
+  rechecked?: true;
   calmness: number;
   loose?: boolean;
   stack?: boolean;
   sway?: boolean;
+  /** 紧邻换位补出的短段，查找窗口两侧仍可能在移动。 */
+  adjacentHold?: boolean;
   standing?: boolean;
   heightChangeRate?: number;
 }

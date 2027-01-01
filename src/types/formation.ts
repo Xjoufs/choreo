@@ -17,8 +17,10 @@ export interface FormationReviewReason {
    * （第 2 轮收尾 F4：原来把并进来的被挡 / 蹲下原样合并，复核页说「5 号当时在蹲下」，显示的却是 5 号站着那一刻的站位）。
    * 只用来显示（「在前后几秒里被挡住或蹲下过」，不指具体时刻），不降配准权重、不参与合并挑胜者；优先级最低。
    * occluded / posture 只记显示的这一刻（胜者自己）的人，配准按它们降权。
+   * relative：用户在时间轴上点选「可能是队形」标记升成的卡（cv/shapeHolds，D10o）：按舞者之间的相对站位找出，站定判断没有收它
+   * （大家可能在一起移动、律动或跳），整张卡请用户核对；dancerIds 是全体编号。只用来显示，不参与配准、合并。
    */
-  kind: "occluded" | "posture" | "renumbered" | "identity" | "shape" | "nearby";
+  kind: "occluded" | "posture" | "renumbered" | "identity" | "shape" | "nearby" | "relative";
   dancerIds: number[];
   /** 是否存在整段找不到干净帧、只能用原始检测兜底的舞者（为 true 时不应表述为「按相邻时刻补的」）。 */
   whole?: boolean;
@@ -61,7 +63,14 @@ export interface Formation {
   endTime?: number;
   dancers: FormationDancer[];
   isAIGenerated: boolean;    // AI 是否生成
-  isManuallyEdited: boolean; // 是否被手动修正过
+  isManuallyEdited: boolean; // 站位由人改过。旧作品只有这一项时仍保护站位。
+  /** 编辑器实际改过坐标，切到原始站位仍显示手摆结果。旧档缺省时沿用站位容差。 */
+  positionEdited?: true;
+  /** 单卡改号临时保护自动站位。记首笔记录和未撤回的笔数，手摆后作废，旧稿没有时不推断。 */
+  scopedAutoOrigin?: { formationId: string; videoTime: number; time: number; endTime?: number; a: number; b: number; depth: number };
+  nameEdited?: true; // 人亲自改过卡名，即使恰好与自动名同格式也不随识形改写。
+  /** 重切拆分、合并或暂时没有对应段时，保留原站定段的时间。下次重建不能在原处再加一张。 */
+  rebuildOrigin?: { startTime: number; endTime: number; representativeTime: number };
   thumbnail?: string;        // 队形缩略图 dataURL（可选）
   /** 归整后的形状（一排 / 一列 / 斜线 / 三角形 / V 字 / 两排 / 自由）；只有识别出来的队形有。 */
   shape?: FormationShape;
@@ -102,6 +111,8 @@ export type DancerDepthLayer = "back" | "middle" | "front";
 export interface FormationDancer {
   /** 新生成的匿名站位使用全曲唯一负整数；旧档可能沿用缺号。 */
   unidentified?: boolean;
+  /** 仅匿名占位（unidentified === true，由 cv/shapeHolds 等生成）：生成该匿名位时实际关联的舞者编号，供桥接与改号精确对应。 */
+  fromDancerId?: number;
   id: number;
   name: string;              // 舞者名称/编号
   color?: string;            // 全曲统一显示颜色（#RRGGBB）
@@ -111,5 +122,7 @@ export interface FormationDancer {
   depthUncertain?: boolean;
   trackId?: string;
   trackingState?: "new" | "tracked" | "reacquired" | "lost";
+  /** 失跟时本段仍有局部检测框支持位置估计。仅用于归整，身份仍待确认。 */
+  observedWhileLost?: true;
   identityConfidence?: number;
 }

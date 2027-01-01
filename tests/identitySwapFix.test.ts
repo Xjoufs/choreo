@@ -13,6 +13,7 @@ import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
 import { INFERRED_IDENTITY_CONFIDENCE, buildIdentityPoseFrames } from "../src/cv/identityFrames";
 import {
   swapKeepingEdits,
+  swapInFormation,
   identityDoubtEvents,
   identityDoubts,
   nextConfirmationTime,
@@ -279,6 +280,19 @@ test("1.3 identityDoubts：0.8 的帧超过站定时段一半才算没把握；i
   assert.equal(identityDoubts(twoHolds()).size, 0);
   // 没有并框事件（旧项目）：原因为空
   assert.deepEqual(identityDoubtEvents(twoHolds(new Map([[2, 3.5]])), second), []);
+});
+
+test("只换一张队形的编号时，外观复核证据只随对应时间的原框换号", () => {
+  const run = twoHolds(), cards = run.formations;
+  assert.equal(cards.length,2);
+  const original = cards.map(f => ({ time:f.videoTime, dancer:1, det:0 }));
+  run.identity!.reviewedExclusions = structuredClone(original);
+  const card = cards[0].formationId;
+  const changed = swapInFormation(run,card,1,2);
+  assert.deepEqual(changed.identity?.reviewedExclusions,[{ ...original[0], dancer:2 },original[1]]);
+  const back = swapInFormation(changed,card,1,2);
+  assert.deepEqual(back.identity?.reviewedExclusions,original);
+  assert.deepEqual(run.identity?.reviewedExclusions,original);
 });
 
 test("1.2 withMergeEvents：只存涉及 ≥ 2 个有号的人的事件，按时间排序、最多 200 条", () => {

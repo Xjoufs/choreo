@@ -26,7 +26,7 @@ export function describeAddNaming(requested: number, outcome: AddNamingOutcome, 
     case "video-over": return tx("视频已放完，这一刻没有画面可以点名。先把视频拖回去再补。");
     case "stale": return tx("重新认人期间你改了队形，这次补点没有生效，请再点一次「此处补点名」。");
     case "limit": return tx("点名已满 {0} 次，不能再补；编号串了还能用对调。", maxNamings);
-    case "no-cache": return tx("这段视频的逐帧检测已被系统清掉，补点名要先重新识别视频。");
+    case "no-cache": return tx("这段视频的逐帧检测读不到了：新版的缓存格式和旧缓存不兼容（也可能已被系统清理），补点名要先重新识别视频。");
     case "unavailable": return tx("这个结果没有记下点名位置（旧版本识别的），不能补点名；可以用对调，或重新识别。");
     case "busy":
     case "cancelled": return null;

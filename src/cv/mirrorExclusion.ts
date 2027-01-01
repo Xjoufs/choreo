@@ -46,6 +46,14 @@ export function filterMirrorDetections(data: VideoDetectionResult, mirror: Mirro
   if (!mirror) return data;
   return { ...data, frames: data.frames.map(f => ({ ...f, detections: f.detections.filter(d => !pixelBoxInMirror(d.bbox, data.imageSize, mirror)) })) };
 }
+/**
+ * 自动提示「可能有镜子」的门限：框数多于人数、且画面左缘 / 右缘（框中心 x < 0.15 / > 0.85）有框的帧，
+ * 某一侧占全片帧数 ≥ MIRROR_HINT_MIN_SHARE，且比另一侧多出全片帧数的 MIRROR_HINT_MIN_GAP 以上，才提示那一侧。
+ * 只是提示，用户仍要自己确认划线。原门限 30% / 20%：开发片里镜墙倒影只在少数时刻露出（SHOOTING STAR 右侧镜墙
+ * 12% 帧），只有一份片子会提示；2026-12-31 按开发片诊断放宽到 8% / 5%。
+ */
+const MIRROR_HINT_MIN_SHARE = 0.08;
+const MIRROR_HINT_MIN_GAP = 0.05;
 export function suggestMirrorSide(data: VideoDetectionResult, expectedPeople: number): "left" | "right" | null {
   let left = 0, right = 0;
   for (const f of data.frames) {
@@ -54,7 +62,7 @@ export function suggestMirrorSide(data: VideoDetectionResult, expectedPeople: nu
     if (xs.some(x => x < .15)) left++;
     if (xs.some(x => x > .85)) right++;
   }
-  if (Math.max(left, right) < data.frames.length * .3 || Math.abs(left-right) <= data.frames.length * .2) return null;
+  if (Math.max(left, right) < data.frames.length * MIRROR_HINT_MIN_SHARE || Math.abs(left-right) <= data.frames.length * MIRROR_HINT_MIN_GAP) return null;
   return left > right ? "left" : "right";
 }
 export function mirrorSideTooThin(m: MirrorExclusion) {

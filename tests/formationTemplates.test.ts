@@ -81,6 +81,20 @@ test("匈牙利算法给出最小代价配对", () => {
   assert.deepEqual(hungarian([[1]]), [0]);
 });
 
+test("配对每轮重置候选距离和访问状态，重复代价仍按原顺序择位", () => {
+  // 多人反复竞争同样的列。最后一行的零代价位置已占满，需要重新分配。
+  const cost = Array.from({ length: 15 }, (_, i) =>
+    Array.from({ length: 15 }, (_, j) => Math.abs((i * 7 + 1) % 4 - j % 4)));
+  const original = cost.map(row => row.slice());
+  const expected = [1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 14];
+  assert.deepEqual(hungarian(cost), expected);
+  assert.deepEqual(hungarian(cost.map(row => row.slice().reverse())), [1, 2, 3, 0, 5, 6, 7, 4, 9, 10, 11, 8, 13, 14, 12]);
+  assert.deepEqual(hungarian([]), []);
+  assert.deepEqual(hungarian([[0, -1], [-1, 0]]), [1, 0]);
+  assert.deepEqual(hungarian(cost), expected);
+  assert.deepEqual(cost, original);
+});
+
 test("合成数据：2–15 人每种模板 + 抖动 + 透视压缩 + 单人丢失 → 识别 ≥ 95%；吸附后左右、前后顺序不翻转", () => {
   const random = seededRandom(7);
   let hit = 0;

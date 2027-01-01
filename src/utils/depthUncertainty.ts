@@ -104,6 +104,37 @@ export function applyDancerDepthLayer(
   );
 }
 
+/**
+ * 识别底稿（autoAnalysis 里同一张卡）有这个人、且前后层和现在不同时，才可以撤回手设的前后层。
+ * 旧档的识别结果可能没有 depthLayer，这时撤回的目标就是「缺省」（审查 D10k 第 2 轮建议 1）。
+ */
+export function canRevertDepthLayer(
+  dancer: Pick<FormationDancer, "id" | "depthLayer">,
+  recognised: ReadonlyArray<FormationDancer> | undefined,
+): boolean {
+  const source = recognised?.find((item) => item.id === dancer.id);
+  return !!source && source.depthLayer !== dancer.depthLayer;
+}
+
+/**
+ * 只撤回一个人手设的前后层，回到识别底稿的值；底稿缺省就去掉 depthLayer 键，存档后与原档一致。
+ * 坐标和「深度待定」不动。没有可撤回的内容时原样返回同一个数组。
+ */
+export function revertDancerDepthLayer<T extends FormationDancer>(
+  dancers: T[],
+  dancerId: number,
+  recognised: ReadonlyArray<FormationDancer> | undefined,
+): T[] {
+  const target = dancers.find((dancer) => dancer.id === dancerId);
+  if (!target || !canRevertDepthLayer(target, recognised)) return dancers;
+  const layer = recognised!.find((item) => item.id === dancerId)!.depthLayer;
+  return dancers.map((dancer) => {
+    if (dancer.id !== dancerId) return dancer;
+    const { depthLayer: _manual, ...rest } = dancer;
+    return (layer === undefined ? rest : { ...rest, depthLayer: layer }) as T;
+  });
+}
+
 /** 位置差超过这么多（舞台百分比）才算人挪过；取整带来的零头不算。 */
 const PLACED_BY_HAND_EPS = 0.25;
 

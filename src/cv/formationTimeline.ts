@@ -1,12 +1,30 @@
 import type { Formation, FormationDancer } from "../types/formation";
+import { GUESSED_IDENTITY_CONFIDENCE } from "./identityFrames";
+import { numberAfterSwaps, swapDancerPlacement } from "./swapRecords";
+import { orderedBadges } from "./motion/badges";
+import { occupyWithBridge } from "./slotOccupancy";
 import {
-  MIN_OWN_MOVE_SECONDS, anchoredPath, hasUsableTrajectory, ownMoveWindow, pathSpan, samplePath,
-  transitionActiveSpans, transitionKey,
+  MIN_OWN_MOVE_SECONDS, anchoredPath, hasUsableTrajectory, nearestAt, ownMoveWindow, pathSpan, samplePath,
+  MOVE_EPSILON, showsMove, transitionActiveSpans, transitionKey, travelOf, withinRouteSpeed,
   type TrajectoryMap, type TrajectoryPath, type TrajectoryPoint,
 } from "./realTrajectories";
 
-function travelOf(points: TrajectoryPoint[]): number {
-  return points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
+export { MOVE_EPSILON };
+
+// 没有个人时钟的估位只在本次走动内生效。最终按屏幕实际采用的全组时钟复核速度，
+// 衔接过快或到位时根本没在移动就保留原路线。
+function estimatedRoute(path: TrajectoryPath, spans: readonly Span[]) {
+  const estimate = path.estimate!;
+  const span = spans.find(s => s.start <= estimate.standAt && estimate.standAt <= s.end);
+  if (!span) return;
+  const points = estimate.points.map(({ t,x,y,kind,weight }) => {
+    const u = easedSpanProgress(spans,t);
+    const ox = path.start.x+(path.end.x-path.start.x)*u, oy = path.start.y+(path.end.y-path.start.y)*u;
+    const w = t > span.start && t < span.end ? weight : 0;
+    return { t,kind,x: ox+(x-ox)*w,y: oy+(y-oy)*w };
+  });
+  if (!withinRouteSpeed(points, estimate.maxSpeed)) return;
+  return points;
 }
 
 /**
@@ -14,16 +32,18 @@ function travelOf(points: TrajectoryPoint[]): number {
  * 端点不变时播放中每次刷新都复用同一份，不再每 0.1 秒给每个人重算整条线（审查 2026-11-30 建议 2）。
  * 没有 activePoints、退直线、或端点差太多（anchoredPath 退回直线）时是 null：这个人按直线在走动区间里挪。
  */
-const activeCache = new WeakMap<TrajectoryPath, { key: string; route: { points: TrajectoryPoint[]; travelled: number } | null }>();
-function drawnActivePath(path: TrajectoryPath, from: { x: number; y: number }, to: { x: number; y: number }): { points: TrajectoryPoint[]; travelled: number } | null {
-  if (path.fallback || !path.activePoints || path.activePoints.length < 2) return null;
+const activeCache = new WeakMap<TrajectoryPath, { key: string; spans?: readonly Span[]; route: { points: TrajectoryPoint[]; travelled: number } | null }>();
+function drawnActivePath(path: TrajectoryPath, from: { x: number; y: number }, to: { x: number; y: number }, spans?: readonly Span[]): { points: TrajectoryPoint[]; travelled: number } | null {
+  if (path.estimate && !spans) return null;
+  if (!path.estimate && (path.fallback || !path.activePoints || path.activePoints.length < 2)) return null;
   const key = `${from.x},${from.y},${to.x},${to.y}`;
   const hit = activeCache.get(path);
-  if (hit && hit.key === key) return hit.route;
-  const anchored = anchoredPath(path, from, to);
-  const points = anchored.fallback ? undefined : anchored.activePoints;
+  if (hit && hit.key === key && (!path.estimate || spans === hit.spans)) return hit.route;
+  const unchanged = path.start.x === from.x && path.start.y === from.y && path.end.x === to.x && path.end.y === to.y;
+  const anchored = path.continuous || ((path.videoClock || path.estimate) && unchanged) ? path : anchoredPath(path, from, to);
+  const points = anchored.estimate && spans ? estimatedRoute(anchored,spans) : anchored.activePoints;
   const route = points && points.length >= 2 ? { points, travelled: travelOf(points) } : null;
-  activeCache.set(path, { key, route });
+  activeCache.set(path, { key, spans, route });
   return route;
 }
 
@@ -44,8 +64,6 @@ export const MIN_HOLD_SECONDS = 1;
 export const MANUAL_MOVE_FRACTION = 0.5;
 /** 人把两个队形改得首尾相接时，至少留这么多秒给大家走过去（见 buildFormationTimeline）。 */
 const MIN_WALK_SECONDS = 1;
-/** 位移小于这个距离（舞台 0–100 坐标，大约一个圆点的半径）的人不画位移路径。 */
-export const MOVE_EPSILON = 4;
 
 type Span = { start: number; end: number };
 
@@ -71,7 +89,7 @@ export interface TimelineBlock {
   endBeforeWalk?: number;
   /** true：它和前一个队形之间有一个队形被人删掉了，从前一个直接走过来（见 moveStartTime、transitionPaths）。 */
   afterDeleted?: boolean;
-  /** 这个队形的代表画面时刻。 */
+  /** 点回队形时的画面时刻。让出卡尾时留在有效段内，原始代表帧仍在 Formation.videoTime。 */
   time: number;
   dancers: FormationDancer[];
   needsReview: boolean;
@@ -246,6 +264,8 @@ export function buildFormationTimeline(
       if (previous.end > leave + 1e-6) {
         previous.endBeforeWalk = previous.end;
         previous.end = leave;
+        // 检查页和时间条都要跳回本卡。在换位中途落下会把整卡对调误切成半段。
+        previous.time = Math.min(previous.time,leave);
         if (!previous.byHand) previous.endMoved = true;
       }
     } else if (previous.end > current.start) {
@@ -349,6 +369,11 @@ function transitionPlan(previous: TimelineBlock, current: TimelineBlock, traject
     // 起止没改过时，量到的就是两个队形之间这一段。
     const measured = (previous.endMoved || current.startMoved ? measuredRange(paths) : null) ?? { start: previous.end, end: current.start };
     const spans = activeSpans(paths, measured.start, measured.end);
+    // 视频时间直接对应逐帧坐标。走动段只决定时间条和起步提示，不能据此压缩采样时钟。
+    if (!previous.endMoved && !current.startMoved && !current.afterDeleted &&
+        (spans.length || [...paths.values()].every(p=>p.poseInterval)) && [...paths.values()].some(path=>path.videoClock)) {
+      return { mode: "active", paths, clock: { measured, shown: measured }, spans };
+    }
     // 全组走动区间 = 第一段开始到最后一段结束（同 transitionActiveWindow）。
     if (spans.length > 0) {
       return { mode: "active", paths, clock: retime(previous, current, { start: spans[0].start, end: spans[spans.length - 1].end }), spans };
@@ -366,6 +391,14 @@ export function transitionStartTime(previous: TimelineBlock, current: TimelineBl
   return plan.mode === "active" ? plan.clock.shown.start : plan.moveStart;
 }
 
+// 换号只改变这一刻显示给人的号码。编辑走位、路线预告及计时在出发时
+// 的编号下计算，避免让两个原本分开的舞者在切点前后互相穿过。
+function arrival(previous:TimelineBlock,current:TimelineBlock,trajectories?:TrajectoryMap) {
+  const displayed=holdPositions(current,current.start,trajectories);
+  const cut=trajectories?.labelCuts?.get(transitionKey(previous.formationId,current.formationId));
+  return cut ? swapDancerPlacement(displayed,cut.a,cut.b,true) : displayed;
+}
+
 /**
  * 这个人自己从哪一刻起步（画面上的时刻，人改过起止的已经换算好）。和 stageAtTime 走的一致：
  * 走动段里按自己的走动区间走（太短的扩到 1 秒）；没有路线可走的跟着直线那一套。
@@ -374,9 +407,11 @@ export function dancerLeaveTime(previous: TimelineBlock, current: TimelineBlock,
   const plan = transitionPlan(previous, current, trajectories);
   if (plan.mode === "linear") return plan.moveStart;
   const { measured, shown } = plan.clock;
-  const origin = previous.dancers.find((dancer) => dancer.id === id);
-  const target = current.dancers.find((dancer) => dancer.id === id);
+  const origin = holdPositions(previous, previous.end, trajectories).find((dancer) => dancer.id === id);
+  const target = arrival(previous,current,trajectories).find((dancer) => dancer.id === id);
   const path = origin && target ? plan.paths.get(id) : undefined;
+  const departure = path?.estimatedLeaveAt ?? path?.leaveAt;
+  if (path?.videoClock && departure !== undefined) return mapTime(departure, measured, shown);
   const points = path ? drawnActivePath(path, origin!, target!)?.points : undefined;
   if (!points) return shown.start;
   return mapTime(dancerMoveWindow({ start: points[0].t, end: points[points.length - 1].t }, measured).start, measured, shown);
@@ -394,7 +429,7 @@ export interface TimelineSegment {
   end: number;
   /** hold 是站定的队形；gap / move 是出发的队形；still 在最后一次走动之前是出发的队形、之后（已到位）是要到的队形；after 是最后一个队形。 */
   block: TimelineBlock | null;
-  /** gap / move / before、还没到位的 still 时要去的队形。 */
+  /** gap / move / before、还没到位的 still 时要去的队形。卡内仍在走时 move 没有下一张。 */
   next: TimelineBlock | null;
 }
 
@@ -428,7 +463,16 @@ export function timelineSegments(timeline: TimelineBlock[], duration: number, tr
         push("move", plan.moveStart, block.start, previous, block);
       }
     }
-    push("hold", block.start, block.end, block, null);
+    const held = trajectories?.holds?.get(block.formationId);
+    let cursor = block.start;
+    if (held?.size && !block.estimated && !block.ownRange && [...held.values()].every(p=>p.poseInterval)) {
+      for (const span of activeSpans(held,block.start,block.end)) {
+        push("hold", cursor, span.start, block, null);
+        push("move", span.start, span.end, block, null);
+        cursor = span.end;
+      }
+    }
+    push("hold", cursor, block.end, block, null);
   });
   const last = timeline[timeline.length - 1];
   push("after", last.end, Math.max(last.end, Number.isFinite(duration) ? duration : 0), last, null);
@@ -462,9 +506,18 @@ export interface DancerMove {
   to: { x: number; y: number };
   /** 有真实轨迹时：这段过渡的整条路线（已接到 from / to），画线用；点的 kind 区分看到的 / 补的 / 可疑的。 */
   path?: TrajectoryPoint[];
+  estimatedDeparture?: true;
 }
 
 export interface StageMoment {
+  /** 仅跟看页使用。局部编辑范围里按原卡画，接点外渐变回视频的透视。 */
+  cameraMix?: number;
+  /** 只有首张卡开始前的真实视频观测才有此项。缺人不代表已经下场。 */
+  opening?: "observed" | "estimate" | "unknown";
+  /** 末卡保留，视频尾部连续没有检测到人。 */
+  ending?: true;
+  /** 同步看含问号的过渡。缺席仅表示这一帧没有可靠位置，不能当成下场。 */
+  observed?: { missing: number; routeIds: number[] };
   /**
    * hold：站定在某个队形；move：正在从 block 换到 next；gap：停在 block，这段没有识别到站定的队形；
    * pre：有真实轨迹、还没开始走（停在 block，「未换位」）；arrived：已经走到 block、还没到它的站定段（「已到位」）；
@@ -492,7 +545,7 @@ export function easeInOut(t: number): number {
 export const TIME_EPSILON = 1e-3;
 
 /** 播放器可能把 31.1 报成 31.0999999。舞台、选卡和纠错共用同一毫秒容差。 */
-export function snapToTimelineBoundary(timeline: readonly TimelineBlock[], time: number): number {
+export function snapToTimelineBoundary(timeline: readonly Span[], time: number): number {
   for (const block of timeline) {
     if (Math.abs(block.start - time) < TIME_EPSILON) return block.start;
     if (Math.abs(block.end - time) < TIME_EPSILON) return block.end;
@@ -501,22 +554,191 @@ export function snapToTimelineBoundary(timeline: readonly TimelineBlock[], time:
 }
 
 /**
+ * 开场标签与舞台共用同一采样选择，但视频与舞台拆开播放时各用自己的时刻。
+ */
+export function openingAt(timeline: readonly TimelineBlock[], time: number, trajectories?: TrajectoryMap): StageMoment | null {
+  const lead = trajectories?.opening;
+  const first = timeline[0];
+  if (!lead || !first || first.formationId !== lead.formationId || first.start !== lead.until ||
+      !(time >= 0 && time < first.start) || snapToTimelineBoundary(timeline, time) >= first.start) return null;
+  const sample = nearestAt(lead.samples, time);
+  const dancers = Math.abs(sample.t - time) <= .55 * lead.step ? sample.dancers : [];
+  return { phase: "before", block: null, next: first, moves: [], dancers, progress: 0,
+    opening: !dancers.length ? "unknown" : sample.estimated ? "estimate" : "observed" };
+}
+
+/** 舞台和视频分别按自己的播放时刻取同一份实测。两端的站定时刻仍属于原卡。 */
+export function transitionObservationAt(timeline: TimelineBlock[], time: number, trajectories?: TrajectoryMap) {
+  if (!trajectories?.observed || !Number.isFinite(time)) return null;
+  const t = snapToTimelineBoundary(timeline, time);
+  for (let i = 1; i < timeline.length; i += 1) {
+    const previous = timeline[i - 1], current = timeline[i];
+    if (t <= previous.end || t >= current.start) continue;
+    const edge = trajectories.observed.get(transitionKey(previous.formationId, current.formationId));
+    if (!edge || current.afterDeleted || previous.ownRange || current.ownRange ||
+        previous.end !== edge.start || current.start !== edge.end) return null;
+    const nearest = nearestAt(edge.samples, t);
+    const sample = Math.abs(nearest.t - t) <= .55 * edge.step ? nearest : null;
+    const dancers = sample?.dancers ?? [];
+    return { dancers, observed: { missing: edge.count - dancers.length, routeIds: sample?.routeIds ?? [] } };
+  }
+  return null;
+}
+
+/**
  * 时刻 t 舞台上每个人在哪。不给真实轨迹时与原来完全一样（空档 + 最后 3 秒直线换位）。
  * 给了真实轨迹（realTrajectories.buildTrajectories；镜像时先 mirrorTrajectories）时：
  * 只在全组走动区间里换位（activeMoment）；没人有走动段的过渡照旧。
  */
 export function stageAtTime(timeline: TimelineBlock[], time: number, trajectories?: TrajectoryMap): StageMoment {
+  const moment = stageAtTimeCore(timeline, time, trajectories);
+  return trajectories?.bridges?.length ? withBridges(moment, time, trajectories.bridges) : moment;
+}
+
+/**
+ * D10o R3 → D10x → D10y：点选升出的 shape 卡上缺号的人，在两侧实名卡之间按跨卡路线显示。
+ * 占位裁决统一走 cv/slotOccupancy.occupyWithBridge：
+ * - 匿名位合法记录 fromDancerId === bridge.dancer.id 时精确顶掉；
+ * - 无来源或他人的匿名位绝不猜测顶替；
+ * - 已有完整观察人数（fullCount）时不额外追加，实际有缺口时才补入。
+ */
+function withBridges(moment: StageMoment, time: number, bridges: NonNullable<TrajectoryMap["bridges"]>): StageMoment {
+  let dancers = moment.dancers;
+  const observedTotal = moment.observed ? moment.dancers.length + moment.observed.missing : undefined;
+  for (const bridge of bridges) {
+    if (!(time > bridge.from + 1e-6 && time < bridge.to - 1e-6)) continue;
+    if (dancers.some(d => d.id === bridge.dancer.id && !d.unidentified)) continue;
+    const at = samplePath(bridge.path, time);
+    const kind = nearestAt(bridge.path.points, time).kind;
+    const shown: FormationDancer = { ...bridge.dancer, x: at.x, y: at.y, ...(kind !== "seen" ? { depthUncertain: true } : {}) };
+    const fullCount = observedTotal ?? bridge.fullCount;
+    dancers = occupyWithBridge(dancers, shown, fullCount);
+  }
+  if (dancers === moment.dancers) return moment;
+  const observed = moment.observed && {
+    ...moment.observed,
+    missing: Math.max(0, moment.observed.missing + moment.dancers.length - dancers.length),
+  };
+  return { ...moment, dancers, ...(observed ? { observed } : {}) };
+}
+
+function stageAtTimeCore(timeline: TimelineBlock[], time: number, trajectories?: TrajectoryMap): StageMoment {
+  const previous = cardMoment(timeline, time, trajectories);
+  const motion = trajectories?.motion;
+  if (!motion) return previous;
+  const t=snapToTimelineBoundary(timeline,time);
+  const mix=motion.regions && Number.isFinite(t) ? motion.regions.projection(t) : 1;
+  const shown=mix===1 ? previous : {...previous,cameraMix:mix};
+  const dancers=motion.show(timeline,t,previous.dancers,motion.mirrored);
+  if (dancers===previous.dancers) return shown;
+  const observed=previous.observed && {...previous.observed,
+    missing:Math.max(0,previous.observed.missing+previous.dancers.length-dancers.length)};
+  return { ...shown,dancers,...(observed ? {observed} : {}) };
+}
+
+function cardMoment(timeline: TimelineBlock[], time: number, trajectories?: TrajectoryMap): StageMoment {
+  const planned = plannedMoment(timeline, time, trajectories);
+  const block = planned.block;
+  if (planned.phase === "hold" && block && !block.ownRange && !block.estimated && block.needsReview) {
+    const hints = trajectories?.heldHints?.get(block.formationId);
+    if (hints) {
+      const sample = nearestAt(hints.samples,time);
+      if (sample.ids.length && Math.abs(sample.t-time) <= .55*hints.step) return {
+        ...planned, dancers: planned.dancers.map(d => d.trackingState === "lost" && !d.unidentified && sample.ids.includes(d.id)
+          ? { ...d, trackingState: "tracked", identityConfidence: GUESSED_IDENTITY_CONFIDENCE } : d),
+      };
+    }
+  }
+  const observed = transitionObservationAt(timeline, time, trajectories);
+  // moves 也用于提前预告整段走位，不能用某一帧的暂时遮挡改写。页面只画当前有证据的路线。
+  return observed ? { ...planned, ...observed } : planned;
+}
+
+/** 卡面和一览保留原位。进出路线用两端的站位，段内按实测时间播放。 */
+function holdPositions(block: TimelineBlock, t: number, trajectories?: TrajectoryMap) {
+  const paths = trajectories?.holds?.get(block.formationId);
+  if (!paths || block.estimated || block.ownRange) return block.dancers;
+  return block.dancers.map(d => {
+    const path = paths.get(d.id);
+    if (!path) return d;
+    const point = samplePath(path, t);
+    const sampleTime = Math.max(block.start, Math.min(t, block.end));
+    const sample = nearestAt(path.points, sampleTime);
+    const gap = Math.abs(sample.t - sampleTime);
+    // 代表帧的位置警告留在该帧。穿过造型时的其余实测帧按各自的可见性显示。
+    if (path.poseInterval && sampleTime!==block.time && gap<TIME_EPSILON) {
+      return {...d,...point,depthUncertain:sample.kind!=="seen"};
+    }
+    return { ...d, ...point, ...(gap > .15 ? { depthUncertain: true } : {}) };
+  });
+}
+
+export function emptyEndingAt(timeline: readonly TimelineBlock[], time: number, trajectories?: TrajectoryMap): boolean {
+  const end = trajectories?.ending, last = timeline[timeline.length - 1];
+  return !!end && !!last && !last.ownRange && !last.estimated && last.formationId === end.formationId &&
+    time > last.end && time >= end.from && time <= end.until + TIME_EPSILON;
+}
+
+// 造型只切开显示时间，不切断个人走位。沿整步经过的卡和边逐段核对原时钟。
+function heldMoves(line: TimelineBlock[], block: TimelineBlock, t: number, tracks?: TrajectoryMap): DancerMove[] {
+  const held=tracks?.holds?.get(block.formationId), motion=tracks?.motion;
+  if (!held || !motion) return [];
+  const index=line.indexOf(block), moves:DancerMove[]=[];
+  for (const [id,path] of held) {
+    const interval=path.poseInterval, step=interval?.moves.find(s=>s.start<=t && t<=s.end);
+    if (!interval || !step || step.start<interval.start || step.end>interval.end) continue;
+    let first=index,last=index;
+    while (first>0 && line[first].start>step.start) first--;
+    while (last+1<line.length && line[last].end<step.end) last++;
+    if (line[first].start>step.start || line[last].end<step.end) continue;
+    const matches=(p?:TrajectoryPath, start?:number, end?:number)=>{
+      const span=p?.poseInterval;
+      return p?.continuous && p.videoClock && p.points[0]?.t===start && p.points[p.points.length-1]?.t===end &&
+        span && span.start===interval.start && span.end===interval.end &&
+        span.moves.some(s=>s.start===step.start && s.end===step.end);
+    };
+    let valid=true;
+    for (let i=first;i<=last;i++) {
+      const b=line[i];
+      if (b.estimated || b.byHand || b.ownRange || (i>first && b.afterDeleted) ||
+          !b.dancers.some(d=>d.id===id && !d.unidentified && d.trackingState!=="lost") ||
+          (b.end>step.start && b.start<step.end && !matches(tracks.holds?.get(b.formationId)?.get(id),b.start,b.end))) {
+        valid=false;
+        break;
+      }
+      if (i===last) break;
+      const next=line[i+1], key=transitionKey(b.formationId,next.formationId);
+      if (tracks.labelCuts?.has(key) || !matches(tracks.get(key)?.get(id),b.end,next.start)) {
+        valid=false;
+        break;
+      }
+    }
+    if (!valid) continue;
+    const points=motion.leg(id,step.start,step.end);
+    if (!points || points.length<2) continue;
+    const route=points.map((p):TrajectoryPoint=>({t:p.t,x:motion.mirrored ? 100-p.x : p.x,y:p.y,kind:p.estimated?"filled":"seen"}));
+    if (!showsMove(route[0],route[route.length-1],travelOf(route))) continue;
+    moves.push({id,from:route[0],to:route[route.length-1],path:route,
+      ...(points[0].estimated || step.start<interval.start+TIME_EPSILON ? {estimatedDeparture:true as const} : {})});
+  }
+  return moves;
+}
+
+function plannedMoment(timeline: TimelineBlock[], time: number, trajectories?: TrajectoryMap): StageMoment {
   if (timeline.length === 0) {
     return { phase: "empty", dancers: [], block: null, next: null, progress: 0, moves: [] };
   }
   const t = snapToTimelineBoundary(timeline, Number.isFinite(time) ? time : 0);
   const still = (phase: StageMoment["phase"], shown: TimelineBlock, block: TimelineBlock | null, next: TimelineBlock | null): StageMoment =>
-    ({ phase, dancers: shown.dancers, block, next, progress: 0, moves: [] });
+    ({ phase, dancers: holdPositions(shown, t, trajectories), block, next, progress: 0,
+      moves: phase==="hold" ? heldMoves(timeline,shown,t,trajectories) : [] });
   const first = timeline[0];
   const last = timeline[timeline.length - 1];
-  if (t < first.start) return still("before", first, null, first);
+  if (t < first.start) return openingAt(timeline, t, trajectories) ?? still("before", first, null, first);
   if (t <= first.end) return still("hold", first, first, null);
-  if (t > last.end) return still("after", last, last, null);
+  if (t > last.end) return emptyEndingAt(timeline, t, trajectories)
+    ? { phase: "after", block: last, next: null, dancers: [], progress: 0, moves: [], ending: true }
+    : still("after", last, last, null);
   for (let i = 1; i < timeline.length; i += 1) {
     const previous = timeline[i - 1];
     const current = timeline[i];
@@ -525,25 +747,37 @@ export function stageAtTime(timeline: TimelineBlock[], time: number, trajectorie
       continue;
     }
     const plan = transitionPlan(previous, current, trajectories);
+    const from = holdPositions(previous, previous.end, trajectories);
+    const to = arrival(previous,current,trajectories);
+    const cut=trajectories?.labelCuts?.get(transitionKey(previous.formationId,current.formationId));
+    const display=(moment:StageMoment):StageMoment=>!cut || t+1e-6<cut.time ? moment : {
+      ...moment,dancers:swapDancerPlacement(moment.dancers,cut.a,cut.b,true),
+      moves:moment.moves.map(m=>({...m,id:numberAfterSwaps([cut],t,m.id)})),
+    };
     if (plan.mode === "active") {
-      return activeMoment(previous, current, plan.paths, plan.clock.measured, plan.spans, mapTime(t, plan.clock.shown, plan.clock.measured));
+      // 造型拆分后可能有一整段无人移动，不能改走直线换位。
+      if (!plan.spans.length) return display(still("pre", previous, previous, current));
+      return display(activeMoment(previous, current, plan.paths, plan.clock.measured, plan.spans, mapTime(t, plan.clock.shown, plan.clock.measured), from, to));
     }
     const { moveStart } = plan;
-    if (t < moveStart) return still("gap", previous, previous, current);
+    if (t < moveStart) return display(still("gap", previous, previous, current));
     const span = current.start - moveStart;
     const progress = span > 0 ? (t - moveStart) / span : 1;
     const eased = easeInOut(progress);
-    const before = new Map(previous.dancers.map((dancer) => [dancer.id, dancer]));
+    const before = new Map(from.map((dancer) => [dancer.id, dancer]));
+    // 整队都退回直线时，仍需区分自动估位和用户选择的直线。删卡不沿用原路径。
+    const estimates = current.afterDeleted ? undefined : trajectories?.get(transitionKey(previous.formationId, current.formationId));
     const moves: DancerMove[] = [];
-    const dancers = current.dancers.map((dancer) => {
+    const dancers = to.map((dancer) => {
       const origin = before.get(dancer.id);
       if (!origin || dancer.unidentified || origin.unidentified) return dancer;
       if (Math.hypot(dancer.x - origin.x, dancer.y - origin.y) > MOVE_EPSILON) {
         moves.push({ id: dancer.id, from: { x: origin.x, y: origin.y }, to: { x: dancer.x, y: dancer.y } });
       }
-      return { ...dancer, x: origin.x + (dancer.x - origin.x) * eased, y: origin.y + (dancer.y - origin.y) * eased };
+      return { ...dancer, x: origin.x + (dancer.x - origin.x) * eased, y: origin.y + (dancer.y - origin.y) * eased,
+        ...(estimates?.get(dancer.id)?.estimatedPosition ? { depthUncertain: true } : {}) };
     });
-    return { phase: "move", dancers, block: previous, next: current, progress, moves };
+    return display({ phase: "move", dancers, block: previous, next: current, progress, moves });
   }
   return still("after", last, last, null);
 }
@@ -574,25 +808,35 @@ function sampleRoute(points: TrajectoryPoint[], t: number): { x: number; y: numb
  *   画线：有 activePoints 的人画他自己的那段路线（从头到尾），其余要挪的人画直线。
  * 停顿时舞台上方仍写「换位中」：人还在两个队形之间。
  */
-function activeMoment(previous: TimelineBlock, current: TimelineBlock, paths: ReadonlyMap<number, TrajectoryPath>, window: Span, spans: readonly Span[], t: number): StageMoment {
-  if (t < window.start) return { phase: "pre", dancers: previous.dancers, block: previous, next: current, progress: 0, moves: [] };
-  if (t > window.end) return { phase: "arrived", dancers: current.dancers, block: current, next: null, progress: 0, moves: [] };
+function activeMoment(previous: TimelineBlock, current: TimelineBlock, paths: ReadonlyMap<number, TrajectoryPath>,
+  window: Span, spans: readonly Span[], t: number, from: FormationDancer[], to: FormationDancer[]): StageMoment {
+  if (t < window.start) return { phase: "pre", dancers: from, block: previous, next: current, progress: 0, moves: [] };
+  if (t > window.end) return { phase: "arrived", dancers: to, block: current, next: null, progress: 0, moves: [] };
   const span = window.end - window.start;
   const progress = span > 0 ? (t - window.start) / span : 1;
   const eased = easedSpanProgress(spans, t);
-  const before = new Map(previous.dancers.map((dancer) => [dancer.id, dancer]));
+  const before = new Map(from.map((dancer) => [dancer.id, dancer]));
   const moves: DancerMove[] = [];
-  const dancers = current.dancers.map((dancer) => {
+  const dancers = to.map((dancer) => {
     const origin = before.get(dancer.id);
     if (!origin || dancer.unidentified || origin.unidentified) return dancer;
     const path = paths.get(dancer.id);
-    const route = path ? drawnActivePath(path, origin, dancer) : null;
+    const route = path ? drawnActivePath(path, origin, dancer, spans) : null;
     if (route) {
       const points = route.points;
       const own = { start: points[0].t, end: points[points.length - 1].t };
       const mine = dancerMoveWindow(own, window);
-      if (Math.hypot(dancer.x - origin.x, dancer.y - origin.y) > MOVE_EPSILON || route.travelled > 1.5 * MOVE_EPSILON) {
-        moves.push({ id: dancer.id, from: { x: origin.x, y: origin.y }, to: { x: dancer.x, y: dancer.y }, path: points });
+      // 位置跟随实测时，原地晃动的累计路程不能变成走位线或起步提示。
+      const still = path?.videoClock && path.leaveAt === undefined;
+      const start=path?.continuous ? points[0] : origin;
+      const end=path?.continuous ? points[points.length-1] : dancer;
+      const cue=path?.cuePoints;
+      const length=still ? 0 : cue ? travelOf(cue) : route.travelled;
+      if (path?.observedDeparture || showsMove(cue?.[0]??start,cue?.[cue.length-1]??end,length)) {
+        const guessed = path?.videoClock && (path.estimatedLeaveAt !== undefined || path.leaveAt === undefined ||
+          nearestAt(cue??points, path.leaveAt).kind !== "seen" || path.leaveAt < points[0].t + TIME_EPSILON);
+        moves.push({ id: dancer.id, from: { x: start.x, y: start.y }, to: { x: end.x, y: end.y }, path: points,
+          ...(guessed || path?.estimatedPosition ? { estimatedDeparture: true as const } : {}) });
       }
       if (t <= mine.start) return { ...dancer, x: points[0].x, y: points[0].y };
       if (t >= mine.end) return { ...dancer, x: points[points.length - 1].x, y: points[points.length - 1].y };
@@ -601,12 +845,15 @@ function activeMoment(previous: TimelineBlock, current: TimelineBlock, paths: Re
       const at = own.end > own.start
         ? sampleRoute(points, own.start + u * (own.end - own.start))
         : { x: points[0].x + (points[points.length - 1].x - points[0].x) * u, y: points[0].y + (points[points.length - 1].y - points[0].y) * u };
-      return { ...dancer, x: at.x, y: at.y };
+      return { ...dancer, x: at.x, y: at.y, ...(path?.estimatedPosition ? { depthUncertain: true } : path?.videoClock ? {
+        depthUncertain: nearestAt(points, t).kind !== "seen",
+      } : {}) };
     }
     if (Math.hypot(dancer.x - origin.x, dancer.y - origin.y) > MOVE_EPSILON) {
       moves.push({ id: dancer.id, from: { x: origin.x, y: origin.y }, to: { x: dancer.x, y: dancer.y } });
     }
-    return { ...dancer, x: origin.x + (dancer.x - origin.x) * eased, y: origin.y + (dancer.y - origin.y) * eased };
+    return { ...dancer, x: origin.x + (dancer.x - origin.x) * eased, y: origin.y + (dancer.y - origin.y) * eased,
+      ...(path?.estimatedPosition ? { depthUncertain: true } : {}) };
   });
   return { phase: "move", dancers, block: previous, next: current, progress, moves };
 }
@@ -746,6 +993,69 @@ export function spreadDancers<T extends { x: number; y: number }>(dancers: T[], 
     });
   }
   return moved ? dancers.map((dancer, index) => ({ ...dancer, x: points[index].x, y: points[index].y })) : dancers;
+}
+
+/**
+ * 窄横排只有一个编号那么深时，向四周逐对推开会制造前后排，甚至让邻人换边。
+ * 只沿横轴分配空间。每个圆要罩住自己的实测点、避开邻人的点，两侧都留出余量。
+ * 空间不足以辨认、同列或多排时仍走原布局。所有长度先统一为屏幕点。
+ */
+function rowBadges(dancers: { x: number; y: number }[], px: number, radius: number) {
+  // 至少容纳 10 点字和细边，交叉时也不能让全队圆点突然缩到原来的三分之二以下。
+  const minRadius = Math.max(5.5, radius * 2 / 3);
+  const margin = .01;
+  if (dancers.length < 3 || radius < 6) return null;
+  const ys = dancers.map(d => d.y);
+  if ((Math.max(...ys) - Math.min(...ys)) * px > 2 * radius) return null;
+  const row = dancers.map((d, i) => ({ x: d.x * px, y: d.y, i })).sort((a, b) => a.x - b.x);
+  let touching = false;
+  let r = radius;
+  for (let i = 1; i < row.length; i++) {
+    const dx = row[i].x - row[i - 1].x;
+    if (dx < minRadius + margin) return null;
+    if (Math.hypot(dx, (row[i].y - row[i - 1].y) * px) < 2 * radius) touching = true;
+    r = Math.min(r, dx - margin);
+    // 连续一段的两个端点各最多外移一个半径，剩余的间隔必须放得进原跨度。
+    for (let j = 0; j < i - 1; j++) {
+      r = Math.min(r, (row[i].x - row[j].x - 2 * margin) / (2 * (i - j - 1)));
+    }
+  }
+  if (!touching) return null;
+  const place = (r: number) => {
+    if (row.some((p, i) => i > 0 && p.x - row[i - 1].x - margin < r)) return null;
+    const left = row.map(({ x }, i) => Math.max(x - r + margin, i ? row[i - 1].x + r + margin : 0));
+    const right = row.map(({ x }, i) => Math.min(x + r - margin, i + 1 < row.length ? row[i + 1].x - r - margin : 100 * px));
+    let gap = 2 * r + 1;
+    for (let i = 1; i < row.length; i++) {
+      for (let j = 0; j < i; j++) gap = Math.min(gap, (right[i] - left[j]) / (i - j));
+    }
+    if (gap < 1.5 * r) return null;
+    // 分别从两端求出可行区间，中点布局与输入顺序无关，镜像后仍对称。
+    for (let i = 1; i < row.length; i++) left[i] = Math.max(left[i], left[i - 1] + gap);
+    for (let i = row.length - 2; i >= 0; i--) right[i] = Math.min(right[i], right[i + 1] - gap);
+    const places: { x: number; y: number; radius: number }[] = [];
+    row.forEach(({ i, y }, j) => { places[i] = { x: (left[j] + right[j]) / (2 * px), y, radius: r }; });
+    return places;
+  };
+  const preferred = Math.max(r, minRadius, 6);
+  return place(preferred) ?? (preferred > minRadius ? place(minRadius) : null);
+}
+
+/** 大舞台编号的中心和半径，沿用输入顺序。px 是一个舞台坐标单位在屏幕上的点数。 */
+export function stageBadges(dancers: { x: number; y: number }[], px: number, radius: number, spread: boolean) {
+  if (!(px > 0) || dancers.length < 2) return null;
+  const row = rowBadges(dancers, px, radius);
+  if (row) return row;
+  if (!spread) return null;
+  const places = spreadDancers(dancers, (2 * radius + 1) / px);
+  const badges = dancers.map((d, i) => {
+    const { x, y } = places[i];
+    // 极密集时宁可描边相接，实测锚点必须始终落在自己的圆内。
+    const distance = Math.hypot(x - d.x, y - d.y) * px;
+    const fraction = distance >= radius ? Math.max(0, radius - .01) / distance : 1;
+    return { x: d.x + (x - d.x) * fraction, y: d.y + (y - d.y) * fraction, radius };
+  });
+  return orderedBadges(dancers,badges,px,radius);
 }
 
 /** 一览卡片的间距，以及小图下面那几行字占的高度（含内边距；换位说明按一句算，多一句加一行），算列数和画卡片共用。 */

@@ -19,7 +19,6 @@ const { mergeSamples } = require(path.join(BUILD, "cv", "identity", "combo.js"))
 const { buildIdentityPoseFrames, fillUnlabelledByElimination, GUESSED_IDENTITY_CONFIDENCE, toIdentityFrames } = require(path.join(BUILD, "cv", "identityFrames.js"));
 const { buildAnchoredAnalysisRun } = require(path.join(BUILD, "cv", "identityAnalysis.js"));
 const { deriveIdentityPrecheckTier } = require(path.join(BUILD, "cv", "precheckVerdict.js"));
-const { withMergeEvents } = require(path.join(BUILD, "cv", "runCorrections.js"));
 
 function readJson(p) {
   return JSON.parse(fs.readFileSync(p, "utf8").replace(/^\uFEFF/, ""));
@@ -49,25 +48,24 @@ function diagnoseVideo(videoId, detPath, fixPath, focusCards) {
   const fullRes = { ...mainRes, labels: merged.labels };
 
   const anchorTimes = fullRes.anchorFrameTimes.length === clicks.length ? fullRes.anchorFrameTimes : clicks.map((c) => c.pts);
-  const analysis = withMergeEvents(
-    buildAnchoredAnalysisRun({
-      detection: det,
-      inputUri: detPath,
-      expectedPeople: K,
-      labels: fullRes.labels,
-      anchorTimes,
-      usableClicks: fullRes.usableClicks,
-      consistencyCuts: fullRes.cuts,
-      precheck,
-      tier: verdict.tier,
-      colourCues: true,
-      tracking: "auto",
-      targetPoints: [],
-      calibration: null,
-      clicks,
-    }),
-    fullRes.mergeEvents,
-  );
+  const analysis = buildAnchoredAnalysisRun({
+    mergeEvents: fullRes.mergeEvents,
+    routeEvidence: fullRes.routeEvidence,
+    detection: det,
+    inputUri: detPath,
+    expectedPeople: K,
+    labels: fullRes.labels,
+    anchorTimes,
+    usableClicks: fullRes.usableClicks,
+    consistencyCuts: fullRes.cuts,
+    precheck,
+    tier: verdict.tier,
+    colourCues: true,
+    tracking: "auto",
+    targetPoints: [],
+    calibration: null,
+    clicks,
+  });
 
   // Also get pre-elimination frames
   const preElimFrames = buildIdentityPoseFrames(det, fullRes.labels, K, 10);

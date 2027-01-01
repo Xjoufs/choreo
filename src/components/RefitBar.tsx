@@ -21,6 +21,7 @@ import Chip from "./ui/Chip";
 export function refitOptionLabel(option: { key: string; label: string; variant?: string }): string {
   if (option.key === "keep-gap") return tx("留着空位");
   if (option.key === "fill-gap") return tx("顶上空位");
+  if (option.key === "keep-others") return tx("其他人不动");
   if (option.key === "free-even") return tx("重新排匀");
   const shape = displayShapeLabel(option.label);
   return option.variant ? `${shape} · ${displayShapeLabel(option.variant)}` : shape;

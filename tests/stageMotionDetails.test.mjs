@@ -51,6 +51,16 @@ const to = [{ id: 5, name: "5", x: 80, y: 50 }, { id: 6, name: "6", x: 20, y: 50
 const moving = { phase: "move", block: block("a", 1, 0, 2, from), next: block("b", 2, 4, 6, to), progress: 0.1,
   dancers: from, moves: from.map((dancer, index) => ({ id: dancer.id, from: dancer, to: to[index] })) };
 
+test("video positions stay readable while moving, with a single route on focus and all routes on request", () => {
+  const render = mountedStage(380);
+  const targets = tree => all(tree, node => node.type === "Circle" && String(node.props.r) === "5" && node.props.fill === "none").length;
+  const plain = render(moving, 2.2, { positionsOnly: true });
+  assert.equal(targets(plain), 0);
+  assert.deepEqual(all(plain, n => n.props?.dancer).map(n => [n.props.dancer.id, n.props.ring]), [[5, null], [6, null]]);
+  assert.equal(targets(render(moving, 2.2, { positionsOnly: true, focusId: 6 })), 1);
+  assert.equal(targets(render(moving, 2.2, { positionsOnly: false })), 2);
+});
+
 test("where people are heading is drawn under the people, so nobody walking is covered by someone else's number", () => {
   const tree = stage(moving, 2.2);
   const order = [];
@@ -189,10 +199,74 @@ const label = (tree) => all(tree, (node) => node.props?.testID === "next-step-la
 /** 舞台（300 见方）上每个人的圆点画在哪：圆心和半径，点。 */
 const drawnDots = (tree) => all(tree, (node) => node.props?.dancer).map((person) => {
   const style = flat(person.type.type(person.props).props.style);
-  const at = (axis) => style.transform.find((item) => axis in item)[axis] + style.width / 2;
+  const at = (axis) => style.transform.find((item) => axis in item)[axis] + style.width / 2 + (axis === "translateX" ? style.left : style.top);
   return { id: person.props.dancer.id, x: at("translateX"), y: at("translateY"), r: style.width / 2 };
 });
 const targets = (tree) => all(tree, (node) => node.type === "Circle" && String(node.props.r) === "5" && node.props.fill === "none");
+
+test("跟视频看时密集编号可以分别点中，保留原坐标和前后层，切换聚焦时位置不变", () => {
+  const sample = [[49.787,52.966],[43.579,45.209],[39.049,37.089],[55.090,49.678],
+    [59.186,48.844],[62.977,37.580],[43.855,40.775]];
+  for (const width of [260, 408, 640]) for (const mirror of [false, true]) {
+    const dancers = Object.freeze(sample.map(([x,y],i) => Object.freeze({ id: i+1, name: String(i+1), x: mirror ? 100-x : x, y })));
+    const picked = [];
+    const render = mountedStage(width);
+    const show = focusId => render({ ...moving, dancers, moves: [] }, 59.6, { positionsOnly:true, focusId, onFocus:id=>picked.push(id) });
+    const tree = show(null);
+    const dots = drawnDots(tree);
+    const tap = all(tree, n=>n.type === "Pressable" && n.props.accessibilityLabel === "点舞台上的人只看他的走位线")[0];
+    for (const { x,y,id } of dots) {
+      tap.props.onPress({ nativeEvent: { locationX:x, locationY:y } });
+      assert.equal(picked.at(-1), id, `点 ${id} 号中心却选了 ${picked.at(-1)} 号，宽 ${width}`);
+    }
+    const focused = drawnDots(show(7));
+    for (const d of dots) {
+      const actor = dancers[d.id-1];
+      assert.deepEqual(focused.find(q=>q.id===d.id), d);
+      const gap = Math.hypot(d.x - width*(.055+.0089*actor.x), d.y - width*(.055+.0089*actor.y));
+      assert.ok(gap < d.r, "实测点仍在自己的圆牌里");
+      if (d.id === 6) assert.ok(gap < 1e-5, "独立站位完全不动");
+      for (const q of dots) if (d !== q) assert.ok(Math.hypot(d.x-q.x, d.y-q.y) >= d.r+q.r-.1);
+    }
+  }
+});
+
+test("从跟视频看切回直线时，同一人使用新半径，不能复用小圆牌", () => {
+  const render = mountedStage(408);
+  const still = { ...moving, moves: [] };
+  const first = positionsOnly => all(render(still, 2.2, {positionsOnly}), n => n.props?.dancer)[0];
+  const badge = first(true), regular = first(false);
+  assert.equal(badge.type, regular.type);
+  assert.equal(badge.type.compare(badge.props, regular.props), false);
+  assert.equal(badge.type.compare(regular.props, badge.props), false);
+});
+
+test("密集换位不把实际站位挤到编号之外，也不把问号点成旁人", () => {
+  const dancers = Array.from({length: 5}, (_,i) => ({ id:i+1, name:String(i+1), x:50, y:50 }));
+  const dots = drawnDots(stage({ ...moving, dancers }, 2.2, {positionsOnly:true}, 260));
+  for (const dot of dots) assert.ok(Math.hypot(dot.x-130, dot.y-130) <= dot.r+1e-6);
+  const picked = [];
+  const unknown = { id: -1, name:"?", unidentified:true, x:50, y:51 };
+  const tree = stage({ ...moving, dancers: [dancers[0], unknown] }, 2.2, {positionsOnly:true, onFocus:id=>picked.push(id)}, 260);
+  const q = drawnDots(tree).find(d => d.id === -1);
+  const tap = all(tree, n=>n.type === "Pressable" && n.props.accessibilityLabel === "点舞台上的人只看他的走位线")[0];
+  tap.props.onPress({ nativeEvent: {locationX:q.x,locationY:q.y} });
+  assert.ok(picked.every(v=>v===null));
+});
+
+test("同步过渡的问号在完整路线里也不点穿，暂时没有实测编号不算整段没编号", () => {
+  const picked = [];
+  const unknown = { id: -8, name: "?", unidentified: true, x: 50, y: 50 };
+  const at = { ...moving, observed: { missing: 0, routeIds: [] }, moves: [] };
+  const tree = stage({ ...at, dancers: [{ ...from[0], x: 48 }, unknown] }, 2.2, { onFocus: id => picked.push(id) });
+  const tap = all(tree, n => n.type === "Pressable" && n.props.accessibilityLabel === "点舞台上的人只看他的走位线")[0];
+  tap.props.onPress({ nativeEvent: { locationX: 150, locationY: 150 } });
+  assert.deepEqual(picked, []);
+  const blurred = stage({ ...at, dancers: [unknown] }, 2.3);
+  const titles = all(blurred, n => n.type === "SvgText").map(t => t.props.children);
+  assert.ok(titles.includes("这一帧暂时认不出编号"));
+  assert.ok(!titles.includes("这段还没编号，暂不画走位线"));
+});
 
 test("standing still while following one person: their next place faintly, with the time they go", () => {
   const tree = stage(standing, 1, { focusId: 5, nextStep: goes });
@@ -308,6 +382,9 @@ test("following someone who is not on the stage now: the label stays, says so, a
     (node) => node.type === "Pressable" && /恢复全部/.test(node.props.accessibilityLabel ?? ""))[0];
   const says = (node) => all(node, (item) => item.type === "Text").map((item) => item.props.children).flat().join("");
   assert.equal(says(chip(gone)), "6 号不在台上 ×");
+  const held = chip(gone, { focusUncertain: true });
+  assert.equal(says(held), "只看 6 号 ×");
+  assert.doesNotMatch(held.props.accessibilityLabel, /不在台上/);
   chip(gone).props.onPress();
   assert.deepEqual(chosen, [null]);
   assert.equal(says(chip({ ...gone, dancers: from })), "只看 6 号 ×");

@@ -27,6 +27,7 @@ export default function Chip({ label, selected = false, onPress, onPressIn, onPr
   return (
     <PressableScale testID={testID} accessibilityRole={accessibilityRole} accessibilityLabel={accessibilityLabel}
       accessibilityState={accessibilityRole === "radio" ? { selected, checked: selected } : undefined}
+      aria-checked={accessibilityRole === "radio" ? selected : undefined}
       hitSlop={{ top: SLOP, bottom: SLOP }} onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} style={[styles.base, selected && styles.selected]}>
       <Text numberOfLines={1} style={[styles.label, selected && styles.labelSelected]}>{label}</Text>
     </PressableScale>

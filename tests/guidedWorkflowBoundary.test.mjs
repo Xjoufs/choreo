@@ -43,7 +43,7 @@ function read(path) {
   return untx(readFileSync(path, "utf8"));
 }
 
-function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, height: 844 }, extraProps = {}, formations = []) {
+function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, height: 844 }, extraProps = {}, formations = [], videoError = null) {
   const ts = require("typescript");
   const filename = "src/components/workflow/VideoStep.tsx";
   const output = ts.transpileModule(read(filename), {
@@ -78,7 +78,7 @@ function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, heig
     },
     "../../state/useChoreography": {
       useChoreography: () => ({
-        state: { calibration: null, videoError: null, videoInfo, videoStatus, choreography: { formations } },
+        state: { calibration: null, videoError, videoInfo, videoStatus, choreography: { formations } },
       }),
     },
     "../VideoPanel": { __esModule: true, default: "VideoPanel" },
@@ -233,6 +233,46 @@ test("real VideoPanel sources keep the controls in every playback state and are 
     // 示例作品没有视频，这个标签没有说得对的时候，整个去掉。
     assert.equal(text.includes("示例视频"), false);
     assert.equal(flattenRenderedTree(tree).some((item) => item.type === "PlayerControls"), true);
+  }
+});
+
+test("importing or reopening a project with a missing video shows one reason and keeps both recovery choices", () => {
+  for (const [windowSize, message] of [
+    [{ width: 390, height: 844 }, "项目视频需要重新选。"],
+    [{ width: 1194, height: 834 }, "此项目未包含视频文件，请重新选视频。"],
+  ]) {
+    const actions = [];
+    const tree = renderVideoStep(null, "error", windowSize, {
+      onRelinkVideo: () => actions.push("relink"),
+      onCreateManually: () => actions.push("manual"),
+    }, [], { code: "VIDEO_MISSING", message });
+    const nodes = flattenRenderedTree(tree);
+    assert.equal(nodes.some(n => n.type === "VideoPanel"), false, "no empty player with a second error banner");
+    const alerts = nodes.filter(n => n.props?.accessibilityRole === "alert");
+    assert.equal(alerts.length, 1);
+    assert.deepEqual(renderedText(alerts[0]), [message, "重新选"]);
+    for (const label of ["重新选视频", "我自己摆队形"]) {
+      const buttons = findByAccessibilityLabel(tree, label);
+      assert.equal(buttons.length, 1);
+      assert.ok(!buttons[0].props.disabled);
+      buttons[0].props.onPress();
+    }
+    assert.deepEqual(actions, ["relink", "manual"]);
+    const start = findByAccessibilityLabel(tree, "开始识别")[0];
+    assert.equal(start.props.disabled, true);
+    assert.equal(start.props.accessibilityState.disabled, true);
+  }
+});
+
+test("a real source keeps its player for loading, retry and recovery", () => {
+  const video = { duration: 48, uri: "file:///dance.mp4" };
+  const onRelinkVideo = () => {};
+  for (const status of ["loading", "error", "loaded"]) {
+    const tree = renderVideoStep(video, status, undefined, { onRelinkVideo });
+    const panels = flattenRenderedTree(tree).filter(n => n.type === "VideoPanel");
+    assert.equal(panels.length, 1);
+    assert.equal(panels[0].props.onRelinkVideo, onRelinkVideo);
+    assert.equal(findByAccessibilityLabel(tree, "开始识别")[0].props.disabled, status !== "loaded");
   }
 });
 

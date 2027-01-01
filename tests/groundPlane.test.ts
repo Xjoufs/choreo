@@ -90,10 +90,16 @@ test("three in front and two behind, filmed low and far: the stage shows two row
   const formation = formationAt(run, 14);
   assert.deepEqual(formation.shapeRows, [3, 2]);
   assert.equal(formation.name.split(" · ")[1], "前 3 后 2");
-  // 2026-11-30 改（标准队形）：吸附后的 dancers 是标准模板（排距、步距固定），地面估计的几何改在原始站位 rawDancers 上查。
+  // D10m 改（清单 #7，A 类）：旧期望同排 y 差 < 0.01（each row is level，模板拉平同排）。
+  // 与主人原则冲突：排内整理只将同排前后差收拢到原始的 0.4 倍，不拉平。
+  // 新期望：前后两排每排 y 跨度 ≤ 原始的 0.4 倍，前排每人 y 严格大于后排每人 y，左右次序与原始一致；其余断言原样保留。
   const snapped = formation.dancers;
-  assert.ok(Math.abs(snapped[1].y - snapped[3].y) < 0.01 && Math.abs(snapped[0].y - snapped[2].y) < 0.01 && Math.abs(snapped[0].y - snapped[4].y) < 0.01, "each row is level");
   const [a, b, c, d, e] = formation.rawDancers!;
+  const ySpan = (list: ReadonlyArray<{ y: number }>) => Math.max(...list.map(p => p.y)) - Math.min(...list.map(p => p.y));
+  assert.ok(ySpan([snapped[0], snapped[2], snapped[4]]) <= 0.4 * ySpan([a, c, e]) + 1e-6, "front row depth tightened");
+  assert.ok(ySpan([snapped[1], snapped[3]]) <= 0.4 * ySpan([b, d]) + 1e-6, "back row depth tightened");
+  assert.ok(Math.min(snapped[0].y, snapped[2].y, snapped[4].y) > Math.max(snapped[1].y, snapped[3].y), "front row ahead of back row");
+  assert.ok(snapped[0].x < snapped[1].x && snapped[1].x < snapped[2].x && snapped[2].x < snapped[3].x && snapped[3].x < snapped[4].x, "drawn left to right");
   // 画面里后排的脚只比前排高约 11 像素（画面高的 1.5%）；俯视图上要看得出是两排。
   const rowGap = (a.y + c.y + e.y) / 3 - (b.y + d.y) / 2;
   assert.ok(rowGap >= 4.6, `the back row is ${rowGap.toFixed(1)} stage units behind (a dot is 4.6 across)`);
@@ -120,7 +126,15 @@ test("a real single row stays a single row, and positions survive a rebuild and 
   const run = analyse(scene(LOW, 18, piece(7.5, 0.64)));
   const first = formationAt(run, 3);
   assert.equal(first.shape, "row");
-  assert.equal(new Set(first.dancers.map((dancer) => dancer.y)).size, 1);
+  assert.equal(first.templateId, "row-5");
+  // D10m 改（清单 #8，A 类）：旧期望一排五人 y 完全相等（模板拉平）。
+  // 与主人原则冲突：排内整理只将同排前后差收拢到原始的 0.4 倍，不拉平。
+  // 新期望：一排五人 y 跨度 ≤ 原始的 0.4 倍，左右次序与原始一致；远排比近排靠后、对调重算位置互换等其余断言原样保留。
+  const rowSpanY = (list: ReadonlyArray<{ y: number }>) => Math.max(...list.map(p => p.y)) - Math.min(...list.map(p => p.y));
+  assert.ok(rowSpanY(first.dancers) <= 0.4 * rowSpanY(first.rawDancers!) + 1e-6, "single row depth tightened");
+  for (let i = 1; i < first.dancers.length; i++) {
+    assert.ok((first.dancers[i].x - first.dancers[i - 1].x) * (first.rawDancers![i].x - first.rawDancers![i - 1].x) > 0, "left-to-right order kept");
+  }
   // 远处的一排比后来近处的队形靠后（舞台 y 更小）。2026-11-30 改：标准队形都居中到舞台正中，改看原始站位。
   assert.ok(first.rawDancers![0].y < formationAt(run, 14).rawDancers![1].y);
   // 对调编号后重算：同一份检测数据，位置完全一样，只是换了人。

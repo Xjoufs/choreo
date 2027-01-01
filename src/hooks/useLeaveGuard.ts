@@ -1,9 +1,9 @@
 import { usePreventRemove } from "expo-router";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { useChoreography } from "../state/useChoreography";
 import { hasProjectContent, hasUnsavedProjectChanges, isSameDraftRevision } from "../state/projectDraft";
-import { discardProjectDraft } from "../state/projectSaveService";
+import { beginSaveDecision, discardProjectDraft, isAwaitingSaveDecision, isSavingProjectCopy } from "../state/projectSaveService";
 import { tx } from "../i18n/tx";
 import { confirmAsync } from "../utils/confirm";
 
@@ -42,6 +42,15 @@ export function useLeaveGuard({ save, busyMessage = null, busyKind = "abandon" }
   const { state, dispatch } = useChoreography();
   const allowed = useRef(false);
   const leaving = useRef(false);
+  const mounted = useRef(true);
+  const decisions = useRef(new Set<() => void>());
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      for (const release of decisions.current) release();
+    };
+  }, []);
   const unsaved = hasUnsavedProjectChanges(state) && hasProjectContent(state);
   const prevent = !allowed.current && (unsaved || Boolean(busyMessage));
   const latest = useRef({ save, busyMessage, busyKind, state, dispatch });
@@ -60,36 +69,44 @@ export function useLeaveGuard({ save, busyMessage = null, busyKind = "abandon" }
       repeat();
       return;
     }
-    // 上一次返回还在存盘或等回答：再划一次、再点一次都不另起一遍（否则多存一次、多问一次）。
-    if (leaving.current) return;
+    // 另存时 save 会拒绝重写原稿。和页面返回按钮一样留在当前作品，不能把拒绝重写当成保存失败。
+    // 等待确认或写盘期间也可能开始另存，之前的离开请求随之作废。
+    const superseded = () => !mounted.current || allowed.current || isSavingProjectCopy(latest.current.state);
+    if (leaving.current || superseded() || isAwaitingSaveDecision(latest.current.state)) return;
     leaving.current = true;
     const initial = latest.current.state;
     const flushThenLeave = async () => {
       const current = latest.current.state;
       // 等「放弃识别」期间可能换了作品或视频。只保存发起返回时的那一份。
-      if (allowed.current || current.projectId !== initial.projectId || current.sourceRevision !== initial.sourceRevision) return;
+      if (superseded() || isAwaitingSaveDecision(current) ||
+          current.projectId !== initial.projectId || current.sourceRevision !== initial.sourceRevision) return;
       const dirty = hasUnsavedProjectChanges(current) && hasProjectContent(current);
       const saved = !dirty || await latest.current.save({ silent: true });
       // 写盘和选择「仍然离开」都是异步的。旧版的保存结果、丢弃决定都不能套到新版草稿上。
       // 示例作品存成功后会换成副本的项目号，仍可照常返回。
       const afterSave = latest.current.state;
       const savedCopyId = saved && current.isDemo ? afterSave.savedAsCopyEvent?.projectId : undefined;
-      if (allowed.current || !isSameDraftRevision(current, afterSave, savedCopyId)) return;
+      if (superseded() || !isSameDraftRevision(current, afterSave, savedCopyId)) return;
       if (saved) {
         leave();
         return;
       }
-      // 两个确认框前后接着弹时走 confirmAsync：前一个关完才弹下一个，iOS 上不会被吞（审查 C-05）。
-      if (await confirmAsync({
-        title: tx("未能保存"),
-        message: tx("最近的修改没能存到本机，现在离开会丢失这些修改。"),
-        cancelText: tx("留下"),
-        confirmText: tx("仍然离开"),
-        destructive: true,
-      })) {
-        if (allowed.current || !isSameDraftRevision(current, latest.current.state)) return;
+      const release = beginSaveDecision(current, decisions.current);
+      if (!release) return;
+      try {
+        // 前一个框关完才弹下一个，iOS 上不会被吞（审查 C-05）。
+        const discard = await confirmAsync({
+          title: tx("未能保存"),
+          message: tx("最近的修改没能存到本机，现在离开会丢失这些修改。"),
+          cancelText: tx("留下"),
+          confirmText: tx("仍然离开"),
+          destructive: true,
+        });
+        if (!discard || superseded() || !isSameDraftRevision(current, latest.current.state)) return;
         dropUnsavedDraft();
         leave();
+      } finally {
+        release();
       }
     };
     const { busyMessage: busy, busyKind: kind } = latest.current;

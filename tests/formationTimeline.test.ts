@@ -3,10 +3,104 @@ import test from "node:test";
 
 import {
   MAX_MOVE_SECONDS, MIN_HOLD_SECONDS, MOVE_EPSILON, assignLabelLanes, buildFormationTimeline, easeInOut, linkedDisplayTime,
-  moveStartTime, overviewColumns, phaseTotals, snapTimeToBlock, spreadDancers, stageAtTime, stageTweenMs, timelineDuration,
+  moveStartTime, overviewColumns, phaseTotals, snapTimeToBlock, spreadDancers, stageAtTime, stageBadges, stageTweenMs, timelineDuration,
   timelineSegments, trackPointerX,
 } from "../src/cv/formationTimeline";
+import { dancerAtPoint } from "../src/cv/viewOptions";
 import type { Formation } from "../src/types/formation";
+
+test("横排编号在密集队形中保持横序、前后和点击目标，换输入顺序或镜像也一样", () => {
+  const order = [5, 2, 8, 9, 1, 6, 4, 3, 7, 10, 0];
+  for (const count of [3, 5, 8, 10, 11]) for (const side of [180, 240, 320, 408]) for (const spread of [true, false]) {
+    const px = side * .89 / 100;
+    const radius = spread ? Math.min(side * .04, Math.max(9, side * .03)) : side * .04;
+    const input = order.filter(i => i < count).map(i => ({
+      id: i + 1, x: 20 + i * (side < 200 ? 5.6 : 5), y: count === 10 ? 50 : 43 + Math.cos(i),
+    }));
+    const before = structuredClone(input);
+    const layout = (points: typeof input) => {
+      const badges = stageBadges(points, px, radius, spread);
+      return points.map((p, i) => ({ ...p, radius, ...badges?.[i] }));
+    };
+    const badges = layout(input);
+    const mirrored = layout(input.map(p => ({ ...p, x: 100 - p.x })));
+    const reverse = layout([...input].reverse()).reverse();
+    assert.deepEqual(input, before);
+    for (const [i, badge] of badges.entries()) {
+      const anchor = input[i];
+      assert.equal(badge.y, anchor.y);
+      assert.ok(badge.radius >= 6 && badge.radius <= radius);
+      assert.ok(Math.abs(badge.x - anchor.x) * px < badge.radius);
+      assert.ok(Math.abs(badge.x + mirrored[i].x - 100) < 1e-7);
+      assert.deepEqual(badge, reverse[i]);
+      for (const p of [badge, anchor]) {
+        assert.equal(dancerAtPoint(badges, p.x, p.y, px * 100, badge.radius / px), badge.id);
+      }
+      for (const other of badges) if (other.id > badge.id) {
+        assert.ok((other.x - badge.x) * px >= 1.5 * badge.radius - 1e-6);
+      }
+    }
+  }
+});
+
+test("三人交错时散开编号不翻转左右和前后，镜像、顺序和点击都跟随原实测点", () => {
+  for (const group of [[[44,44],[43,52],[48,40]],[[43,48],[47,50],[40,47]],[[41,42],[40,41],[48,45]]]) {
+    const points=group.map(([x,y],i)=>({id:i+1,x,y}));
+    const original=structuredClone(points);
+    const px=2, radius=10;
+    const layout=(a: typeof points)=>{
+      const b=stageBadges(a,px,radius,true)!;
+      return b.map((p,i)=>({...p,id:a[i].id}));
+    };
+    const badges=layout(points);
+    const mirror=layout(points.map(d=>({...d,x:100-d.x})));
+    const reverse=layout(points.slice().reverse()).reverse();
+    for (const [i,p] of badges.entries()) {
+      const a=points[i];
+      for (const [j,q] of badges.entries()) if (i!==j) {
+        assert.ok((p.x-q.x)*(a.x-points[j].x)>0,"不能把左侧的人推到右边");
+        assert.ok((p.y-q.y)*(a.y-points[j].y)>0,"不能把后排的人推到前面");
+        assert.ok(Math.hypot(p.x-q.x,p.y-q.y)*px>=1.8*p.radius);
+      }
+      assert.equal(p.radius,radius);
+      assert.ok(Math.hypot(a.x-p.x,a.y-p.y)*px<p.radius);
+      assert.ok(Math.hypot(reverse[i].x-p.x,reverse[i].y-p.y)<1e-7);
+      assert.ok(Math.hypot(mirror[i].x+p.x-100,mirror[i].y-p.y)<1e-7);
+      for (const v of [a,p]) assert.equal(dancerAtPoint(badges,v.x,v.y,100*px,radius/px),p.id);
+    }
+    assert.deepEqual(points,original);
+    assert.equal(stageBadges(points,px,radius,false),null);
+  }
+});
+
+test("极窄横排编号仍能看清双位数，整排挤不下时不把大屏编号突然缩成小点", () => {
+  const d = Array.from({ length: 11 }, (_, i) => ({ x: 25 + 5 * i, y: 50 }));
+  const px = 180 * .89 / 100;
+  const p = stageBadges(d, px, 7.2, false);
+  assert.ok(p);
+  for (const [i, q] of p.entries()) {
+    assert.ok(q.radius >= 5.5);
+    assert.ok(Math.abs(q.x - d[i].x) * px < q.radius);
+    if (i) assert.ok((q.x - p[i - 1].x) * px >= 1.5 * q.radius);
+  }
+  const crossing = [15, 18, 50, 70, 72].map(x => ({ x, y: 50 }));
+  assert.equal(stageBadges(crossing, 4, 18, false), null);
+});
+
+test("横排编号不挪动宽松和多排的路线，不把多人同点硬排开，边界不越界", () => {
+  for (const points of [
+    [{ x: 5, y: 15 }, { x: 40, y: 15 }, { x: 90, y: 15 }],
+    [{ x: 50, y: 20 }, { x: 53, y: 20 }, { x: 56, y: 80 }],
+    Array.from({ length: 4 }, () => ({ x: 50, y: 50 })),
+  ]) assert.equal(stageBadges(points, 2, 9, false), null);
+  for (const x of [[0, 5, 10, 70], [30, 90, 95, 100]]) {
+    const points = x.map(v => ({ x: v, y: 50 }));
+    const badges = stageBadges(points, 2, 9, true)!;
+    assert.ok(badges.every(p => p.x >= 0 && p.x <= 100));
+    const alone = x[0] === 0 ? 3 : 0;
+    assert.ok(Math.abs(badges[alone].x - x[alone]) < 1e-7);
+  }
+});
 
 const formation = (id: string, time: number, positions: Array<[number, number]>, extra: Partial<Formation> = {}): Formation => ({
   formationId: id, name: `队形 ${id}`, videoTime: time, isAIGenerated: true, isManuallyEdited: false,

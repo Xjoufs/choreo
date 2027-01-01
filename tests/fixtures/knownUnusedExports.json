@@ -113,7 +113,6 @@
     "ROW_RESIDUAL_MAX_LIMIT",
     "ROW_RESIDUAL_RMS_LIMIT",
     "RegularizeOptions",
-    "RegularizedFormation",
     "RowCandidate",
     "RowSplitResult",
     "SAME_ROW_DEPTH_GAP_SHARE"
@@ -151,30 +150,24 @@
     "MAX_UNITS_PER_BODY"
   ],
   "src/cv/holdSegmentation.ts": [
-    "ADJACENT_FORMATION_DISTANCE",
     "BOX_HEIGHT_MAX_ASPECT",
     "BOX_HEIGHT_MAX_REF_RATIO",
     "BOX_HEIGHT_QUANTILE",
     "BOX_HEIGHT_STABLE_STEP",
-    "CALM_WINDOW_SECONDS",
     "COLUMN_EMERGE_MAX_IOU",
     "COLUMN_LEADER_VISIBLE_SHARE",
     "CROUCH_RAW_SPEED_LIMIT",
     "ColumnFeetDetail",
     "ColumnFeetEntry",
     "ColumnOrder",
-    "DEPTH_MARGIN",
     "FRESH_HELD_MIN_PEOPLE",
     "FrameLayoutDistance",
     "LARGE_GROUP_MIN_PEOPLE",
     "LARGE_GROUP_OUTLIER_DISTANCE",
     "LOOSE_DEPTH_SPREAD",
     "LOOSE_MEAN_SHIFT_LIMIT",
-    "NET_SPEED_LIMIT",
     "ONE_DANCER_DISTANCE",
-    "ORDER_MARGIN",
     "RAW_SPEED_LIMIT",
-    "SAME_FORMATION_DISTANCE",
     "STACK_EDGE_GAP_HEIGHTS",
     "STACK_MAX_CLUSTER_SWEEP",
     "STACK_MAX_DANCER_SWEEP",
@@ -203,7 +196,6 @@
     "SparseHistograms",
     "cosine",
     "countSamples",
-    "pairSimilarity",
     "rawScore",
     "rawScoreEmbedding"
   ],
@@ -240,7 +232,6 @@
     "AnchorBoxes",
     "AppearanceMode",
     "AppearanceModeOption",
-    "COLOUR_CORRECTION_DEFAULTS",
     "CUT_DEFAULTS",
     "ColourCorrectionParams",
     "DEFAULT_FUSED_ALPHA",
@@ -281,7 +272,6 @@
   ],
   "src/cv/identityAnalysis.ts": [
     "AnchoredRunInput",
-    "AssembleFormationRunOptions",
     "AssembledFormationStages",
     "IDENTITY_METHOD",
     "SHAKY_WEIGHT",
@@ -291,15 +281,8 @@
   "src/cv/identityFrames.ts": [
     "ELIMINATION_CONTRADICTION_BASE_HEIGHTS",
     "ELIMINATION_CONTRADICTION_SPEED_HEIGHTS",
-    "ELIMINATION_TRACK_HEIGHT_RANGE",
-    "ELIMINATION_TRACK_LINK_IOU",
-    "ELIMINATION_TRACK_MAX_GAP_SECONDS",
-    "ELIMINATION_TRACK_MAX_IOU",
-    "ELIMINATION_TRACK_MAX_SPEED_HEIGHTS",
-    "ELIMINATION_TRACK_MIN_SCORE",
     "ELIMINATION_TRACK_MIN_SPAN_SECONDS",
-    "OCCLUDED_DEPTH_MARGIN",
-    "OCCLUDED_OVERLAP"
+    "OCCLUDED_DEPTH_MARGIN"
   ],
   "src/cv/mirrorView.ts": [
     "MirrorPreferences",
@@ -322,12 +305,10 @@
     "ImageObservation",
     "JUMP_SPEED_BODY_PER_SECOND",
     "MAX_FOREGROUND_OVERLAP",
-    "MAX_SPEED_BODY_PER_SECOND",
     "MIN_PERSON_CONFIDENCE",
     "MIN_SEEN_SHARE",
     "MIN_TRUSTED_SHARE",
     "MOVE_JOIN_SECONDS",
-    "MOVE_MIN_NET_BODY",
     "MOVE_SPEED_BODY",
     "SMOOTH_HOLE_SECONDS",
     "SPIKE_MAX_FRAMES",
@@ -335,17 +316,13 @@
     "TrajectoryPointKind",
     "TransitionTransforms",
     "clockLine",
-    "dancerTrajectory",
     "displacementMove"
   ],
   "src/cv/runCorrections.ts": [
     "CROWDING_END_MIN_GAP_SECONDS",
     "ConfirmationPoint",
     "IDENTITY_DOUBT_SHARE",
-    "MomentSave",
-    "cleanMergeEvents",
-    "evenlyKept",
-    "withRenumberedReason"
+    "MomentSave"
   ],
   "src/cv/stableDancerSlots.ts": [
     "StableDancerOutputFrame",
@@ -381,8 +358,7 @@
   ],
   "src/hooks/useProjectFileActions.ts": [
     "ProjectChangeDecision",
-    "UseProjectFileActionsOptions",
-    "shareFileName"
+    "UseProjectFileActionsOptions"
   ],
   "src/hooks/useProjectViewFlag.ts": [
     "ProjectViewFlag"
@@ -419,8 +395,7 @@
   "src/services/projectStorage.ts": [
     "ProjectSerializationOptions",
     "SavedProjectEntry",
-    "StorageMigrationStatus",
-    "getAllReferencedVideoMediaPaths"
+    "StorageMigrationStatus"
   ],
   "src/services/projectVideoReference.ts": [
     "ProjectVideoExtension"
@@ -484,9 +459,6 @@
   "src/utils/geometry.ts": [
     "Point2D"
   ],
-  "src/utils/playbackSpeed.ts": [
-    "PLAYBACK_SPEED_CYCLE"
-  ],
   "src/utils/screenLayout.ts": [
     "PHONE_EDITOR_CHROME",
     "PHONE_VIDEO_MIN_HEIGHT",
@@ -497,7 +469,6 @@
     "SIDE_BY_SIDE_MIN_WIDTH"
   ],
   "src/utils/stageCoords.ts": [
-    "defaultVideoToStage",
     "screenToStage"
   ],
   "src/utils/videoPickAlerts.ts": [

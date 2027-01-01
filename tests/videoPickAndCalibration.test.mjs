@@ -41,6 +41,80 @@ test('canceling video selection is silent and preserves the current project', as
   assert.equal(h.state, before);
 });
 
+function durationChoice(original, selected) {
+  let canceled = 0;
+  const videoInfo = { uri: 'file:///private-name.mp4', mediaPath: 'project-media/private-name.mp4', duration: selected, format: 'mp4' };
+  const h = harness(undefined, {
+    pickVideo: async () => ({ status: 'success', videoInfo }),
+    editor: { currentTime: 7, isPlaying: true }, analysis: { cancel: () => { canceled++; } },
+    projectActions: { cancelPendingProjectChange() {} },
+  });
+  if (original != null) h.state.videoMetadata = { duration: original, requiresRelink: true, format: 'mp4' };
+  const screen = h.load('src/screens/GuidedProjectEditor.tsx').default;
+  const render = () => h.render(screen);
+  const pick = async () => {
+    find(render(), node => node.type === 'VideoStep').props.onRelinkVideo();
+    await tick();
+  };
+  return { h, videoInfo, render, pick, canceled: () => canceled };
+}
+
+test('relink duration warning waits for a choice without changing the draft or losing the pending media', async () => {
+  const { h, videoInfo, render, pick, canceled } = durationChoice(65.8, 30);
+  const { getActiveDraftMediaPaths } = h.load('src/services/activeDraftMedia.ts');
+  const before = h.state;
+  await pick();
+  assert.equal(h.alerts.length, 1);
+  const [title, message, buttons] = h.alerts[0];
+  assert.equal(title, '视频时长不一致');
+  assert.match(message, /1:06.*0:30/);
+  assert.doesNotMatch(message, /private-name|file:|\.mp4/);
+  assert.deepEqual(buttons.map(b => b.text), ['取消', '继续关联']);
+  assert.ok(getActiveDraftMediaPaths().has(videoInfo.mediaPath));
+  assert.equal(h.state, before);
+  buttons[0].onPress();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  render();
+  assert.equal(h.state, before);
+  assert.deepEqual([h.editor.currentTime, h.editor.isPlaying, canceled()], [7, true, 0]);
+  assert.equal(getActiveDraftMediaPaths().has(videoInfo.mediaPath), false);
+  await pick();
+  h.alerts[1][2][1].onPress();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(getActiveDraftMediaPaths().has(videoInfo.mediaPath), false);
+  assert.equal(h.state.videoInfo, videoInfo);
+  assert.deepEqual(h.actions.map(a => a.type), ['RELINK_VIDEO']);
+  assert.equal(canceled(), 0, 'the reducer must accept the change first');
+  render();
+  assert.deepEqual([h.editor.currentTime, h.editor.isPlaying, canceled()], [0, false, 1]);
+});
+
+test('relink duration comparison respects picker rounding, unknown lengths, and first selection', async () => {
+  for (const [original, selected] of [[47.84, 48], [48.49, 48], [48, 48], [0, 48], [45, 0], [null, 48]]) {
+    const { h, videoInfo, pick } = durationChoice(original, selected);
+    await pick();
+    assert.deepEqual(h.alerts, [], String(original));
+    assert.equal(h.state.videoInfo, videoInfo);
+  }
+});
+
+test('relink duration confirmation cannot outlive a change of page or source', async () => {
+  for (const leave of ['blur', 'replace']) {
+    const { h, pick, render, canceled } = durationChoice(30, 31);
+    await pick();
+    assert.equal(h.alerts.length, 1);
+    if (leave === 'blur') { h.blur(); h.focus(); }
+    else { h.dispatch({ type: 'REPLACE_VIDEO', payload: { uri: 'file:///new.mp4', duration: 20 } }); render(); }
+    const current = h.state;
+    h.alerts[0][2][1].onPress();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    render();
+    assert.equal(h.state, current);
+    assert.equal(h.actions.some(a => a.type === 'RELINK_VIDEO'), false);
+    assert.equal(canceled(), 0);
+  }
+});
+
 test('a late video pick cannot relink a different project', async () => {
   let resolve;
   const h = harness(undefined, { pickVideo: () => new Promise(done => { resolve = done; }) });
@@ -51,6 +125,75 @@ test('a late video pick cannot relink a different project', async () => {
   resolve({ status: 'success', videoInfo: { uri: 'file:///old.mp4', duration: 5 } });
   await tick();
   assert.equal(h.state.videoInfo.uri, 'file:///new.mp4');
+});
+
+// 新作品已经排进 reducer，但页面还没重渲染，旧回调仍读到发起选片时的那一份。
+for (const change of ['open another project', 'replace the video']) {
+  test(`relink cannot overwrite a queued change before the next render: ${change}`, async () => {
+    let finish;
+    let canceled = 0;
+    const h = harness(undefined, {
+      pickVideo: () => new Promise(resolve => { finish = resolve; }),
+      analysis: { cancel: () => { canceled++; } },
+      projectActions: { cancelPendingProjectChange() {} },
+    });
+    const screen = h.load('src/screens/GuidedProjectEditor.tsx').default;
+    find(h.render(screen), node => node.type === 'VideoStep').props.onRelinkVideo();
+    const videoInfo = { uri: 'file:///new.mp4', duration: 10 };
+    if (change === 'open another project') {
+      const { createEditableProject } = h.load('src/services/projectRestore.ts');
+      h.dispatch({ type: 'RESTORE_PROJECT_DATA', payload: {
+        ...createEditableProject('manual').choreography, videoInfo, videoStatus: 'loaded',
+      } });
+    } else {
+      h.dispatch({ type: 'REPLACE_VIDEO', payload: videoInfo });
+    }
+    h.dispatch({ type: 'BEGIN_AUTO_FORMATION_ANALYSIS', payload: { requestId: 'new', sourceRevision: h.state.sourceRevision } });
+    Object.assign(h.editor, { currentTime: 7, isPlaying: change === 'replace the video' });
+    const playback = { ...h.editor };
+    const current = h.state;
+    finish({ status: 'success', videoInfo: { uri: 'file:///old.mp4', duration: 5 } });
+    await tick();
+    assert.equal(h.state.videoInfo.uri, videoInfo.uri);
+    assert.equal(h.state.activeAnalysisRequestId, 'new');
+    assert.equal(h.state, current, 'no change for autosave');
+    h.render(screen);
+    assert.deepEqual({ editor: h.editor, canceled }, { editor: playback, canceled: 0 });
+  });
+}
+
+test('relink returning just before blur cannot reset the playback and analysis of the next screen', async () => {
+  let canceled = 0;
+  const h = harness(undefined, {
+    pickVideo: async () => ({ status: 'success', videoInfo: { uri: 'file:///picked.mp4', duration: 10 } }),
+    editor: { currentTime: 6, isPlaying: true }, analysis: { cancel: () => { canceled++; } },
+    projectActions: { cancelPendingProjectChange() {} },
+  });
+  const screen = h.load('src/screens/GuidedProjectEditor.tsx').default;
+  find(h.render(screen), node => node.type === 'VideoStep').props.onRelinkVideo();
+  await tick();
+  assert.equal(h.state.videoInfo.uri, 'file:///picked.mp4');
+  h.blur();
+  h.render(screen);
+  h.focus();
+  h.render(screen);
+  assert.deepEqual([h.editor.currentTime, h.editor.isPlaying, canceled], [6, true, 0]);
+});
+
+test('relink checks the project even at the same source revision and accepts a fresh pick after ordinary edits', () => {
+  const h = harness();
+  const { projectId, sourceRevision } = h.state;
+  const payload = { uri: 'file:///original.mp4', duration: 35 };
+  const before = h.state;
+  h.dispatch({ type: 'RELINK_VIDEO', payload, origin: { projectId: 'other', sourceRevision } });
+  assert.equal(h.state, before);
+  h.dispatch({ type: 'RENAME_PROJECT', payload: '排练' });
+  h.dispatch({ type: 'RELINK_VIDEO', payload, origin: { projectId, sourceRevision } });
+  assert.equal(h.state.videoInfo.uri, payload.uri);
+  assert.equal(h.state.sourceRevision, sourceRevision + 1);
+  assert.equal(h.state.choreography.title, '排练');
+  h.dispatch({ type: 'RELINK_VIDEO', payload: { uri: 'file:///legacy.mp4', duration: 8 } });
+  assert.equal(h.state.videoInfo.uri, 'file:///legacy.mp4', 'a direct relink without an origin remains compatible');
 });
 
 // 走查 H-4：编排谱一打开白线就在第一个待确认的队形上（0:08），「一起播放」不从头放。

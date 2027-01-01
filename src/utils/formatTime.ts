@@ -17,6 +17,8 @@ export function formatTenths(seconds: number): string {
 }
 
 export function formatTimeRange(startTime: number, endTime: number): string {
+  // 走位中的造型只有一个实测时刻。保留小数，和跳转落点一致。
+  if (startTime === endTime && Number.isFinite(startTime)) return clockLabel(startTime);
   const start = formatTime(startTime);
   const end = formatTime(endTime);
   // 落在同一秒里的一段按整秒写是「0:14–0:14」，看着像没有长度：这时写到小数。

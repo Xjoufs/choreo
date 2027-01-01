@@ -39,5 +39,6 @@ export function addedFormationText(added: { formation: Formation; copiedFrom?: F
   const at = clockLabel(added.formation.videoTime);
   const also = timeEffectText(effect, nameOf);
   return (added.after ? tx("已加在“{0}”后面（{1}）", nameOf(added.after.name, effect.own.index - 1), at) : tx("已在 {0} 添加队形", at)) +
-    (also && added.after && added.copiedFrom === added.after ? "" : tx("，站位复制自“{0}”", sourceName)) + also;
+    (added.formation.isAIGenerated ? tx("，用了此刻识别到的站位，请核对") :
+      also && added.after && added.copiedFrom === added.after ? "" : tx("，站位复制自“{0}”", sourceName)) + also;
 }

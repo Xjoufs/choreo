@@ -18,6 +18,40 @@ const run = { model: "legacy", sampleFps: 10, expectedPeople: 2, frames: [frame]
   targetPoints: dancers.map(({ x }) => ({ x: x / 100, y: 0.7 })), segments: [segment], formations };
 const file = { version: "1", project: { title: "旧作品" }, formations };
 
+test("保留可核实的编号来源，损坏对调记录、失效区间和越界编号不能授权还原", () => {
+  const edit = {time:0,a:1,b:2,endTime:1}, known = {labels:0,clicks:1};
+  const load = (numberingBasis:unknown,corrections:unknown=[edit],scopedSwaps?:unknown) => {
+    const analysis = {...run,identity:{...identity,corrections,scopedSwaps,numberingBasis}};
+    const opened = importProjectJSON(JSON.stringify({...file,autoAnalysis:analysis}));
+    assert.ok(opened?.autoAnalysis?.identity);
+    return opened.autoAnalysis.identity.numberingBasis;
+  };
+  assert.deepEqual(load({...known,unknown:12}),known);
+  assert.deepEqual(load({labels:0,clicks:0},[],[edit]),{labels:0,clicks:0});
+  for (const bad of [null,{},true,"x",{labels:0,clicks:2},{labels:1,clicks:0},
+    {labels:-1,clicks:0},{labels:0,clicks:.5}]) assert.equal(load(bad),undefined);
+  for (const bad of [[null,edit],[{...edit,endTime:0}],[{...edit,b:3}]]) {
+    assert.equal(load(known,bad),undefined);
+    assert.equal(load(known,[edit],bad),undefined);
+  }
+});
+
+test("走位线索只保留抽样时间、原框号和合法编号，三处读档都丢弃损坏或重复证据", () => {
+  const one = {time:0,det:1,dancer:3};
+  for (const routeEvidence of [[{...one,extraField:"unrelated"}], [null], {length:1}, [one,one],
+    [{...one,time:.01}], [{...one,det:3}], [{...one,dancer:4}], [{...one,dancer:1.1}]]) {
+    const analysis = {...run,expectedPeople:3,identity:{...identity,corrections:[],routeEvidence,reviewedExclusions:routeEvidence}};
+    const opened = importProjectJSON(JSON.stringify({...file, autoAnalysis:analysis,analysisPreview:analysis,
+      replacedWork:{formations,autoAnalysis:analysis}}));
+    assert.ok(opened?.autoAnalysis && opened.analysisPreview && opened.replacedWork?.autoAnalysis);
+    for(const r of [opened.autoAnalysis,opened.analysisPreview,opened.replacedWork.autoAnalysis]) {
+      const valid=Array.isArray(routeEvidence) && routeEvidence[0] && "extraField" in routeEvidence[0];
+      assert.deepEqual(r.identity?.routeEvidence,valid?[one]:undefined);
+      assert.deepEqual(r.identity?.reviewedExclusions,valid?[one]:undefined);
+    }
+  }
+});
+
 function read(changes: Record<string, unknown>) {
   const opened = importProjectJSON(JSON.stringify({ ...file, autoAnalysis: { ...run, ...changes } }));
   assert.ok(opened?.autoAnalysis);

@@ -109,7 +109,7 @@ export interface VetoCheck {
   label: number;
   /** 外观最像的别的号（没法比时为 0） */
   other: number;
-  /** z(传来的号) / z(other) / 余量 m = zOther − z；没法比时为 NaN */
+  /** z(传来的号) / z(other) / 领先余量；传播复核与原号比，排除法改号与其余最高分比。 */
   z: number;
   zOther: number;
   m: number;
@@ -169,11 +169,11 @@ export function majorityLabel(refs: Int32Array, final: ComboResult): number | nu
 }
 
 /**
- * 哪些原子段的号要被否决 / 存疑。只看「号是点名传过来的（hard / propagation）、自己没被点名点中」的原子段：
+ * 哪些原子段的号要被否决 / 存疑。只检查自身没被点中的段。默认检查点名传播，排除法由调用方单独请求。
  * 1. 纯净库 = 每个号被点名点中的原子段（被点成两个号的不算）的样本；被验的段都没被点中，库里天然没有它自己；
  * 2. 这个片段两头的点名都把这条链点成这个号（两侧证实）→ confirmed，不验；
  * 3. 样本不足 minSamples、没有自己的库、没有别人的库 → untested；
- * 4. 余量 m = max z(别的号) − z(传来的号)；够长（框数 ≥ round(vetoMinSeconds × hz) 且样本 ≥ vetoMinSamples）才下结论：
+ * 4. 传播复核取其他最高分减当前号，排除法还须胜过其他所有备选。框数 ≥ round(vetoMinSeconds × hz) 且样本 ≥ vetoMinSamples 才下结论：
  *    m ≥ vetoBeta → veto；vetoWeak ≤ m < vetoBeta → doubt；其余 ok。不够长 → untested。
  */
 export function vetoChecks(
@@ -181,6 +181,7 @@ export function vetoChecks(
   atoms: AtomSet,
   pass: { final: ComboResult; numbers: number[] },
   fp: VetoParams,
+  review: "propagated" | "rule2" = "propagated",
 ): VetoCheck[] {
   const ctx = video as AppearanceContext;
   const { final, numbers } = pass;
@@ -206,7 +207,8 @@ export function vetoChecks(
     if (pid < 0) return;
     const d = final.labels.get(pid);
     const source = final.source.get(pid);
-    if (d === undefined || (source !== "hard" && source !== "propagation")) return;
+    const eligible = review === "rule2" ? source === "rule2" : source === "hard" || source === "propagation";
+    if (d === undefined || !eligible) return;
     const check: VetoCheck = {
       atom: i,
       start: timeOf(refs[0]),
@@ -235,21 +237,22 @@ export function vetoChecks(
     if (samples.length < P.minSamples || !own) return;
     const zSelf = zScore(ctx, samples, own);
     if (zSelf === null) return;
-    let zOther = -Infinity;
+    let zOther = -Infinity, runnerUp = zSelf;
     let other = 0;
     numbers.forEach((e, j) => {
       if (j === k || !gallery[j]) return;
       const z = zScore(ctx, samples, gallery[j]);
       if (z !== null && z > zOther) {
+        runnerUp = Math.max(runnerUp, zOther);
         zOther = z;
         other = e;
-      }
+      } else if (z !== null) runnerUp = Math.max(runnerUp, z);
     });
     if (!other) return;
     check.other = other;
     check.z = zSelf;
     check.zOther = zOther;
-    check.m = zOther - zSelf;
+    check.m = zOther - (review === "rule2" ? runnerUp : zSelf);
     if (refs.length < minFrames || samples.length < fp.vetoMinSamples) return;
     check.verdict = check.m >= fp.vetoBeta ? "veto" : check.m >= fp.vetoWeak ? "doubt" : "ok";
   });

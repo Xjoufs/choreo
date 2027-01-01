@@ -68,8 +68,8 @@ function openProject({ native, state, analysis, editor } = {}) {
   return { h, look, until, videoPage, questions, answer };
 }
 
-/** 从点按钮到出结果，把一次识别走完：填好的人数直接用，三次点名照着 4 条道点。问「丢掉还没换上的识别结果？」就答要。 */
-async function recogniseOnce(page, done) {
+/** 填好的人数直接用。问「丢掉还没换上的识别结果？」就答要。 */
+async function startNaming(page) {
   const asked = page.questions().length;
   page.videoPage().props.onStartAnalysis();
   await settle();
@@ -77,13 +77,19 @@ async function recogniseOnce(page, done) {
   await page.until((now) => labelled(now.tree, "开始点名"), "the dancer-count sheet");
   // 卡片露出来的那一次渲染里数字还没填进去：按钮要取下一次渲染的。
   labelled(page.look().tree, "开始点名").props.onPress();
-  for (const index of [0, 1, 2]) {
-    const video = await page.until((now) => now.video?.props.anchorNaming?.anchorIndex === index && now.video, `naming ${index + 1}`);
-    if (!video.props.anchorNaming.autoNumbered) {
-      for (const x of LANES) page.look().video.props.onPlaceNaming({ x: x / 1920, y: 500 / 1080 });
-    }
-    page.look().video.props.onConfirmNamings();
+}
+
+async function nameOnce(page, index) {
+  const video = await page.until((now) => now.video?.props.anchorNaming?.anchorIndex === index && now.video, `naming ${index + 1}`);
+  if (!video.props.anchorNaming.autoNumbered) {
+    for (const x of LANES) page.look().video.props.onPlaceNaming({ x: x / 1920, y: 500 / 1080 });
   }
+  page.look().video.props.onConfirmNamings();
+}
+
+async function recogniseOnce(page, done) {
+  await startNaming(page);
+  for (const index of [0, 1, 2]) await nameOnce(page, index);
   await page.until(() => done(page.h.state), "the result");
   return page.h.state;
 }
@@ -146,7 +152,7 @@ test("重新识别不动项目里已有的东西：确认过的队形、手改�
   await page.answer(replace, "保留现在的");
   assert.deepEqual(kept(h.state), mine);
   assert.equal(h.state.analysisPreview, fresh);
-  // 比较两份时又改过名字，采用时取最新的。站位和颜色仍由新结果决定。
+  // 比较两份时又改过姓名和颜色，采用时取最新的，站位仍由新结果决定。
   h.dispatch({ type: "RENAME_DANCER", payload: { dancerId: 1, name: "阿林" } });
   h.dispatch({ type: "SET_DANCER_COLOR", payload: { dancerId: 1, color: "#8FD3FF" } });
   h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "preview" });
@@ -157,14 +163,14 @@ test("重新识别不动项目里已有的东西：确认过的队形、手改�
   const applied = h.state.autoAnalysis;
   assert.equal(applied.formations[0].dancers.find((d) => d.id === 1).name, "阿林");
   assert.deepEqual(h.state.choreography.formations, applied.formations);
-  const named = (people) => people.map((d) => d.id === 1 ? { ...d, name: "阿林" } : d);
+  const named = (people) => people.map((d) => d.id === 1 ? { ...d, name: "阿林", color: "#8FD3FF" } : d);
   for (const [index, item] of applied.formations.entries()) {
     assert.deepEqual(item.dancers, named(preview.formations[index].dancers));
     if (item.rawDancers) assert.deepEqual(item.rawDancers, named(preview.formations[index].rawDancers));
   }
   for (const [index, segment] of applied.segments.entries()) assert.deepEqual(segment.dancers, named(preview.segments[index].dancers));
   assert.deepEqual(fresh, preview);
-  assert.match(ask[1], /名字按编号保留.*去掉的人可能会重新出现/);
+  assert.match(ask[1], /对应.*姓名和颜色/);
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   assert.deepEqual(kept(h.state), original);
   assert.equal(h.state.analysisPreview, fresh);
@@ -277,6 +283,54 @@ test("上一次还没换上的新识别结果，下一次识别出结果时会�
   assert.deepEqual({ ...kept(after), undoSteps: 0 }, { ...mine, undoSteps: 0 }, "the project's own formations are still untouched");
 });
 
+test("重新识别中途取消后，改动或撤销上次的预览都能接着点名，直到本次结果写入才清掉", async () => {
+  const page = openProject({ native: fakeDetectionNative(), state: projectWith({ formations: 1 }) });
+  const { h } = page;
+  const waiting = (await recogniseOnce(page, (state) => state.analysisPreview !== null)).analysisPreview;
+  const id = waiting.formations[0].formationId;
+  const original = h.state.choreography.formations;
+  await startNaming(page);
+  const ticket = { requestId: h.state.activeAnalysisRequestId, sourceRevision: h.state.sourceRevision };
+  await nameOnce(page, 0);
+  await page.until((now) => now.video?.props.anchorNaming?.anchorIndex === 1, "second naming");
+  page.look().video.props.onPlaceNaming({ x: LANES[0] / 1920, y: 500 / 1080 });
+  page.look().video.props.onCancelTargets();
+  assert.match(h.alerts.at(-1)[1], /前面点完的 1 次会留着/);
+  await page.answer(h.alerts.at(-1), "放弃点名");
+  const review = await page.until((now) => now.review, "back to the previous preview");
+  const saved = h.state.unfinishedNaming;
+  assert.equal(saved.clicks.length, 1);
+  assert.equal(h.state.analysisPreview, waiting);
+
+  assert.equal(review.props.onSwapDancersInFormation(id, 1, 2), true);
+  assert.notEqual(h.state.analysisPreview, waiting);
+  assert.equal(h.state.unfinishedNaming, saved, "对调旧预览的两人，保留本次已点完的编号");
+  assert.equal(page.look().review.props.onUndoSwap(), true);
+  assert.equal(h.state.unfinishedNaming, saved);
+  page.look().review.props.onRejectFormation(id);
+  await page.answer(h.alerts.at(-1), "删掉这个队形");
+  page.look();
+  assert.equal(h.state.analysisPreview.formations.length, waiting.formations.length - 1);
+  assert.equal(h.state.unfinishedNaming, saved);
+  await page.answer(h.alerts.at(-1), "撤销");
+  assert.equal(h.state.analysisPreview, waiting);
+  assert.equal(h.state.unfinishedNaming, saved);
+
+  const video = page.videoPage();
+  assert.equal(video.props.savedNaming.rounds, 1);
+  video.props.onStartAnalysis();
+  await page.until((now) => now.video?.props.anchorNaming?.anchorIndex === 1, "resume at the second naming");
+  const resumed = h.state;
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: { ...waiting }, ticket });
+  assert.equal(h.state, resumed, "被取消的请求迟到也不动草稿");
+  await nameOnce(page, 1);
+  await nameOnce(page, 2);
+  await page.until(() => h.state.analysisPreview !== waiting && h.state.activeAnalysisRequestId === null, "new preview");
+  assert.deepEqual(h.state.analysisPreview.identity.clicks[0], saved.clicks[0]);
+  assert.equal(h.state.unfinishedNaming, null);
+  assert.equal(h.state.choreography.formations, original);
+});
+
 function manualFormation(id, time) {
   return { formationId: id, name: `Manual ${id}`, videoTime: time, dancers: [{ id: 1, name: "One", x: 20, y: 80 }],
     isAIGenerated: false, isManuallyEdited: true };
@@ -302,7 +356,150 @@ function projectWith({ formations = 0, recognised = false, waiting = null } = {}
     analysisPreview: waiting, reviewSource: waiting ? "preview" : "current" };
 }
 
-test("预览点编辑也说明名字沿用及重新出现的舞者，确认后才带入名字", async () => {
+/** 三个实测框，数组是按位置排列的编号。重跑后同一个人可以被点成不同的号。 */
+function recognisedRoster(order = [1, 2, 3], uri = VIDEO.uri) {
+  const run = waitingResult(["auto-form-1", "auto-form-2"]);
+  run.expectedPeople = order.length;
+  run.identity = { method: "anchored-offline-colour-v1", detectionSource: "native" };
+  run.nativeDiagnostics = { inputUri: uri, source: "native" };
+  run.frames = [0, 1, 2].map(timestamp => ({ timestamp, imageSize: { width: 800, height: 500 }, needsReview: false,
+    persons: order.map((targetDancerId, i) => ({
+      targetDancerId, trackingState: "tracked", confidence: 0.95, identityConfidence: 1, needsReview: false,
+      bbox: { x1: 30 + i * 200, y1: 10, x2: 120 + i * 200, y2: 400 },
+    })),
+  }));
+  for (const [index, card] of run.formations.entries()) {
+    card.dancers = order.map((id, i) => ({ id, name: String(id), x: 20 + i * 25, y: 50 + index }));
+    card.rawDancers = card.dancers.map(d => ({ ...d, x: d.x + 1 }));
+    run.segments[index].dancers = card.dancers;
+  }
+  return run;
+}
+
+function readyRoster() {
+  const h = harness(projectWith());
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: recognisedRoster() });
+  h.dispatch({ type: "RENAME_DANCER", payload: { dancerId: 1, name: "林" } });
+  h.dispatch({ type: "SET_DANCER_COLOR", payload: { dancerId: 1, color: "#336699" } });
+  const { refitWithVacancies } = h.load("src/cv/vacatedSpots.ts");
+  h.dispatch({ type: "REFIT_FORMATIONS", payload: refitWithVacancies(h.state.choreography.formations, "auto-form-1", "all", { kind: "remove", ids: [3] }) });
+  return h;
+}
+
+test("同片改号按可靠的身份对应带回姓名颜色和整舞删除，不改预览和旧稿，撤销重做一致", () => {
+  const h = readyRoster();
+  const before = kept(h.state);
+  const fresh = recognisedRoster([2, 3, 1]);
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: fresh });
+  const preview = structuredClone(fresh);
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: fresh, expectedPreview: fresh, replaceExisting: true });
+  const after = h.state;
+  assert.deepEqual(fresh, preview);
+  assert.deepEqual(after.replacedWork.formations, before.formations);
+  for (const [index, f] of after.choreography.formations.entries()) {
+    assert.deepEqual(f.dancers.map(d => [d.id, d.name, d.color, d.x]), [[2, "林", "#336699", 20], [3, "3", undefined, 45]]);
+    for (const people of [f.rawDancers, after.autoAnalysis.formations[index].dancers, after.autoAnalysis.segments[index].dancers]) {
+      assert.equal(people.find(d => d.id === 2).name, "林");
+      assert.equal(people.find(d => d.id === 2).color, "#336699");
+      assert.notEqual(people.find(d => d.id === 1)?.name, "林");
+    }
+    assert.ok(f.vacated?.before.some(d => d.id === 1));
+  }
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  assert.deepEqual(kept(h.state), before);
+  assert.equal(h.state.analysisPreview, fresh);
+  h.dispatch({ type: "REDO_FORMATION_EDIT" });
+  assert.deepEqual(kept(h.state), kept(after));
+});
+
+test("同片单帧、补号和前后矛盾不按编号自动带回姓名或删人", () => {
+  for (const mode of ["one", "guess", "conflict", "duplicate", "other-source"]) {
+    const h = readyRoster();
+    const fresh = recognisedRoster();
+    if (mode === "one") fresh.frames.splice(1);
+    if (mode === "guess") for (const frame of fresh.frames) for (const p of frame.persons) p.identityConfidence = 0.6;
+    if (mode === "conflict") {
+      fresh.frames[2].persons[0].targetDancerId = 3;
+      fresh.frames[2].persons[2].targetDancerId = 1;
+    }
+    if (mode === "duplicate") for (const frame of fresh.frames) frame.persons[2].bbox = frame.persons[0].bbox;
+    if (mode === "other-source") fresh.nativeDiagnostics.inputUri = "file:///different.mov";
+    h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: fresh });
+    h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: fresh, expectedPreview: fresh, replaceExisting: true });
+    assert.deepEqual(h.state.choreography.formations, fresh.formations, mode);
+  }
+});
+
+test("重新关联或纯手工转识别，只有明确按同号沿用才传姓名颜色和删人", async () => {
+  for (const manual of [false, true]) for (const explicit of [false, true]) {
+    const h = readyRoster();
+    const uri = "file:///new.mov";
+    h.dispatch({ type: "RELINK_VIDEO", payload: { ...VIDEO, uri } });
+    if (manual) h.dispatch({ type: "REPLACE_VIDEO", payload: { ...VIDEO, uri } });
+    const fresh = recognisedRoster([1, 2, 3], uri);
+    h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: fresh });
+    const page = openProject({ native: fakeDetectionNative(), state: h.state });
+    page.look().review.props.onApplyAnalysis();
+    const ask = page.h.alerts.at(-1);
+    assert.match(ask[1], /默认不沿用.*按同号沿用/);
+    assert.doesNotMatch(ask[1], /new\.mov|dance\.mov/);
+    await page.answer(ask, explicit ? "按同号沿用" : "换成新的");
+    const people = page.h.state.choreography.formations[0].dancers;
+    assert.equal(people[0].name, explicit ? "林" : "1");
+    assert.equal(people[0].color, explicit ? "#336699" : undefined);
+    assert.equal(people.some(d => d.id === 3), !explicit);
+  }
+});
+
+test("同片只从部分队形删人不扩大为整舞删除，不覆盖新预览独立的姓名颜色", () => {
+  const h = readyRoster();
+  const first = h.state.choreography.formations[0];
+  h.dispatch({ type: "REFIT_FORMATIONS", payload: { patches: [{
+    formationId: first.formationId, dancers: first.dancers.filter(d => d.id !== 2),
+  }] } });
+  const fresh = recognisedRoster();
+  fresh.formations[0].dancers[0].name = "预览甲";
+  fresh.formations[0].dancers[0].color = "#75BBAE";
+  fresh.formations[1].dancers[0].name = "预览乙";
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: fresh });
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: fresh, expectedPreview: fresh, replaceExisting: true });
+  const cards = h.state.choreography.formations;
+  assert.deepEqual(cards.map(f => f.dancers[0].name), ["预览甲", "预览乙"]);
+  assert.equal(cards[0].dancers[0].color, "#75BBAE");
+  for (const f of cards) assert.deepEqual(f.dancers.map(d => d.id), [1, 2]);
+});
+
+test("纯手工转识别必须明确指定同号，撤销带回原来的手工队形", async () => {
+  for (const explicit of [false, true]) {
+    const state = projectWith({ formations: 1, waiting: recognisedRoster() });
+    const page = openProject({ state });
+    page.look().review.props.onEditFormation("auto-form-1");
+    const ask = page.h.alerts.at(-1);
+    assert.match(ask[1], /默认不沿用.*按同号沿用/);
+    await page.answer(ask, explicit ? "按同号沿用" : "换成新的并编辑");
+    assert.equal(page.h.state.choreography.formations[0].dancers[0].name, explicit ? "One" : "1");
+    page.h.dispatch({type: "UNDO_FORMATION_EDIT"});
+    assert.deepEqual(page.h.state.choreography.formations, state.choreography.formations);
+  }
+});
+
+test("指定同号的弹框过期后不采用新改的名单，不打开别的作品", async () => {
+  for (const edit of [false, true]) {
+    const state = projectWith({ formations: 1, waiting: recognisedRoster() });
+    const page = openProject({ state, native: fakeDetectionNative() });
+    if (edit) page.look().review.props.onEditFormation("auto-form-1");
+    else page.look().review.props.onApplyAnalysis();
+    const ask = page.h.alerts.at(-1);
+    page.h.dispatch({ type: "RENAME_DANCER", payload: { dancerId: 1, name: "换人" } });
+    page.look();
+    const changed = page.h.state;
+    await page.answer(ask, "按同号沿用");
+    assert.equal(page.h.state, changed);
+    assert.equal(page.h.routes.length, 0);
+  }
+});
+
+test("预览点编辑也不按同号猜人，用户可明确指定同号沿用", async () => {
   const fresh = waitingResult(["auto-form-1"]);
   fresh.segments[0].dancers = fresh.formations[0].dancers;
   const page = openProject({ state: projectWith({ formations: 1, recognised: true, waiting: fresh }) });
@@ -310,19 +507,20 @@ test("预览点编辑也说明名字沿用及重新出现的舞者，确认后�
   page.look().review.props.onEditFormation(fresh.formations[0].formationId);
   const ask = page.h.alerts.at(-1);
   assert.equal(ask[0], "先换成新的队形，再编辑");
-  assert.match(ask[1], /名字按编号保留.*去掉的人可能会重新出现/);
-  await page.answer(ask, "换成新的并编辑");
+  assert.match(ask[1], /默认不沿用.*按同号沿用/);
+  assert.equal(fresh.formations[0].dancers[0].name, "1");
+  await page.answer(ask, "按同号沿用");
   assert.equal(page.h.state.choreography.formations[0].dancers[0].name, "小林");
 });
 
-test("采用时按编号沿用有效名字，不写入问号，不从换掉的视频继承", () => {
-  for (const changed of [false, true]) {
+test("采用旧档时同号不等于同人，指定同号只沿用有效名字且不写入问号", () => {
+  for (const mode of ["unknown", "explicit", "changed"]) {
     const state = projectWith({ formations: 2, recognised: true });
     const person = { id: 1, name: "1", x: 50, y: 50 };
     state.choreography.formations[0].dancers = [person, { ...person, id: 2, name: "旧占位", unidentified: true }];
     state.choreography.formations[1].dancers = [{ ...person, name: " 小夏 " }];
     const h = harness(state);
-    if (changed) h.dispatch({ type: "REPLACE_VIDEO", payload: { ...VIDEO, uri: "file:///other.mov" } });
+    if (mode === "changed") h.dispatch({ type: "REPLACE_VIDEO", payload: { ...VIDEO, uri: "file:///other.mov" } });
     const fresh = waitingResult(["auto-form-1", "auto-form-2"]);
     for (const [index, item] of fresh.formations.entries()) {
       item.dancers.push({ ...person, id: 2, name: "2" }, { ...person, id: -1, name: "?", unidentified: true });
@@ -330,9 +528,9 @@ test("采用时按编号沿用有效名字，不写入问号，不从换掉的�
       fresh.segments[index].dancers = item.dancers;
     }
     h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: fresh });
-    h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: h.state.analysisPreview, expectedPreview: h.state.analysisPreview, replaceExisting: true });
+    h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: h.state.analysisPreview, expectedPreview: h.state.analysisPreview, replaceExisting: true, carryByNumber: mode === "explicit" });
     for (const f of h.state.choreography.formations) {
-      for (const people of [f.dancers, f.rawDancers]) assert.deepEqual(people.map(d => d.name), [changed ? "1" : "小夏", "2", "?"]);
+      for (const people of [f.dancers, f.rawDancers]) assert.deepEqual(people.map(d => d.name), [mode === "explicit" ? "小夏" : "1", "2", "?"]);
     }
   }
 });

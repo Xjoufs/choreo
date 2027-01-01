@@ -4,9 +4,13 @@ import { Platform, type ViewInstance } from "react-native";
 import type { Formation, FormationDancer } from "../types/formation";
 import type { StageLayout } from "../utils/stageCoords";
 import { nativePagePointToNormalizedStage } from "../utils/stageCoords";
-import { applyDancerDepthLayer, type DancerDepthLayer } from "../utils/depthUncertainty";
+import { applyDancerDepthLayer, canRevertDepthLayer, revertDancerDepthLayer, type DancerDepthLayer } from "../utils/depthUncertainty";
 import { useChoreography } from "../state/useChoreography";
+import { sanitizeDancerOrigins } from "../cv/slotOccupancy";
 import { tx } from "../i18n/tx";
+
+// 匿名位只代表那一张卡里的位置，选来源、报人数和带入时都要排除。
+const canBringIn = (dancer: FormationDancer) => !dancer.unidentified;
 
 /* ─── Hook ────────────────────────────────────────────── */
 
@@ -92,9 +96,13 @@ export function useFormationEditor(
 
   // 空队形“带入全部舞者”的来源：时间上的上一个队形，没有就用下一个。
   const sourceFormation = [ordered[selectedIndex - 1], ordered[selectedIndex + 1]]
-    .find((f) => f && f.dancers.length > 0);
+    .find((f) => f?.dancers.some(canBringIn));
   const adjacentSource = selectedIndex >= 0 && sourceFormation
-    ? { formation: sourceFormation, relation: sourceFormation === ordered[selectedIndex - 1] ? "previous" as const : "next" as const }
+    ? {
+        formation: sourceFormation,
+        count: sourceFormation.dancers.filter(canBringIn).length,
+        relation: sourceFormation === ordered[selectedIndex - 1] ? "previous" as const : "next" as const,
+      }
     : null;
 
   /* ── 在舞台空白处添加舞者 ────────────────────────────── */
@@ -112,13 +120,14 @@ export function useFormationEditor(
         y: Math.round(ny * 100 * 100) / 100,
       };
 
-      const updatedDancers = [...(selectedFormation?.dancers ?? []), newDancer];
+      const maxDancerId = state.autoAnalysis?.expectedPeople;
+      const updatedDancers = sanitizeDancerOrigins([...(selectedFormation?.dancers ?? []), newDancer], maxDancerId);
       dispatch({
         type: "UPDATE_FORMATION_DANCERS",
         payload: { formationId: selectedFormationId, dancers: updatedDancers },
       });
     },
-    [selectedFormationId, selectedFormation, nextDancer, dispatch],
+    [selectedFormationId, selectedFormation, nextDancer, state.autoAnalysis?.expectedPeople, dispatch],
   );
 
   /* ── 把相邻队形的舞者带进当前队形 ─────────────────────── */
@@ -126,16 +135,16 @@ export function useFormationEditor(
   const addDancersFromAdjacent = useCallback(() => {
     if (!selectedFormationId || !selectedFormation || !adjacentSource) return;
     const present = new Set(selectedFormation.dancers.map((d) => d.id));
-    // 不带"?"位：它是那一张卡那一刻没认出来的人，搬到别的卡上就成了凭空的人（审查第 1 轮必须改 2）。
     const incoming = adjacentSource.formation.dancers
-      .filter((d) => !d.unidentified && !present.has(d.id))
+      .filter((d) => canBringIn(d) && !present.has(d.id))
       .map((d) => ({ ...d }));
     if (!incoming.length) return;
+    const updatedDancers = sanitizeDancerOrigins([...selectedFormation.dancers, ...incoming], state.autoAnalysis?.expectedPeople);
     dispatch({
       type: "UPDATE_FORMATION_DANCERS",
-      payload: { formationId: selectedFormationId, dancers: [...selectedFormation.dancers, ...incoming] },
+      payload: { formationId: selectedFormationId, dancers: updatedDancers },
     });
-  }, [selectedFormationId, selectedFormation, adjacentSource, dispatch]);
+  }, [selectedFormationId, selectedFormation, adjacentSource, state.autoAnalysis?.expectedPeople, dispatch]);
 
   /* ── 拖动舞者 ────────────────────────────────────────── */
 
@@ -204,6 +213,27 @@ export function useFormationEditor(
       });
     },
     [selectedFormationId, selectedFormation, dispatch],
+  );
+
+  // 识别底稿里这张卡的站位：撤回手设前后层时回到这里的值（旧档可能缺省）。
+  const recognisedDancers = state.autoAnalysis?.formations.find((f) => f.formationId === selectedFormationId)?.dancers;
+
+  const canRevertDancerDepthLayer = useCallback(
+    (dancerId: number) => {
+      const dancer = selectedFormation?.dancers.find((d) => d.id === dancerId);
+      return !!dancer && canRevertDepthLayer(dancer, recognisedDancers);
+    },
+    [selectedFormation, recognisedDancers],
+  );
+
+  const revertDancerDepthLayerTo = useCallback(
+    (dancerId: number) => {
+      if (!selectedFormationId || !selectedFormation) return;
+      const dancers = revertDancerDepthLayer(selectedFormation.dancers, dancerId, recognisedDancers);
+      if (dancers === selectedFormation.dancers) return;
+      dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: selectedFormationId, dancers } });
+    },
+    [selectedFormationId, selectedFormation, recognisedDancers, dispatch],
   );
 
   const setDancerColor = useCallback(
@@ -422,6 +452,9 @@ export function useFormationEditor(
     renameDancer,
     /** 手动设置前/中/后层级 */
     setDancerDepthLayer,
+    /** 手设的前后层和识别底稿不同时，可以单独撤回到识别值（含缺省） */
+    canRevertDancerDepthLayer,
+    revertDancerDepthLayer: revertDancerDepthLayerTo,
     /** 设置同一舞者在整支舞中的显示颜色 */
     setDancerColor,
     setDancerColors,

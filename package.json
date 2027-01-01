@@ -13,6 +13,7 @@
     "test": "npm run build:tests && node --test \".tmp-tests/build/tests/*.test.js\" \"tests/*.test.mjs\"",
     "check:ios-native": "node scripts/check-ios-native.mjs",
     "eas-build-pre-install": "node scripts/check-coreml-model.mjs",
+    "postinstall": "node scripts/fix-async-storage-read.mjs",
     "typecheck": "tsc --noEmit",
     "replay:dance": "tsc -p tsconfig.replay.json && node .tmp-tests/replay/tools/replay/replayDance.js",
     "replay:identity": "tsc -p tsconfig.replay.json && node .tmp-tests/replay/tools/replay/identity/replayIdentity.js",

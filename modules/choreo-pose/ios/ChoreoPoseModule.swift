@@ -7,6 +7,13 @@ public class ChoreoPoseModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ChoreoPose")
 
+    Function("prepareVideoBackup") { () throws -> Bool in
+      try ProjectMediaBackup.apply()
+    }
+    Function("setVideoBackup") { (include: Bool) throws -> Bool in
+      try ProjectMediaBackup.apply(include)
+    }
+
     Function("reportRecognition") { (phase: String, percentage: Int) -> Void in
       DispatchQueue.main.async {
         RecognitionActivity.shared.publish(phase, percentage: percentage)

@@ -756,6 +756,15 @@ const SHAPE_LABELS: Partial<Record<FormationShape, string>> = {
 };
 const NAME_SHAPE_SEPARATOR = " · ";
 
+/** 插入、移走或重建队形后只调整自动名里的序号。手写标题和关联 ID 不变。 */
+export function renumberAutoNames(formations: Formation[]): Formation[] {
+  return formations.map((formation, index) => {
+    if (formation.nameEdited) return formation;
+    const name = formation.name.replace(/^队形 \d+(?= · )/, `队形 ${index + 1}`);
+    return name === formation.name ? formation : { ...formation, name };
+  });
+}
+
 /** 队形名里 " · " 后面自动写上的形状名（按模板编号，旧项目没有编号时按 shape / shapeRows）。 */
 export function shapeLabelOf(formation: Pick<Formation, "shape" | "shapeRows" | "templateId">): string | undefined {
   const fromTemplate = formation.templateId ? templateInfo(formation.templateId)?.label : undefined;
@@ -773,7 +782,7 @@ export function shapeLabelOf(formation: Pick<Formation, "shape" | "shapeRows" | 
 export function withShapeOfDancers(formation: Formation, dancers: FormationDancer[]): Formation {
   const next = { ...formation, dancers, isManuallyEdited: true };
   const unshaped = formation.shape === undefined;
-  const added = unshaped ? ADDED_FORMATION_NAME.exec(formation.name) : null;
+  const added = unshaped && !formation.nameEdited ? ADDED_FORMATION_NAME.exec(formation.name) : null;
   if (unshaped && (!added || added[2])) return next;
   // 手动改过的站位只认形状、改名字，不吸附（位置是用户摆的）。
   const fitted = regularizeFormation(dancers);
@@ -783,7 +792,7 @@ export function withShapeOfDancers(formation: Formation, dancers: FormationDance
   const candidates = new Set([previousLabel, formation.shape === "rows" ? describeRows(formation.shapeRows ?? []) : undefined]);
   if (candidates.has(TWO_ONE_TWO_LABEL)) candidates.add(LEGACY_TWO_ONE_TWO_LABEL);
   const separator = formation.name.lastIndexOf(NAME_SHAPE_SEPARATOR);
-  const automaticName = separator >= 0 &&
+  const automaticName = !formation.nameEdited && separator >= 0 &&
     candidates.has(formation.name.slice(separator + NAME_SHAPE_SEPARATOR.length));
   // 改完能认出标准队形了，「形状待确认」这条原因就不再成立（审查建议 6）。
   const reviewReasons = fitted.confident && formation.reviewReasons?.some((reason) => reason.kind === "shape")

@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 
-import { scanFile } from "../tools/i18n/scan.mjs";
+import { scanFile, scanSource } from "../tools/i18n/scan.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -38,6 +38,36 @@ const placeholders = (text) => (text.match(/\{\d+\}/g) ?? []).sort().join(",");
 // 显示时由 displayNames.ts 换语言；displayNames.ts 自己就是那张对照表。
 const DATA_FILES = new Set(["src/text/displayNames.ts", "src/cv/formationShape.ts", "src/cv/formationTemplates.ts", "src/native/poseDebugFormat.ts"]);
 const DATA_TEXT = /^(新)?队形 |^`(新)?队形 | \(副本\)`?$|^未命名编舞$|^群舞队形练习$|^群舞队形练习（副本）$|^手工示例队形$|^队形 \(已修复\)$/;
+
+test("nested tx values still report untranslated literals, excluding keys and non-UI matches", () => {
+  const sample = scanSource("sample.tsx", [
+    'const title = txMark("标题");',
+    'const label = () => tx("{0} 和 {1}", tx("左"), flag ? "右" : tx(title));',
+    'const note = () => tx("提示 {0}", `编号 ${count}`);',
+    'const compare = () => tx("结果 {0}", name === "默认" || name.includes("旧") ? tx("是") : "否");',
+    'const view = <Text>{tx("说明 {0}", "未翻译")}</Text>;',
+  ].join("\n"));
+  assert.deepEqual(sample.bare.map(item => item.text), ["右", "`编号 ${count}`", "否", "未翻译"]);
+  assert.deepEqual(sample.keys.map(key => key.text), ["标题", "{0} 和 {1}", "左", "提示 {0}", "结果 {0}", "是", "说明 {0}"]);
+});
+
+// 与 tx 的替换规则一致。txMark 只声明原文，展开参数的个数也不能从源码直接得出。
+function missingValues(key, translation) {
+  if (key.valueCount == null) return [];
+  return [...translation.matchAll(/\{(\d+)(?:\|[^|{}]*\|[^{}]*)?\}/g)]
+    .filter(([, index]) => Number(index) >= key.valueCount)
+    .map(([token]) => token);
+}
+
+test("tx calls must supply both displayed values and English plural selectors", () => {
+  const { keys } = scanSource("sample.ts", 'tx("甲"); tx("乙", who); tx("丙", who, count); txMark("丁"); tx("戊", ...values);');
+  assert.deepEqual(keys.map(key => missingValues(key, "{0} {1|enters|enter}")), [
+    ["{0}", "{1|enters|enter}"], ["{1|enters|enter}"], [], [], [],
+  ]);
+  const missing = scans.flatMap(({ file, keys }) => keys.flatMap(key =>
+    missingValues(key, EN[key.text] ?? key.text).map(token => `${file}:${key.line} ${key.text} → ${token}`)));
+  assert.deepEqual(missing, []);
+});
 
 test("every sentence shown to the user goes through tx(), so the English interface has no stray Chinese", () => {
   const stray = scans.flatMap(({ file, bare }) => DATA_FILES.has(file) ? [] : bare

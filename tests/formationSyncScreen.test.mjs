@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { transpileSource } from "./support/transpileSource.mjs";
 import test from "node:test";
 
 import { animatedStub, uiStubs } from "./support/uiStubs.mjs";
 
 const require = createRequire(import.meta.url);
-const ts = require("typescript");
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
 
 // 和 guidedWorkflowInteractions.test.mjs 同一种写法：原生控件当宿主节点，真正执行同步播放页和它的回调。
@@ -57,6 +57,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
       }
     },
   };
+  react.useLayoutEffect = react.useEffect;
   const editor = { currentTime: 0, isPlaying: false, playbackSpeed: 1, seekRequestId: 0, ...editorOverrides };
   const editorDispatch = (action) => {
     if (action.type === "SET_CURRENT_TIME") { editor.currentTime = action.payload; editor.seekRequestId += 1; }
@@ -93,7 +94,9 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
     useChoreography: { useChoreography: () => ({ state: choreo, dispatch: (action) => { actions.push(action); } }) },
     useProjectFileActions: { useProjectFileActions: () => ({ exportProject: async () => { actions.push("export"); } }) },
     useEditor: { useEditor: () => ({ state: editor, dispatch: editorDispatch }) },
-    useVideoPicker: { useVideoPicker: () => ({ pickVideo: async () => ({ status: "cancel", videoInfo: null }), isLoading: false }) },
+    useVideoPicker: { useVideoPicker: () => ({
+      pickVideo: editorOverrides.pickVideo ?? (async () => ({ status: "cancel", videoInfo: null })), isLoading: false,
+    }) },
     VideoPanel: { __esModule: true, default: "VideoPanel" },
     // 镜像开关的读写在本机存储里；测试里就是一个普通的 state。
     useMirrorView: { useMirrorView: () => react.useState(false) },
@@ -124,9 +127,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
     if (cache.has(filename)) return cache.get(filename).exports;
     const module = { exports: {} };
     cache.set(filename, module);
-    const output = ts.transpileModule(readFileSync(filename, "utf8"), {
-      compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-    }).outputText;
+    const output = transpileSource(filename, readFileSync(filename, "utf8"));
     const localRequire = (specifier) => {
       if (specifier in stubs) return stubs[specifier];
       const name = path.basename(specifier);
@@ -184,6 +185,223 @@ const project = (extra = {}) => ({
   videoInfo: null, videoMetadata: null, videoStatus: "none", ...extra,
 });
 const video = { uri: "file:///clip.mp4", duration: 30, width: 1080, height: 1920, format: "mp4" };
+
+test("问号过渡按两根时间条各自取证，缺框不报下场，弱框不贴号也不显示路线", () => {
+  const people = [1, 2].map(id => ({ targetDancerId: id, trackId: "dancer-" + id,
+    trackingState: "tracked", identityConfidence: 1, confidence: .9, keypoints: [], boxSource: "own",
+    bbox: { x1: 300 * id, x2: 300 * id + 80, y1: 200, y2: 700 }, footPoint: { x: 300 * id + 40, y: 700 } }));
+  const frames = Array.from({ length: 91 }, (_, k) => {
+    const detectionCandidates = k === 40 ? [people[0]] : k === 50 ? [people[0], { ...people[1], confidence: .5 }] : people;
+    return { timestamp: k / 10, imageSize: { width: 1000, height: 1000 }, persons: people, detectionCandidates,
+      rawDetectionCount: detectionCandidates.length, detectionCount: detectionCandidates.length };
+  });
+  const real = dancers(20).map(d => ({ ...d, trackId: "dancer-" + d.id }));
+  const anonymous = [real[0], { id: -3, name: "?", x: 92, y: 50, unidentified: true }];
+  const formations = [anonymous, real].map((dancers, i) => ({ ...formation(i ? "b" : "a", i ? 8 : 1, 20),
+    dancers, isAIGenerated: true, isManuallyEdited: false }));
+  const run = { formations, frames, sampleFps: 10, expectedPeople: 2, segments: formations.map((f, i) => ({
+    linkedFormationId: f.formationId, startTime: i ? 7 : 0, representativeTime: f.videoTime, endTime: i ? 9 : 2 })), formationTransitions: [] };
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded", autoAnalysis: run, choreography: { formations } }), { currentTime: 3 });
+  let tree = h.render();
+  const stage = () => find(tree, node => node.type === "FormationMotionStage").props;
+  const labelsAt = () => find(tree, node => node.type === "VideoPanel").props.reviewLabels.map(l => l.dancerId);
+  assert.deepEqual(labelsAt(), [1, 2]);
+  stage().onFocus(2);
+  h.editor.currentTime = 4;
+  tree = h.render();
+  assert.deepEqual(stage().moment.dancers.map(p => p.id), [1]);
+  assert.deepEqual(labelsAt(), [1]);
+  assert.equal(stage().focusUncertain, true);
+  assert.equal(stage().nextStep, null);
+  assert.match(text(tree), /1 人暂时看不清/);
+  button(tree, "已联动，点一下拆开").props.onPress();
+  h.render();
+  h.editor.currentTime = 3;
+  tree = h.render();
+  assert.deepEqual(labelsAt(), [1, 2]);
+  assert.deepEqual(stage().moment.dancers.map(p => p.id), [1]);
+  stageTrack(tree).props.onSeek(5);
+  tree = h.render();
+  assert(stage().moment.dancers[1].unidentified);
+  assert(!stage().moment.moves.some(m => m.id === 2));
+  assert.deepEqual(labelsAt(), [1, 2]);
+  h.editor.currentTime = 5;
+  tree = h.render();
+  assert.deepEqual(labelsAt(), [1]);
+});
+
+test("开场看清站位但没认出人时只在舞台画问号，拆开后不跟随视频贴号或连线", () => {
+  const people = [1, 2, 3].map(id => ({ targetDancerId: id, trackId: "dancer-" + id,
+    trackingState: "tracked", identityConfidence: 1, confidence: .95, keypoints: [],
+    bbox: { x1: 250 * id, x2: 250 * id + 90, y1: 200, y2: 700 }, footPoint: { x: 250 * id + 45, y: 700 } }));
+  const frames = Array.from({ length: 21 }, (_, i) => {
+    const x = 530 + i;
+    const middle = { ...people[1], footPoint: { x, y: 700 }, bbox: { x1: x - 45, x2: x + 45, y1: 200, y2: 700 },
+      keypoints: ["left_ankle", "right_ankle"].map(name => ({ name, x, y: 700, score: .95 })) };
+    return { timestamp: i / 10, imageSize: { width: 1000, height: 1000 }, detectionCount: 3, rawDetectionCount: 3,
+      persons: i < 5 ? [people[0], people[2]] : people, detectionCandidates: i < 5 ? [people[0], middle, people[2]] : people };
+  });
+  const a = { ...formation("a", 1.5, 30), isManuallyEdited: false, isAIGenerated: true,
+    dancers: people.map(({ targetDancerId: id, trackId }) => ({ id, trackId, name: String(id), x: id * 25, y: 50 })) };
+  const run = { formations: [a], frames, expectedPeople: 3, sampleFps: 10, segments: [{ linkedFormationId: "a",
+    startTime: 1, representativeTime: 1.5, endTime: 2 }], formationTransitions: [] };
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded", autoAnalysis: run, choreography: { formations: [a] } }),
+    { currentTime: .3, flags: { fullPaths: true } });
+  let tree = h.render();
+  const stage = () => find(tree, node => node.type === "FormationMotionStage").props;
+  const labels = () => find(tree, node => node.type === "VideoPanel").props.reviewLabels.map(l => l.dancerId);
+  assert.deepEqual(stage().moment.dancers.map(d => d.name), ["1", "3", "?"]);
+  assert.match(text(tree), /开场问号表示未认出的舞者/);
+  assert.deepEqual(labels(), [1, 3]);
+  assert.equal(stage().routes, null);
+  button(tree, "已联动，点一下拆开").props.onPress();
+  h.render();
+  h.editor.currentTime = .6;
+  tree = h.render();
+  assert.deepEqual(labels(), [1, 2, 3]);
+  assert.deepEqual(stage().moment.dancers.map(d => d.name), ["1", "3", "?"]);
+  h.load("src/i18n/tx.ts").setTxLocale("en");
+  tree = h.render();
+  assert.match(text(tree), /\? marks unidentified dancers in the opening/);
+  stageTrack(tree).props.onSeek(1);
+  tree = h.render();
+  assert.deepEqual(stage().moment.dancers.map(d => d.id), [1, 2, 3]);
+  assert.doesNotMatch(text(tree), /unidentified dancers/);
+});
+
+test("开场实测的舞台和视频只贴实际编号，估位有提示，漏框不报离场", () => {
+  const people = [1, 2].map(id => ({ targetDancerId: id, trackId: "dancer-" + id,
+    trackingState: "tracked", identityConfidence: 1, confidence: .9, keypoints: [], boxSource: "own",
+    bbox: { x1: 300 * id, x2: 300 * id + 80, y1: 200, y2: 700 }, footPoint: { x: 300 * id + 40, y: 700 } }));
+  const frames = Array.from({ length: 31 }, (_, i) => {
+    const count = i === 0 ? 0 : i < 6 ? 1 : 2;
+    return { timestamp: i / 10, imageSize: { width: 1000, height: 1000 }, detectionCount: count, rawDetectionCount: count,
+      persons: people.slice(0, i < 5 ? 1 : 2), detectionCandidates: people.slice(0, count) };
+  });
+  const a = { ...formation("a", 1.5, 70), isManuallyEdited: false, isAIGenerated: true,
+    dancers: dancers(70).map(d => ({ ...d, trackId: "dancer-" + d.id })) };
+  const run = { formations: [a], frames, sampleFps: 10, segments: [{ linkedFormationId: "a",
+    startTime: 1, representativeTime: 1.5, endTime: 2 }], formationTransitions: [] };
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded", autoAnalysis: run, choreography: { formations: [a] } }));
+  let tree = h.render();
+  const stage = () => find(tree, node => node.type === "FormationMotionStage").props;
+  const labelsAt = () => find(tree, node => node.type === "VideoPanel").props.reviewLabels.map(l => l.dancerId);
+  assert.match(text(tree), /估计/);
+  assert.equal(stage().moment.dancers[0].depthUncertain, true);
+  h.editor.currentTime = .6;
+  tree = h.render();
+  assert.deepEqual(labelsAt(), [1, 2]);
+  stage().onFocus(2);
+  tree = h.render();
+  assert.equal(find(tree, node => node.type === "VideoPanel").props.reviewLabels[1].highlighted, true);
+  h.editor.currentTime = .5;
+  tree = h.render();
+  assert.deepEqual(stage().moment.dancers.map(d => d.id), [1]);
+  assert.deepEqual(labelsAt(), [1]);
+  assert.equal(stage().focusUncertain, true);
+  assert.equal(stage().nextStep, null);
+  assert.match(text(tree), /改队形 1/);
+  h.editor.currentTime = .6;
+  tree = h.render();
+  assert.deepEqual(labelsAt(), [1, 2]);
+  assert.deepEqual(stage().moment.dancers.map(d => d.id), [1, 2]);
+  button(tree, "已联动，点一下拆开").props.onPress();
+  h.render();
+  h.editor.currentTime = .5;
+  tree = h.render();
+  assert.deepEqual(labelsAt(), [1]);
+  assert.deepEqual(stage().moment.dancers.map(d => d.id), [1, 2]);
+  stageTrack(tree).props.onSeek(1.2);
+  tree = h.render();
+  assert.equal(stage().moment.phase, "hold");
+  assert.deepEqual(labelsAt(), [1]);
+  stageTrack(tree).props.onSeek(.5);
+  h.editor.currentTime = 1.2;
+  tree = h.render();
+  assert.deepEqual(stage().moment.dancers.map(d => d.id), [1]);
+  assert.deepEqual(labelsAt(), [1, 2]);
+  button(tree, "改队形 1").props.onPress();
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "a" } });
+  const placed = { ...a, rawDancers: a.dancers, isManuallyEdited: true,
+    dancers: a.dancers.map(d => ({ ...d, x: 10 * d.id })) };
+  const old = harness(project({ videoInfo: video, videoStatus: "loaded", autoAnalysis: run, choreography: { formations: [placed] } }),
+    { flags: { raw: true }, currentTime: .5 });
+  const badge = () => text(find(tree, node => node.props?.testID === "sync-badge-row"));
+  tree = old.render();
+  assert.equal(stage().moment.opening, "observed");
+  assert.equal(badge(), "原始站位");
+  old.editor.currentTime = 1;
+  tree = old.render();
+  assert.deepEqual(stage().moment.dancers.map(d => d.x), [10, 20]);
+  assert.equal(badge(), "你摆的站位");
+});
+
+test("实测片尾连续空框到视频结束时停止画点和贴号，保留末卡、拆开与回看", () => {
+  const a = { ...formation("a", 1.5, 70), isManuallyEdited: false, isAIGenerated: true,
+    dancers: dancers(70).map(d => ({ ...d, trackId: "dancer-" + d.id })) };
+  const people = a.dancers.map(({id,trackId}) => ({ targetDancerId: id, trackId,
+    trackingState: "tracked", identityConfidence: 1, confidence: .95, keypoints: [],
+    bbox: { x1: 300 * id, x2: 300 * id + 80, y1: 200, y2: 700 }, footPoint: { x: 300 * id + 40, y: 700 } }));
+  const frames = Array.from({length: 41}, (_,i) => {
+    const count = i < 22 ? 2 : 0;
+    return { timestamp: i / 10, imageSize: {width: 1000, height: 1000}, detectionCount: count, rawDetectionCount: count,
+      persons: i < 24 ? people : [], detectionCandidates: people.slice(0,count) };
+  });
+  const nativeDiagnostics = { durationSeconds: 4, attemptedFrameCount: 41, decodedFrameCount: 41, frameExtractionFailureCount: 0 };
+  const run = { formations: [a], frames, sampleFps: 10, nativeDiagnostics, segments: [{ linkedFormationId: "a",
+    startTime: 1, representativeTime: 1.5, endTime: 2 }], formationTransitions: [] };
+  const make = (input = run, card = a, flags = {}) => harness(project({ videoInfo: {...video, duration: 4}, videoStatus: "loaded",
+    autoAnalysis: input, choreography: { formations: [card] } }), { currentTime: 1.5, flags });
+  const h = make();
+  let tree = h.render();
+  const stage = () => find(tree, node => node.type === "FormationMotionStage").props;
+  const labels = () => find(tree, node => node.type === "VideoPanel").props.reviewLabels;
+  assert.equal(stage().moment.dancers.length, 2);
+  stage().onFocus(1);
+  h.editor.currentTime = 2.1;
+  tree = h.render();
+  assert.equal(stage().moment.dancers.length, 2);
+  h.editor.currentTime = 2.2;
+  tree = h.render();
+  assert.equal(stage().moment.phase, "after");
+  assert.equal(stage().moment.block.formationId, "a");
+  assert.equal(stage().moment.dancers.length, 0);
+  assert.equal(stage().focusUncertain, true);
+  assert.equal(stage().nextStep, null);
+  assert.equal(labels().length, 0);
+  assert.match(text(tree), /片尾未检测到舞者/);
+  assert.match(text(tree), /改队形 1/);
+  button(tree, "已联动，点一下拆开").props.onPress();
+  h.render();
+  h.editor.currentTime = 1.5;
+  tree = h.render();
+  assert.equal(stage().moment.dancers.length, 0);
+  assert.equal(labels().length, 2);
+  stageTrack(tree).props.onSeek(1.5);
+  h.editor.currentTime = 3.9;
+  tree = h.render();
+  assert.equal(stage().moment.dancers.length, 2);
+  assert.equal(labels().length, 0);
+  assert.equal(a.dancers.length, 2);
+  for (const other of [
+    make({ ...run, nativeDiagnostics: undefined }),
+    make({ ...run, nativeDiagnostics: { ...nativeDiagnostics, durationSeconds: NaN } }),
+    make({ ...run, nativeDiagnostics: { ...nativeDiagnostics, frameExtractionFailureCount: 1 } }),
+    make({ ...run, frames: frames.slice(0, 31) }),
+    make({ ...run, frames: frames.map((f,i) => i !== 37 ? f : { ...f, rawDetectionCount: 1 }) }),
+    make({ ...run, frames: frames.map(f => ({ ...f, detectionCandidates: undefined })) }),
+    make({ ...run, frames: frames.map((f,i) => i !== 40 ? f : { ...frames[20], timestamp: 4 }) }),
+    make(run, { ...a, isManuallyEdited: true }),
+    make(run, { ...a, endTime: 2.5 }),
+    make(run, a, { straight: true }),
+  ]) {
+    other.render();
+    other.editor.currentTime = 4;
+    tree = other.render();
+    assert.equal(stage().moment.dancers.length, 2);
+    assert.doesNotMatch(text(tree), /片尾未检测到舞者/);
+  }
+});
 
 const watchProject = () => project({ projectId: "a", sourceRevision: 1, videoInfo: video, videoStatus: "loaded" });
 const watchRequest = () => harness(watchProject(), { currentTime: 19, params: { tab: "sync", play: "1" } });
@@ -579,6 +797,156 @@ test("a project whose video cannot play offers relinking in place; a manual proj
   assert.equal(button(manual.render(), "重新选视频"), null);
 });
 
+// 选好视频后还要等拷贝。用真实的「重新选视频」按钮，只控制选片器哪一次先回来。
+function relinkHarness() {
+  const picks = [];
+  const h = harness(project({ projectId: "a", sourceRevision: 1, videoMetadata: { duration: 30, requiresRelink: true } }),
+    { pickVideo: () => new Promise((resolve) => picks.push(resolve)) });
+  const pick = () => {
+    button(h.render(), "重新选视频").props.onPress();
+    const finish = picks.shift();
+    assert.ok(finish, "the picker opened");
+    return async (result) => {
+      finish(result);
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+  };
+  return { h, pick, relinks: () => h.actions.filter((action) => action.type === "RELINK_VIDEO") };
+}
+
+for (const [why, invalidate] of Object.entries({
+  "leaving the screen": (h) => h.blur(),
+  "covering the screen and coming back": (h) => { h.blur(); h.focus(); },
+  "switching projects": (h) => { h.choreo.projectId = "b"; h.render(); },
+  "replacing the video": (h) => { h.choreo.sourceRevision++; h.choreo.videoInfo = { ...video, uri: "file:///new.mp4" }; h.render(); },
+})) {
+  test(`relink ignores the old video after ${why}`, async () => {
+    const { h, pick, relinks } = relinkHarness();
+    const finish = pick();
+    invalidate(h);
+    await finish({ status: "success", videoInfo: video });
+    assert.deepEqual(relinks(), []);
+  });
+}
+
+test("sync relink duration warning compares the video, not the score, and keeps the latest formation", async () => {
+  const { h, pick, relinks } = relinkHarness();
+  const other = { ...video, duration: 66 };
+  const finish = pick();
+  h.load("src/i18n/tx.ts").setTxLocale("en");
+  await finish({ status: "success", videoInfo: other });
+  assert.equal(h.alerts.length, 1);
+  const [title, message, buttons] = h.alerts[0];
+  assert.equal(title, "Video lengths differ");
+  assert.match(message, /0:30.*1:06/);
+  assert.deepEqual(buttons.map(b => b.text), ["Cancel", "Re-link anyway"]);
+  assert.deepEqual(relinks(), []);
+  stageTrack(h.render()).props.onSeek(6.05);
+  h.render();
+  buttons[1].onPress();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(relinks(), [{ type: "RELINK_VIDEO", origin: { projectId: "a", sourceRevision: 1 }, payload: other }]);
+  assert.equal(h.editor.seekRequestId, 0);
+  Object.assign(h.choreo, { videoInfo: other, videoMetadata: null, videoStatus: "loading", sourceRevision: 2 });
+  h.render();
+  assert.equal(h.editor.currentTime, 6.05);
+});
+
+test("sync relink duration answer expires on dismissal, a newer pick, a source change, or leaving", async () => {
+  for (const reason of ["dismiss", "pick", "source", "project", "blur"]) {
+    const { h, pick, relinks } = relinkHarness();
+    Object.assign(h.choreo, { videoMetadata: null, videoInfo: video, videoStatus: "error" });
+    await pick()({ status: "success", videoInfo: { ...video, duration: 18 } });
+    assert.equal(h.alerts.length, 1);
+    if (reason === "blur") { h.blur(); h.focus(); }
+    if (reason === "source") { h.choreo.sourceRevision++; h.render(); }
+    if (reason === "project") { h.choreo.projectId = "b"; h.render(); }
+    if (reason === "pick") await pick()({ status: "cancel" });
+    if (reason === "dismiss") h.alerts[0][3].onDismiss();
+    else h.alerts[0][2][1].onPress();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(relinks(), [], reason);
+    assert.equal(h.editor.seekRequestId, 0);
+  }
+});
+
+test("after a successful relink the video joins the latest formation, including a change during the copy", async () => {
+  const { h, pick, relinks } = relinkHarness();
+  stageTrack(h.render()).props.onSeek(2.05);
+  const finish = pick();
+  stageTrack(h.render()).props.onSeek(6.05);
+  h.render();
+  await finish({ status: "success", videoInfo: video });
+  assert.equal(h.editor.seekRequestId, 0, "wait for the reducer to accept the new source");
+  Object.assign(h.choreo, { videoInfo: relinks()[0].payload, videoMetadata: null, videoStatus: "loading", sourceRevision: 2 });
+  h.render();
+  assert.equal(h.editor.currentTime, 6.05);
+  assert.equal(h.editor.isPlaying, false);
+  h.choreo.videoStatus = "loaded";
+  assert.equal(stageTrack(h.render()).props.time, 6.05);
+  assert.equal(h.editor.seekRequestId, 1);
+  stageTrack(h.render()).props.onSeek(3);
+  assert.equal(stageTrack(h.render()).props.time, 3, "a later seek is not overwritten");
+});
+
+test("a rejected relink, focus change or different source never seeks another video", async () => {
+  for (const change of ["project", "video", "revision", "blur"]) {
+    const { h, pick } = relinkHarness();
+    stageTrack(h.render()).props.onSeek(6.05);
+    await pick()({ status: "success", videoInfo: video });
+    Object.assign(h.choreo, { videoInfo: video, videoStatus: "loading", sourceRevision: 2 });
+    if (change === "project") h.choreo.projectId = "b";
+    if (change === "video") h.choreo.videoInfo = { ...video };
+    if (change === "revision") h.choreo.sourceRevision++;
+    if (change === "blur") { h.blur(); h.focus(); }
+    h.editor.currentTime = 7;
+    h.render();
+    assert.equal(h.editor.currentTime, 7, change);
+    assert.equal(h.editor.seekRequestId, 0, change);
+  }
+});
+
+test("replacing a failed video leaves explicitly separated clocks independent", async () => {
+  const { h, pick } = relinkHarness();
+  Object.assign(h.choreo, { videoInfo: { ...video, uri: "file:///old.mp4" }, videoStatus: "loaded" });
+  stageTrack(h.render()).props.onSeek(4);
+  find(h.render(), n => n.props?.accessibilityRole === "switch" && /^已联动/.test(n.props.accessibilityLabel)).props.onPress();
+  stageTrack(h.render()).props.onSeek(6.05);
+  h.choreo.videoStatus = "error";
+  await pick()({ status: "success", videoInfo: video });
+  Object.assign(h.choreo, { videoInfo: video, videoStatus: "loading", sourceRevision: 2 });
+  h.render();
+  assert.deepEqual(tracks(h.render()).map(track => track.props.time), [4, 6.05]);
+  assert.equal(h.editor.seekRequestId, 1);
+});
+
+test("relink drops stale errors and accepts a fresh choice after cancel and retry", async () => {
+  const { h, pick, relinks } = relinkHarness();
+  const failed = { status: "load_failed", kind: "copy-failed", videoInfo: null };
+  const late = pick();
+  h.blur(); h.focus();
+  await late(failed);
+  await pick()({ status: "cancel", videoInfo: null });
+  assert.deepEqual(h.alerts, []);
+  await pick()(failed);
+  assert.deepEqual(h.alerts.map(([title]) => title), ["视频没能导入"]);
+  assert.deepEqual(relinks(), []);
+  const retry = pick();
+  h.choreo.revision = 2; // A title edit in the same project does not change which video is being relinked.
+  h.render();
+  await retry({ status: "success", videoInfo: video });
+  assert.deepEqual(relinks(), [{ type: "RELINK_VIDEO", origin: { projectId: "a", sourceRevision: 1 }, payload: video }]);
+});
+
+test("relink only accepts the most recent of two overlapping picks", async () => {
+  const { pick, relinks } = relinkHarness();
+  const first = pick();
+  const retry = pick();
+  await retry({ status: "success", videoInfo: video });
+  await first({ status: "success", videoInfo: { ...video, uri: "file:///older.mp4" } });
+  assert.deepEqual(relinks(), [{ type: "RELINK_VIDEO", origin: { projectId: "a", sourceRevision: 1 }, payload: video }]);
+});
+
 // 标准队形 + 真实走位（2026-11-30，设计稿第四节）。
 test("recognised projects get Detected and Straight paths switches in the … menu; the overview tab hides Straight paths", () => {
   const raw = [{ id: 1, name: "1", x: 10, y: 70 }, { id: 2, name: "2", x: 90, y: 30 }];
@@ -652,6 +1020,47 @@ test("with Detected on, a formation whose positions were changed shows the chang
   // 关着的时候没有这块牌子。
   const off = open(moved, {}).at(11);
   assert.deepEqual([off.xs, off.said], [[35, 80], ""]);
+});
+
+test("一览按跟看代表时刻取位，保留匿名和待核，跳转仍在段首", () => {
+  const cards = [formation("a", 2, 20), formation("b", 6, 60)].map(f => ({
+    ...f, isAIGenerated: true, isManuallyEdited: false,
+  }));
+  cards[1].dancers[1] = { id: -3, name: "?", x: 65, y: 50, unidentified: true };
+  cards[0].dancers[0].identityConfidence = .8;
+  const copy = structuredClone(cards);
+  const segments = cards.map(f => ({
+    linkedFormationId: f.formationId, startTime: f.videoTime-1, endTime: f.videoTime+1,
+  }));
+  const frames = [0,1].map(timestamp => ({timestamp, persons: [], imageSize:{ width:640, height:360 }}));
+  const run = { formations: cards, frames, segments, sampleFps: 10, formationTransitions: [] };
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded",
+    autoAnalysis: run, calibration: null, choreography: {formations:cards} }));
+  const rt=h.load("src/cv/realTrajectories.ts");
+  rt.buildTrajectories=()=>Object.assign(new Map(), { motion:{
+    camera:{width:100, centreDepth:50, focal:80}, mirrored:false, edits:new Map(),
+    show(_line,time,prev,mirrored) {
+      return prev.map(d=>d.unidentified ? {id:2, name:"2", x:70,y:51,identityConfidence:.6} :
+        {...d,x:d.id===1 ? mirrored?60-time:40+time : d.x,identityConfidence:1});
+    },
+  }});
+  h.editor.currentTime = 2;
+  let tree=h.render();
+  const atStage=find(tree, node=>node.type==="FormationMotionStage").props.moment.dancers;
+  button(tree,"一览").props.onPress();
+  tree=h.render();
+  const pics=all(tree,node=>node.type==="MiniFormationStage").map(card=>card.props);
+  assert.equal(pics[0].dancers[0].x,atStage[0].x);
+  assert.equal(pics[0].dancers[0].x,37.2);
+  assert.deepEqual(pics[1].previous,pics[0].dancers);
+  assert.equal(pics[0].dancers[0].identityConfidence,.8);
+  assert.deepEqual(pics[1].dancers.map(p=>p.id),[1,-3]);
+  assert.equal(pics[1].dancers[1].unidentified,true);
+  assert.equal(pics[1].dancers[0].x,43.6);
+  const second=all(tree,node=>node.type==="Pressable"&&node.props.accessibilityLabel?.includes("点一下跟视频看"))[1];
+  second.props.onPress();
+  assert.equal(h.editor.currentTime,5.05);
+  assert.deepEqual(cards,copy);
 });
 
 // 审查第 1 轮必须改 1：开「原始站位」时走位线也按原始站位算（和时间线同一套端点），不再固定按存着的标准队形算。
@@ -737,12 +1146,14 @@ test("Full paths and Straight paths are mutually exclusive switches that both st
   const stage = () => find(tree, (node) => node.type === "FormationMotionStage").props;
   const seen = [2.5, 5, 6.5].map((time) => { h.editor.currentTime = time; tree = h.render(); return stage().moment; });
   assert.deepEqual(seen.map((moment) => moment.phase), ["hold", "move", "hold"]);
-  assert.ok(toggle("完整路线已关闭：只在换位时画路线，点一下把大家到下一个队形的路线先画出来"), `Full paths is off by default, got ${labels(tree)}`);
+  assert.ok(toggle("完整路线已关闭，点一下显示所有人的路线和目标位置"), `Full paths is off by default, got ${labels(tree)}`);
+  assert.equal(stage().positionsOnly, true);
   assert.ok(toggle("直线走位已关闭"));
   assert.equal(stage().routes, null);
 
   press("完整路线已关闭");
-  assert.ok(toggle("完整路线已打开：站着时也画出大家到下一个队形的路线，点一下只在换位时画"));
+  assert.ok(toggle("完整路线已打开，点一下只看当前站位和选中舞者的路线"));
+  assert.equal(stage().positionsOnly, false);
   assert.ok(toggle("直线走位已关闭"), "Straight paths stays visible and off");
   const at = (time) => { h.editor.currentTime = time; tree = h.render(); return stage(); };
   assert.deepEqual([2.5, 5, 6.5].map((time) => at(time).moment), seen, "the very same picture at the very same moment, lines and all");
@@ -961,7 +1372,9 @@ test("manual projects (no detected positions, no frames) keep only the mirror sw
   let tree = h.render();
   button(tree, "更多").props.onPress();
   tree = h.render();
-  const menu = find(tree, (node) => node.type === "View" && Array.isArray(node.props.children) && all(node, (child) => child.props?.accessibilityLabel === "看说明").length > 0 && all(node, (child) => child.props?.accessibilityRole === "switch").length > 0);
+  const menu = find(tree, (node) => node.props?.testID === "score-menu");
+  assert.ok(button(menu, "看说明"));
+  assert.ok(button(tree, "已联动，点一下拆开"), "the playback switch is separate from the menu");
   const switches = all(menu, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch").map((node) => node.props.accessibilityLabel);
   assert.equal(switches.length, 1, `only mirror, got ${switches}`);
   assert.match(switches[0], /镜像/);
@@ -1130,6 +1543,46 @@ test("score: the menu leads to editing, checking numbers and recognising again",
 });
 
 const drawnSwitch = (row) => find(row, (node) => /^menu-switch-/.test(node.props?.testID ?? ""));
+
+test("score: a short landscape window can scroll More to Full paths and help without scrolling the stage", () => {
+  const layout = { width: 667, height: 375, regular: true, sideBySide: true };
+  const frames = [0, 0.1].map(timestamp => ({ timestamp, imageSize: { width: 1080, height: 1920 }, persons: [] }));
+  const state = project({ autoAnalysis: { formations: [], segments: [], frames, sampleFps: 10, formationTransitions: [] } });
+  state.choreography.formations[0].rawDancers = dancers(25);
+  const h = harness(state, { currentTime: 3 }, layout);
+  h.load("src/i18n/tx.ts").setTxLocale("en");
+  const menu = (tree) => find(tree, node => node.props?.testID === "score-menu");
+  const full = (tree) => find(tree, node => node.props?.accessibilityLabel?.startsWith("Full paths "));
+  const open = () => { button(h.render(), "More").props.onPress(); return h.render(); };
+  const tree = open();
+  const list = menu(tree);
+  assert.ok(labels(list).length * 44 > layout.height, "even without wrapping, the entries do not fit");
+  assert.equal(list.type, "ScrollView", "touch users need to reach the last switches and notes");
+  assert.equal(flat(list.props.style).maxHeight, "100%", "bounded by the space below the header");
+  assert.equal(list.props.keyboardShouldPersistTaps, "handled", "a first tap on Share still handles a pending rename");
+  assert.equal(find(list, node => node.type === "FormationMotionStage"), null);
+  assert.ok(button(list, "Show notes"));
+  full(list).props.onPress();
+  assert.equal(menu(h.render()), null);
+  assert.ok(find(h.render(), node => node.type === "FormationMotionStage").props.routes);
+  assert.equal(stageTrack(h.render()).props.time, 3);
+
+  open();
+  Object.assign(layout, PHONE);
+  assert.equal(full(menu(h.render())).props.accessibilityState.checked, true);
+  Object.assign(layout, IPAD_LANDSCAPE);
+  assert.equal(full(menu(h.render())), null, "wide screens keep the switches in the header");
+  button(h.render(), "Close menu").props.onPress();
+  assert.equal(menu(h.render()), null);
+  assert.equal(full(h.render()).props.accessibilityState.checked, true);
+  assert.deepEqual(h.routes, []);
+  Object.assign(layout, { width: 568, height: 320, regular: false });
+  button(menu(open()), "Show notes").props.onPress();
+  assert.equal(menu(h.render()), null);
+  assert.ok(button(h.render(), "Close help"));
+  button(h.render(), "Close help").props.onPress();
+  assert.equal(stageTrack(h.render()).props.time, 3);
+});
 
 // 盲审第十轮 1.23：关着的「镜像」「原始站位」整行是暗灰的，看着像不能用。
 test("score: a view switch that is off is written as brightly as one that is on; only the switch itself changes", () => {
@@ -1330,6 +1783,32 @@ test("score: scrolling the overview takes the title, the hint and the legend awa
 });
 
 // 盲审第十轮 2.25：英文版卡片上的换位说明切在「No. 5, 6 forward, No. 1…」，谁往后、谁上场正好没了。
+test("score: an old position after loss of tracking cannot announce an entrance or exit", () => {
+  const person = { id: 1, name: "1", x: 20, y: 50 };
+  const held = { id: 2, name: "2", x: 70, y: 50, trackingState: "lost", identityConfidence: 0 };
+  const h = harness(project({ choreography: { title: "A", formations: [
+    { ...formation("a", 2, 20), dancers: [person] },
+    { ...formation("b", 6, 60), isAIGenerated: true, isManuallyEdited: false, dancers: [person, held] },
+    { ...formation("c", 10, 80), dancers: [person] },
+    { ...formation("d", 14, 80), dancers: [person] },
+    { ...formation("e", 18, 80), dancers: [person, { ...held, id: -1, unidentified: true, name: "?" }] },
+    { ...formation("f", 22, 80), dancers: [person, { ...held, trackingState: "tracked", identityConfidence: 1 }] },
+    { ...formation("g", 26, 80), dancers: [person] },
+  ] } }));
+  const tree = openOverview(h);
+  const notes = labels(tree).filter(item => /^队形 [23]/.test(item));
+  assert.equal(notes.length, 2);
+  for (const label of notes) assert.doesNotMatch(label, /上场|下场/);
+  find(tree, (node) => node.props?.testID === "score-cast-2").props.onPress();
+  const focused = h.render();
+  assert.equal(cardNote(focused, 2), "这时没认出来");
+  assert.equal(cardNote(focused, 3), "这时没认出来");
+  assert.equal(cardNote(focused, 4), "这时没认出来");
+  assert.equal(cardNote(focused, 7).replaceAll("\u2060", ""), "下场", "after a clear sighting manual removal counts again");
+  find(focused, (node) => node.type === "Pressable" && find(node, (child) => child.props?.testID === "score-card-note-4")).props.onPress();
+  assert.equal(find(h.render(), node => node.type === "FormationMotionStage").props.focusUncertain, true);
+});
+
 test("score: the note under a card is written out in full, one clause to a line", () => {
   const cast = (rows) => rows.map(([id, x, y]) => ({ id, name: String(id), x, y }));
   const work = () => harness(project({ choreography: { title: "A", formations: [
@@ -1348,8 +1827,22 @@ test("score: the note under a card is written out in full, one clause to a line"
   h.load("src/i18n/tx.ts").setTxLocale("en");
   button(h.render(), "Overview").props.onPress();
   const en = h.render();
-  assert.deepEqual(lines(en).map(text), ["No. 1, 2 forward", "No. 3, 4 back", "No. 5 enter"]);
-  assert.match(card(en).props.accessibilityLabel, /No\. 1, 2 forward, No\. 3, 4 back · No\. 5 enter$/);
+  assert.deepEqual(lines(en).map(text), ["No. 1, 2 forward", "No. 3, 4 back", "No. 5 enters"]);
+  assert.match(card(en).props.accessibilityLabel, /No\. 1, 2 forward, No\. 3, 4 back · No\. 5 enters$/);
+});
+
+test("score: English card and screen reader each count arrivals and departures separately", () => {
+  const cast = (ids) => ids.map(id => ({ id, name: id === 2 ? "JK" : String(id), x: id * 20, y: 50 }));
+  const formations = [[1, 2], [1, 3, 4], [1, 2]].map((ids, i) => ({ ...formation(String(i + 1), 2 + 4 * i, 20), dancers: cast(ids) }));
+  const h = harness(project({ choreography: { formations } }));
+  h.load("src/i18n/tx.ts").setTxLocale("en");
+  button(h.render(), "Overview").props.onPress();
+  const en = h.render();
+  for (const [index, on, off] of [[2, "No. 3, 4 enter", "JK leaves"], [3, "JK enters", "No. 3, 4 leave"]]) {
+    assert.equal(cardNote(en, index), on + " | " + off);
+    const label = labels(en).find(item => item?.startsWith("Formation " + index + ","));
+    assert.ok(label?.endsWith(on + ", " + off), label);
+  }
 });
 
 // 盲审第十轮 4.3：小屏上「…等 6 人下场」从词中间折开：「下」一行、「场」一行。
@@ -1703,6 +2196,26 @@ test("score: a video that is likely to be recognised badly says so once, and poi
 
   const good = harness(project({ autoAnalysis: { ...run, identity: { ...run.identity, precheck: { ...run.identity.precheck, S: 0.9, tier: "good" } } } }));
   assert.equal(find(openOverview(good), (node) => node.props?.testID === "score-tier-notice"), null);
+});
+
+test("sharing a pending rename does not follow the user to another page or a different project", async () => {
+  for (const leave of ["blur", "reopen", "switch"]) {
+    const state = project({ projectId: "first", sourceRevision: 4 });
+    const h = harness(state);
+    button(openOverview(h), "修改作品名称").props.onPress();
+    find(h.render(), node => node.type === "TextInput" && node.props.accessibilityLabel === "作品名称").props.onChangeText("新作品名");
+    button(h.render(), "更多").props.onPress();
+    button(h.render(), "分享项目副本（.dance）").props.onPress();
+    assert.equal(h.actions.at(-1).type, "RENAME_PROJECT");
+    if (leave === "blur") { h.blur(); h.focus(); }
+    else {
+      if (leave === "reopen") state.sourceRevision++;
+      else state.projectId = "second";
+      h.render();
+    }
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.ok(!h.actions.includes("export"), leave);
+  }
 });
 
 // 盲审第七轮 2.16 / 4.4：手工作品改名和分享只在「导入视频」那一页里有。
