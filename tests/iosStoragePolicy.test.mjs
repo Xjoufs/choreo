@@ -31,5 +31,20 @@ test("iOS AsyncStorage patch preserves inaccessible records, rejects an invalid 
   assert.match(readFile, /NSFileNoSuchFileError/);
   assert.match(readFile, /if \(!entryString\)[\s\S]*Failed to read storage file/);
   assert.match(fixed, /else if \(errorOut && !\*errorOut\) \{\s*\/\/ file does not exist/);
-  assert.match(fixed, /if \(!\[_manifest isKindOfClass:\[NSMutableDictionary class\]\]\) \{\s*return RCTMakeError/);
+  assert.match(fixed, /if \(!\[parsed isKindOfClass:\[NSMutableDictionary class\]\]\) \{\s*return RCTMakeError\(@"Invalid AsyncStorage manifest\."/);
+});
+
+test("iOS AsyncStorage patch stores the parsed manifest only after it passes the dictionary check", async () => {
+  const { fixAsyncStorageRead } = await import("../scripts/fix-async-storage-read.mjs");
+  const fixed = fixAsyncStorageRead(read("node_modules/@react-native-async-storage/async-storage/ios/RNCAsyncStorage.mm"));
+  const setup = fixed.slice(fixed.indexOf("- (NSDictionary *)_ensureSetup")).split("\n}")[0];
+  // A JSON scalar (null, 42) left in _manifest would crash removeAllObjects in invalidate and dealloc.
+  assert.doesNotMatch(setup, /_manifest = RCTJSONParseMutable/);
+  assert.doesNotMatch(setup, /isKindOfClass:\[NSMutableDictionary class\]\]\) \{\s*_manifest/);
+  const parse = setup.indexOf("id parsed = RCTJSONParseMutable(serialized, &error);");
+  const check = setup.indexOf("if (![parsed isKindOfClass:[NSMutableDictionary class]]) {");
+  const reject = setup.indexOf('return RCTMakeError(@"Invalid AsyncStorage manifest.", nil, nil);');
+  const store = setup.indexOf("_manifest = parsed;");
+  assert.ok(parse >= 0 && parse < check && check < reject && reject < store, "parse, check and reject must come before storing");
+  assert.equal(setup.match(/_manifest = parsed;/g).length, 1);
 });

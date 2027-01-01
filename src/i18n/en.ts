@@ -1119,7 +1119,7 @@ export const EN: Record<string, string> = {
   "这个结果不能补点名，可以用对调": "Tapping can't be added here; use swap instead",
   "这一刻前后 3 秒都有人挡住，往前或往后挪一点再补。": "Someone is hidden within 3 s of this moment; move a little earlier or later and try again.",
   "已经点满 8 次了，只能用对调。": "All 8 tappings are used; only swapping is available now.",
-  "这段视频的逐帧检测已被系统清掉，补点名要先重新识别视频。": "The system cleared this video's frame-by-frame detection; analyse the video again before tapping more.",
+  "这段视频的逐帧检测读不到了：新版的缓存格式和旧缓存不兼容（也可能已被系统清理），补点名要先重新识别视频。": "This video's frame-by-frame detection can't be read: this version uses a new cache format that the old cache doesn't match (or the system cleared it). Analyse the video again before tapping more.",
   "这个结果没有记下点名位置（旧版本识别的），不能补点名；可以用对调，或重新识别。": "This result (from an older version) didn't save where you tapped, so you can't tap more; swap numbers or analyse again.",
   "补点这一刻的舞者（{0}）": "Tap the dancers at this moment ({0})",
   "正在按补点重新认人…": "Re-recognising with the extra tapping…",
